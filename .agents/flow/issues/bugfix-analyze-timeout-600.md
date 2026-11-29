@@ -8,7 +8,7 @@ id: bugfix-79
 milestone: bugfix
 depends: []
 priority: P2
-status: ready
+status: done
 scope:
   - apps/api/app/third_party_api/ai_agent/base.py
   - apps/api/app/third_party_api/ai_agent/claude_code.py
