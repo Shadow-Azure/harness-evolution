@@ -11,6 +11,7 @@ priority: P2
 status: ready
 scope:
   - apps/api/app/third_party_api/ai_agent/base.py
+  - apps/api/app/third_party_api/ai_agent/claude_code.py
   - apps/api/tests/**
   - .agents/**
 adr: []
@@ -64,7 +65,7 @@ This is not an input-size problem: the previous run over the same target, versio
 
 - Dependencies: none.
 - Non-goals: do not turn the timeout into deployment configuration; do not change `EDIT_TIMEOUT_SECONDS=1800` or skill timeouts; do not add automatic retries for `cancelled`; do not change the strict policy, event contract or API/UI.
-- Delivery boundary: changes stay in `base.py`, related tests and `.agents/**`; if a document really hard-codes 300, an equivalent update under `docs/**` is allowed and must be stated in the PR.
+- Delivery boundary: changes stay in `base.py`, `claude_code.py` comments, related tests and `.agents/**`; if a document really hard-codes 300, an equivalent update under `docs/**` is allowed and must be stated in the PR.
 
 ## Verification
 
