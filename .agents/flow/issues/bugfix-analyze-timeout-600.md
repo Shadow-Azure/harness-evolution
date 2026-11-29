@@ -11,6 +11,7 @@ priority: P2
 status: ready
 scope:
   - apps/api/app/third_party_api/ai_agent/base.py
+  - apps/api/app/third_party_api/ai_agent/claude_code.py
   - apps/api/tests/**
   - .agents/**
 adr: []
@@ -64,7 +65,7 @@ cluster.review failed: AgentProviderError: claude-code analysis call was cancell
 
 - 依赖：无。
 - 非目标：不把超时改成部署配置；不改 `EDIT_TIMEOUT_SECONDS=1800` 或 skill 超时；不为 `cancelled` 增加自动重试；不改 strict 策略、事件契约或 API/UI。
-- 交付边界：改动落在 `base.py`、相关测试与 `.agents/**`；若文档确有硬编码 300，可在 `docs/**` 内做等价更新，并在 PR 说明。
+- 交付边界：改动落在 `base.py`、`claude_code.py` 的注释、相关测试与 `.agents/**`；若文档确有硬编码 300，可在 `docs/**` 内做等价更新，并在 PR 说明。
 
 ## 独立验证
 

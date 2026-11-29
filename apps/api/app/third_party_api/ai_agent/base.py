@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
     from app.config import Settings
 
-ANALYZE_TIMEOUT_SECONDS: Final = 300
+ANALYZE_TIMEOUT_SECONDS: Final = 600
 """Upper bound for one analysis call; a code constant, not a deployment knob."""
 
 EDIT_TIMEOUT_SECONDS: Final = 1_800
