@@ -302,7 +302,7 @@ class ClaudeCodeProvider(AIAgentProvider):
         ]
         if not outcomes[-1].is_ok:
             # A denied write is terminal: repeating the same prompt would only
-            # burn the second 300s budget against the same permission surface.
+            # burn the second 600s budget against the same permission surface.
             # Only a missing file can mean the write never happened; a parsed
             # but invalid literal still deserves the designed feedback retry.
             denial = _submission_denial_detail(parsed) if outcomes[-1].status == "missing" else None
@@ -647,7 +647,7 @@ class ClaudeCodeProvider(AIAgentProvider):
         A timeout or supervisor cancellation still returns the tail the
         transport captured. Report the bounded stderr and the structured CLI
         evidence (tool set and permission denials) instead of the bare
-        ``cancelled`` string, so the 300s failure is diagnosable.
+        ``cancelled`` string, so the 600s failure is diagnosable.
         """
         detail = "cancelled"
         if result is not None:

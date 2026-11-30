@@ -82,7 +82,7 @@ def settings(**overrides: Any) -> Settings:
 
 def test_timeouts_and_permission_mode_are_code_constants() -> None:
     """The design fixes these values in code instead of adding deployment knobs."""
-    assert ANALYZE_TIMEOUT_SECONDS == 300
+    assert ANALYZE_TIMEOUT_SECONDS == 600
     assert EDIT_TIMEOUT_SECONDS == 1_800
     assert PERMISSION_MODE == "dontAsk"
 

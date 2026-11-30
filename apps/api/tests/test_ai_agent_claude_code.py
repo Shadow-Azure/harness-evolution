@@ -626,6 +626,7 @@ async def test_invalid_submission_retries_once_with_feedback(tmp_path: Path) -> 
     for call in runner.calls:
         assert "--resume" not in call.argv
         assert "--no-session-persistence" in call.argv
+        assert call.timeout_seconds == ANALYZE_TIMEOUT_SECONDS
     retry_argv = runner.calls[1].argv
     retry_prompt = retry_argv[retry_argv.index("-p") + 1]
     assert "rate the cluster" in retry_prompt
