@@ -12,6 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.db.models.evolution import EvolutionRunRecord
+from app.service.evolution import patch_source
 from app.service.evolution.engine.contracts import ConfigError
 from app.service.evolution.git_candidate import CandidateTrace
 from app.service.evolution.patch_source import (
@@ -26,13 +27,17 @@ from app.service.evolution.patch_source import (
 )
 from app.third_party_api.ai_agent.edits import (
     EDIT_BUDGET,
+    EDIT_VISIBLE_RULES,
     MAX_CONTENT_LINES,
+    AppendEdit,
+    DeleteEdit,
     EditOp,
     EditOpName,
     EditPlan,
     EditPlanError,
     EditStatus,
     EditStatusKind,
+    InsertAfterEdit,
     apply_edit_plan,
 )
 from app.third_party_api.ai_agent.fake import FakeAIAgentProvider
@@ -104,6 +109,23 @@ def _write(path: Path, text: str) -> None:
     path.write_bytes(text.encode("utf-8"))
 
 
+def _op(
+    *,
+    op: EditOpName,
+    file: str,
+    rationale: str,
+    target: str | None = None,
+    content: str | None = None,
+) -> EditOp:
+    """Build one validated edit through the public discriminated union."""
+    payload: dict[str, str] = {"op": op, "file": file, "rationale": rationale}
+    if target is not None:
+        payload["target"] = target
+    if content is not None:
+        payload["content"] = content
+    return EditPlan.model_validate({"summary": "test", "edits": [payload]}).edits[0]
+
+
 def _symlinks_supported() -> bool:
     """Probe once whether this host permits creating a symlink at all."""
     try:
@@ -127,22 +149,22 @@ def test_four_ops_apply_to_real_files(tmp_path: Path) -> None:
     plan = EditPlan(
         summary="four ops",
         edits=(
-            EditOp(op="append", file="notes.md", content="b\nc", rationale="append"),
-            EditOp(
+            _op(op="append", file="notes.md", content="b\nc", rationale="append"),
+            _op(
                 op="insert_after",
                 file="skill.md",
                 target="two",
                 content="two-and-a-half",
                 rationale="insert",
             ),
-            EditOp(
+            _op(
                 op="replace",
                 file="config.json",
                 target='"timeout": 30',
                 content='"timeout": 120',
                 rationale="replace",
             ),
-            EditOp(op="delete", file="old.md", target="drop\n", rationale="delete"),
+            _op(op="delete", file="old.md", target="drop\n", rationale="delete"),
         ),
     )
 
@@ -168,8 +190,8 @@ def test_append_normalizes_the_trailing_newline(tmp_path: Path) -> None:
     plan = EditPlan(
         summary="append newline handling",
         edits=(
-            EditOp(op="append", file="empty.md", content="line1\nline2\n\n", rationale="r"),
-            EditOp(op="append", file="no-final-newline.md", content="tail", rationale="r"),
+            _op(op="append", file="empty.md", content="line1\nline2\n\n", rationale="r"),
+            _op(op="append", file="no-final-newline.md", content="tail", rationale="r"),
         ),
     )
 
@@ -186,9 +208,9 @@ def test_missing_anchor_is_skipped_and_remaining_edits_run(tmp_path: Path) -> No
     plan = EditPlan(
         summary="missing anchor",
         edits=(
-            EditOp(op="replace", file="a.md", target="absent", content="x", rationale="r"),
-            EditOp(op="append", file="missing.md", content="x", rationale="r"),
-            EditOp(op="append", file="a.md", content="tail", rationale="r"),
+            _op(op="replace", file="a.md", target="absent", content="x", rationale="r"),
+            _op(op="append", file="missing.md", content="x", rationale="r"),
+            _op(op="append", file="a.md", content="tail", rationale="r"),
         ),
     )
 
@@ -218,7 +240,7 @@ def test_ambiguous_anchor_is_an_error_and_is_never_guessed(
     plan = EditPlan(
         summary="ambiguous anchor",
         edits=(
-            EditOp(
+            _op(
                 op=op,
                 file="dup.md",
                 target="x",
@@ -243,14 +265,12 @@ def test_scope_violation_is_an_error_and_in_scope_edits_apply(tmp_path: Path) ->
     _write(workspace / "skills" / "deep" / "SKILL.md", "skill\n")
     outside = EditPlan(
         summary="outside",
-        edits=(
-            EditOp(op="replace", file="README.md", target="readme", content="x", rationale="r"),
-        ),
+        edits=(_op(op="replace", file="README.md", target="readme", content="x", rationale="r"),),
     )
     inside = EditPlan(
         summary="inside",
         edits=(
-            EditOp(
+            _op(
                 op="replace",
                 file="skills/deep/SKILL.md",
                 target="skill",
@@ -306,7 +326,7 @@ def test_allowed_paths_use_posix_globs(
     _write(workspace / file, "old\n")
     plan = EditPlan(
         summary="glob",
-        edits=(EditOp(op="replace", file=file, target="old", content="new", rationale="r"),),
+        edits=(_op(op="replace", file=file, target="old", content="new", rationale="r"),),
     )
 
     application = apply_edit_plan(plan, workspace=workspace, allowed_paths=allowed)
@@ -320,9 +340,7 @@ def test_allowed_paths_none_means_no_narrowing_and_empty_denies(tmp_path: Path) 
     _write(workspace / "README.md", "readme\n")
     plan = EditPlan(
         summary="scope contract",
-        edits=(
-            EditOp(op="replace", file="README.md", target="readme", content="x", rationale="r"),
-        ),
+        edits=(_op(op="replace", file="README.md", target="readme", content="x", rationale="r"),),
     )
 
     defaulted = apply_edit_plan(plan, workspace=workspace)
@@ -360,7 +378,7 @@ def test_allowed_paths_none_means_no_narrowing_and_empty_denies(tmp_path: Path) 
 def test_unsafe_paths_are_rejected_by_the_model(file: str) -> None:
     """Absolute, traversal, protected, and non-canonical paths never validate."""
     with pytest.raises(ValidationError):
-        EditOp(op="append", file=file, content="x", rationale="r")
+        _op(op="append", file=file, content="x", rationale="r")
 
 
 @pytest.mark.parametrize(
@@ -384,7 +402,7 @@ def test_op_specific_fields_are_enforced(
 ) -> None:
     """Required and forbidden fields are rejected before any applier runs."""
     with pytest.raises(ValidationError):
-        EditOp(op=op, file="a.md", target=target, content=content, rationale="r")
+        _op(op=op, file="a.md", target=target, content=content, rationale="r")
 
 
 def test_insert_after_accepts_a_unique_multiline_block_anchor(tmp_path: Path) -> None:
@@ -394,7 +412,7 @@ def test_insert_after_accepts_a_unique_multiline_block_anchor(tmp_path: Path) ->
     plan = EditPlan(
         summary="multiline block",
         edits=(
-            EditOp(
+            _op(
                 op="insert_after",
                 file="doc.md",
                 target="l2\nl3\nl4\nl5\n",
@@ -418,7 +436,7 @@ def test_replace_still_applies_a_multiline_anchor(tmp_path: Path) -> None:
     plan = EditPlan(
         summary="multiline replace",
         edits=(
-            EditOp(
+            _op(
                 op="replace",
                 file="doc.md",
                 target="one\ntwo",
@@ -437,21 +455,19 @@ def test_replace_still_applies_a_multiline_anchor(tmp_path: Path) -> None:
 def test_summary_rationale_and_content_cap_are_enforced() -> None:
     """The plan summary, edit rationale, and one-edit content cap all validate."""
     with pytest.raises(ValidationError):
-        EditPlan(
-            summary="  ", edits=(EditOp(op="append", file="a.md", content="x", rationale="r"),)
-        )
+        EditPlan(summary="  ", edits=(_op(op="append", file="a.md", content="x", rationale="r"),))
     with pytest.raises(ValidationError):
-        EditOp(op="append", file="a.md", content="x", rationale=" ")
+        _op(op="append", file="a.md", content="x", rationale=" ")
     too_long = "\n".join("x" for _ in range(MAX_CONTENT_LINES + 1))
     with pytest.raises(ValidationError, match="lines"):
-        EditOp(op="append", file="a.md", content=too_long, rationale="r")
-    accepted = EditOp(
+        _op(op="append", file="a.md", content=too_long, rationale="r")
+    accepted = _op(
         op="append",
         file="a.md",
         content="\n".join("x" for _ in range(MAX_CONTENT_LINES)),
         rationale="r",
     )
-    assert accepted.content is not None
+    assert isinstance(accepted, AppendEdit)
 
 
 def test_later_edit_sees_the_result_of_an_earlier_edit(tmp_path: Path) -> None:
@@ -461,9 +477,9 @@ def test_later_edit_sees_the_result_of_an_earlier_edit(tmp_path: Path) -> None:
     plan = EditPlan(
         summary="sequential",
         edits=(
-            EditOp(op="replace", file="doc.md", target="beta", content="gamma", rationale="r"),
-            EditOp(op="replace", file="doc.md", target="gamma", content="delta", rationale="r"),
-            EditOp(
+            _op(op="replace", file="doc.md", target="beta", content="gamma", rationale="r"),
+            _op(op="replace", file="doc.md", target="gamma", content="delta", rationale="r"),
+            _op(
                 op="insert_after",
                 file="doc.md",
                 target="delta",
@@ -482,7 +498,7 @@ def test_later_edit_sees_the_result_of_an_earlier_edit(tmp_path: Path) -> None:
 def test_model_rejects_a_plan_above_the_edit_budget() -> None:
     """The Pydantic contract rejects more edits than EDIT_BUDGET."""
     edits = [
-        EditOp(op="append", file="a.md", content=f"line-{index}", rationale="r")
+        _op(op="append", file="a.md", content=f"line-{index}", rationale="r")
         for index in range(EDIT_BUDGET + 1)
     ]
     with pytest.raises(ValidationError, match="edit_budget"):
@@ -493,7 +509,7 @@ def test_model_rejects_a_plan_above_the_edit_budget() -> None:
 
 def test_edit_plan_edits_are_a_deeply_immutable_tuple() -> None:
     """The frozen model holds a tuple, while JSON arrays still validate into it."""
-    edit = EditOp(op="append", file="a.md", content="x", rationale="r")
+    edit = _op(op="append", file="a.md", content="x", rationale="r")
     plan = EditPlan(summary="immutable", edits=(edit,))
 
     assert isinstance(plan.edits, tuple)
@@ -520,7 +536,7 @@ def test_apply_time_budget_hard_truncates_a_bypassed_plan(tmp_path: Path) -> Non
     workspace = tmp_path / "ws"
     _write(workspace / "a.md", "base\n")
     edits = [
-        EditOp(op="append", file="a.md", content=f"n{index}", rationale="r")
+        _op(op="append", file="a.md", content=f"n{index}", rationale="r")
         for index in range(EDIT_BUDGET + 2)
     ]
     bypassed = EditPlan.model_construct(summary="bypassed", edits=edits)
@@ -543,8 +559,7 @@ def test_caller_budget_can_tighten_but_never_widen_the_ceiling(tmp_path: Path) -
     three = EditPlan(
         summary="three",
         edits=tuple(
-            EditOp(op="append", file="a.md", content=f"n{index}", rationale="r")
-            for index in range(3)
+            _op(op="append", file="a.md", content=f"n{index}", rationale="r") for index in range(3)
         ),
     )
 
@@ -554,7 +569,7 @@ def test_caller_budget_can_tighten_but_never_widen_the_ceiling(tmp_path: Path) -
 
     _write(workspace / "a.md", "base\n")
     wide_edits = [
-        EditOp(op="append", file="a.md", content=f"w{index}", rationale="r")
+        _op(op="append", file="a.md", content=f"w{index}", rationale="r")
         for index in range(EDIT_BUDGET + 2)
     ]
     widened = EditPlan.model_construct(summary="widened", edits=wide_edits)
@@ -578,16 +593,16 @@ def test_replay_is_byte_identical(tmp_path: Path) -> None:
         return EditPlan(
             summary="replay",
             edits=(
-                EditOp(op="replace", file="doc.md", target="alpha", content="ALPHA", rationale="r"),
-                EditOp(
+                _op(op="replace", file="doc.md", target="alpha", content="ALPHA", rationale="r"),
+                _op(
                     op="insert_after",
                     file="doc.md",
                     target="ALPHA",
                     content="inserted",
                     rationale="r",
                 ),
-                EditOp(op="delete", file="doc.md", target="beta\n", rationale="r"),
-                EditOp(op="append", file="doc.md", content="tail", rationale="r"),
+                _op(op="delete", file="doc.md", target="beta\n", rationale="r"),
+                _op(op="append", file="doc.md", content="tail", rationale="r"),
             ),
         )
 
@@ -618,7 +633,7 @@ def test_directory_target_and_glob_directory_match_are_errors(tmp_path: Path) ->
     (workspace / "skills").mkdir(parents=True)
     plan = EditPlan(
         summary="directory",
-        edits=(EditOp(op="append", file="skills", content="x", rationale="r"),),
+        edits=(_op(op="append", file="skills", content="x", rationale="r"),),
     )
 
     application = apply_edit_plan(
@@ -642,7 +657,7 @@ def test_symlink_escape_is_an_error(tmp_path: Path) -> None:
     plan = EditPlan(
         summary="symlink",
         edits=(
-            EditOp(op="replace", file="link.md", target="secret", content="leaked", rationale="r"),
+            _op(op="replace", file="link.md", target="secret", content="leaked", rationale="r"),
         ),
     )
 
@@ -669,7 +684,7 @@ def test_symlink_into_a_protected_directory_is_an_error(
     plan = EditPlan(
         summary="protected symlink",
         edits=(
-            EditOp(op="replace", file="link.md", target="secret", content="leaked", rationale="r"),
+            _op(op="replace", file="link.md", target="secret", content="leaked", rationale="r"),
         ),
     )
 
@@ -690,9 +705,7 @@ def test_symlink_outside_allowed_paths_is_an_error(tmp_path: Path) -> None:
     plan = EditPlan(
         summary="scope symlink",
         edits=(
-            EditOp(
-                op="replace", file="skills/link.md", target="outside", content="x", rationale="r"
-            ),
+            _op(op="replace", file="skills/link.md", target="outside", content="x", rationale="r"),
         ),
     )
 
@@ -710,7 +723,7 @@ def test_invalid_utf8_is_an_error(tmp_path: Path) -> None:
     (workspace / "binary.md").write_bytes(b"\xff\xfe")
     plan = EditPlan(
         summary="binary",
-        edits=(EditOp(op="append", file="binary.md", content="x", rationale="r"),),
+        edits=(_op(op="append", file="binary.md", content="x", rationale="r"),),
     )
 
     application = apply_edit_plan(plan, workspace=workspace)
@@ -723,10 +736,9 @@ def test_bypassed_edit_with_an_unsafe_path_is_an_error(tmp_path: Path) -> None:
     """A bypassed EditOp is re-validated for path safety by the applier."""
     workspace = tmp_path / "ws"
     workspace.mkdir()
-    raw = EditOp.model_construct(
+    raw = AppendEdit.model_construct(
         op="append",
         file="../escape.md",
-        target=None,
         content="x",
         rationale="r",
     )
@@ -741,10 +753,10 @@ def test_bypassed_edit_with_an_unsafe_path_is_an_error(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("op", "target", "content", "constraint"),
     [
-        ("append", None, None, "content is required"),
-        ("replace", None, "x", "target is required"),
-        ("insert_after", "line", None, "content is required"),
-        ("replace", "line", None, "content is required"),
+        ("append", None, None, "content: Field required"),
+        ("replace", None, "x", "target: Field required"),
+        ("insert_after", "line", None, "content: Field required"),
+        ("replace", "line", None, "content: Field required"),
     ],
 )
 def test_bypassed_edits_with_missing_fields_are_errors(
@@ -757,14 +769,12 @@ def test_bypassed_edits_with_missing_fields_are_errors(
     """Applying around the model still rejects an incomplete op safely."""
     workspace = tmp_path / "ws"
     _write(workspace / "doc.md", "line\n")
-    raw = EditOp.model_construct(
-        op=op,
-        file="doc.md",
-        target=target,
-        content=content,
-        rationale="r",
-    )
-    plan = EditPlan.model_construct(summary="bypassed", edits=[raw])
+    edit: dict[str, object] = {"op": op, "file": "doc.md", "rationale": "r"}
+    if target is not None:
+        edit["target"] = target
+    if content is not None:
+        edit["content"] = content
+    plan = EditPlan.model_construct(summary="bypassed", edits=[edit])
 
     application = apply_edit_plan(plan, workspace=workspace)
 
@@ -778,9 +788,7 @@ def test_insert_after_missing_anchor_is_skipped(tmp_path: Path) -> None:
     _write(workspace / "doc.md", "line\n")
     plan = EditPlan(
         summary="missing",
-        edits=(
-            EditOp(op="insert_after", file="doc.md", target="absent", content="x", rationale="r"),
-        ),
+        edits=(_op(op="insert_after", file="doc.md", target="absent", content="x", rationale="r"),),
     )
 
     application = apply_edit_plan(plan, workspace=workspace)
@@ -796,7 +804,7 @@ def test_insert_after_last_line_without_newline(tmp_path: Path) -> None:
     plan = EditPlan(
         summary="last line",
         edits=(
-            EditOp(op="insert_after", file="doc.md", target="two", content="three", rationale="r"),
+            _op(op="insert_after", file="doc.md", target="two", content="three", rationale="r"),
         ),
     )
 
@@ -841,7 +849,7 @@ def test_insert_after_single_line_targets_reproduce_exact_bytes(
     plan = EditPlan(
         summary="single-line bytes",
         edits=(
-            EditOp(
+            _op(
                 op="insert_after",
                 file="doc.md",
                 target=target,
@@ -864,7 +872,7 @@ def test_insert_after_multiline_block_without_trailing_newline(tmp_path: Path) -
     plan = EditPlan(
         summary="block mid-file",
         edits=(
-            EditOp(op="insert_after", file="doc.md", target="l1\nl2", content="NEW", rationale="r"),
+            _op(op="insert_after", file="doc.md", target="l1\nl2", content="NEW", rationale="r"),
         ),
     )
 
@@ -881,7 +889,7 @@ def test_insert_after_target_ending_with_newline_adds_no_blank_line(tmp_path: Pa
     plan = EditPlan(
         summary="terminated anchor",
         edits=(
-            EditOp(
+            _op(
                 op="insert_after",
                 file="doc.md",
                 target="l1\nl2\n",
@@ -905,7 +913,7 @@ def test_insert_after_multiline_block_missing_and_ambiguous(tmp_path: Path) -> N
     missing = EditPlan(
         summary="missing block",
         edits=(
-            EditOp(
+            _op(
                 op="insert_after",
                 file="missing.md",
                 target="l1\nl2\nl4\n",
@@ -917,7 +925,7 @@ def test_insert_after_multiline_block_missing_and_ambiguous(tmp_path: Path) -> N
     ambiguous = EditPlan(
         summary="ambiguous block",
         edits=(
-            EditOp(
+            _op(
                 op="insert_after",
                 file="dup.md",
                 target="l1\nl2\n",
@@ -945,7 +953,7 @@ def test_insert_after_multiline_block_keeps_crlf_ending(tmp_path: Path) -> None:
     plan = EditPlan(
         summary="crlf block",
         edits=(
-            EditOp(
+            _op(
                 op="insert_after",
                 file="doc.md",
                 target="l2\r\nl3\r\nl4\r\n",
@@ -1062,8 +1070,9 @@ def test_production_shaped_plan_replays_with_every_edit_applied(tmp_path: Path) 
     final = (workspace / "skills" / "demo" / "SKILL.md").read_bytes().decode("utf-8")
     assert [status.status for status in application.report] == ["applied"] * 8
     assert application.files == ("skills/demo/SKILL.md",)
-    inserted = plan.edits[1].content
-    assert inserted is not None
+    inserted_edit = plan.edits[1]
+    assert isinstance(inserted_edit, InsertAfterEdit)
+    inserted = inserted_edit.content
     assert len(inserted.splitlines()) == 28
     assert f"{block_anchor}{regression_evidence}\n" in final
     assert "### 输出\n输出前先按对象去重。\n生成 summary.md\n" in final
@@ -1079,7 +1088,7 @@ def test_replace_with_identical_content_is_applied_but_not_changed(tmp_path: Pat
     _write(workspace / "doc.md", "same\n")
     plan = EditPlan(
         summary="no-op",
-        edits=(EditOp(op="replace", file="doc.md", target="same", content="same", rationale="r"),),
+        edits=(_op(op="replace", file="doc.md", target="same", content="same", rationale="r"),),
     )
 
     application = apply_edit_plan(plan, workspace=workspace)
@@ -1092,7 +1101,7 @@ def test_workspace_must_be_absolute_and_existing(tmp_path: Path) -> None:
     """A relative or missing workspace fails before any edit is considered."""
     plan = EditPlan(
         summary="workspace",
-        edits=(EditOp(op="append", file="a.md", content="x", rationale="r"),),
+        edits=(_op(op="append", file="a.md", content="x", rationale="r"),),
     )
     with pytest.raises(EditPlanError, match="absolute"):
         apply_edit_plan(plan, workspace=Path("relative"))
@@ -1104,17 +1113,16 @@ def test_bypassed_edit_instance_is_revalidated_before_applying(tmp_path: Path) -
     """An EditOp built with model_construct cannot skip the Pydantic contract."""
     workspace = tmp_path / "ws"
     _write(workspace / "doc.md", "line\n")
-    unknown_op = EditOp.model_construct(
-        op=cast("EditOpName", "move"),
-        file="doc.md",
-        target="line",
-        content="x",
-        rationale="r",
-    )
-    blank_append = EditOp.model_construct(
+    unknown_op: dict[str, object] = {
+        "op": "move",
+        "file": "doc.md",
+        "target": "line",
+        "content": "x",
+        "rationale": "r",
+    }
+    blank_append = AppendEdit.model_construct(
         op="append",
         file="doc.md",
-        target=None,
         content="",
         rationale="r",
     )
@@ -1168,8 +1176,8 @@ def test_write_failure_is_recorded_and_later_edits_continue(
     plan = EditPlan(
         summary="write failure",
         edits=(
-            EditOp(op="append", file="a.md", content="tail", rationale="r"),
-            EditOp(op="append", file="b.md", content="tail", rationale="r"),
+            _op(op="append", file="a.md", content="tail", rationale="r"),
+            _op(op="append", file="b.md", content="tail", rationale="r"),
         ),
     )
 
@@ -1219,7 +1227,7 @@ def test_bundle_note_is_the_intent_summary() -> None:
     plan = EditPlan(
         summary="timeout 30s to 120s",
         edits=(
-            EditOp(
+            _op(
                 op="replace",
                 file="config/a.json",
                 target='"timeout": 30',
@@ -1297,10 +1305,278 @@ def test_agent_edit_mode_requires_and_selects_the_agent_provider() -> None:
 
 def test_edit_prompt_states_the_same_anchor_contract_as_the_validator() -> None:
     """The model-visible prompt states the cross-line, unique-fragment contract."""
-    from app.service.evolution import patch_source
-
     prompt = patch_source._edit_prompt(_run(), _trace("对象行为异常"), allowed=("skills/**",))
 
     assert "唯一出现的文本片段" in prompt
     assert "可跨行" in prompt
     assert "末行之后" in prompt
+
+
+def test_schema_expresses_each_op_required_and_forbidden_fields() -> None:
+    """The derived schema publishes every op shape the validator enforces."""
+    schema = EditPlan.model_json_schema()
+    shapes = {
+        "AppendEdit": ({"file", "rationale", "op", "content"}, {"target"}),
+        "ReplaceEdit": ({"file", "rationale", "op", "target", "content"}, set()),
+        "InsertAfterEdit": ({"file", "rationale", "op", "target", "content"}, set()),
+        "DeleteEdit": ({"file", "rationale", "op", "target"}, {"content"}),
+    }
+    assert schema["properties"]["summary"]["minLength"] == 1
+    for name, (required, forbidden) in shapes.items():
+        shape = schema["$defs"][name]
+        assert set(shape["properties"]) == required
+        assert set(shape["required"]) == required
+        assert shape["additionalProperties"] is False
+        assert shape["properties"]["file"]["minLength"] == 1
+        assert shape["properties"]["file"]["pattern"]
+        for field in forbidden:
+            assert field not in shape["properties"]
+        if "content" in required:
+            assert shape["properties"]["content"]["minLength"] == 1
+
+
+@pytest.mark.parametrize(
+    ("plan", "fragment", "prompt_phrase"),
+    [
+        (
+            {
+                "summary": "s",
+                "edits": [
+                    {
+                        "op": "append",
+                        "file": "a.md",
+                        "content": "x",
+                        "target": "t",
+                        "rationale": "r",
+                    },
+                ],
+            },
+            "Extra inputs are not permitted",
+            "append 需要 content 且不能有 target",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [
+                    {
+                        "op": "delete",
+                        "file": "a.md",
+                        "target": "t",
+                        "content": "x",
+                        "rationale": "r",
+                    },
+                ],
+            },
+            "Extra inputs are not permitted",
+            "delete 需要 target 且不能有 content",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [{"op": "replace", "file": "a.md", "content": "x", "rationale": "r"}],
+            },
+            "Field required",
+            "replace 与 insert_after 需要 target 和 content",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [{"op": "append", "file": "a.md", "rationale": "r"}],
+            },
+            "append.content",
+            "append 需要 content 且不能有 target",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [{"op": "replace", "file": "a.md", "target": "t", "rationale": "r"}],
+            },
+            "replace.content",
+            "replace 与 insert_after 需要 target 和 content",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [
+                    {"op": "insert_after", "file": "a.md", "target": "t", "rationale": "r"},
+                ],
+            },
+            "insert_after.content",
+            "replace 与 insert_after 需要 target 和 content",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [{"op": "delete", "file": "a.md", "rationale": "r"}],
+            },
+            "delete.target",
+            "delete 需要 target 且不能有 content",
+        ),
+        (
+            {"summary": "   ", "edits": []},
+            "summary must not be blank",
+            "summary 与每条 rationale 必须是非空白文本",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [{"op": "append", "file": "a.md", "content": "x", "rationale": " "}],
+            },
+            "rationale must not be blank",
+            "summary 与每条 rationale 必须是非空白文本",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [{"op": "append", "file": "a.md", "content": "  ", "rationale": "r"}],
+            },
+            "content must not be blank",
+            "target 与 content 不能是纯空白",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [
+                    {
+                        "op": "append",
+                        "file": "a.md",
+                        "content": "\n".join(str(index) for index in range(MAX_CONTENT_LINES + 1)),
+                        "rationale": "r",
+                    },
+                ],
+            },
+            "content must not exceed 400 lines",
+            "最多 400 行",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [
+                    {"op": "append", "file": f"{index}.md", "content": "x", "rationale": "r"}
+                    for index in range(EDIT_BUDGET + 1)
+                ],
+            },
+            "edits must not exceed edit_budget=8",
+            "edits 最多 8 条",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [
+                    {"op": "append", "file": " a.md", "content": "x", "rationale": "r"},
+                ],
+            },
+            "String should match pattern",
+            "首尾无空白",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [
+                    {"op": "append", "file": "a/../b.md", "content": "x", "rationale": "r"},
+                ],
+            },
+            "file must not contain",
+            "不含 '.'/'..'/空段",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [
+                    {"op": "append", "file": ".git/config", "content": "x", "rationale": "r"},
+                ],
+            },
+            "file must not target",
+            "不落在 .git 或 .harness-evolution 下",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [
+                    {"op": "append", "file": "C:/a.md", "content": "x", "rationale": "r"},
+                ],
+            },
+            "drive prefix",
+            "盘符前缀",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [
+                    {"op": "append", "file": "a\\b.md", "content": "x", "rationale": "r"},
+                ],
+            },
+            "String should match pattern",
+            "无反斜杠",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [
+                    {"op": "append", "file": "/abs.md", "content": "x", "rationale": "r"},
+                ],
+            },
+            "String should match pattern",
+            "不是绝对路径",
+        ),
+        (
+            {
+                "summary": "s",
+                "edits": [
+                    {"op": "append", "file": "a.md/", "content": "x", "rationale": "r"},
+                ],
+            },
+            "String should match pattern",
+            "不以 '/' 结尾",
+        ),
+    ],
+)
+def test_every_validator_constraint_is_published_in_the_edit_prompt(
+    plan: dict[str, object],
+    fragment: str,
+    prompt_phrase: str,
+) -> None:
+    """A rejected plan names a constraint the model-visible prompt already states."""
+    with pytest.raises(ValidationError) as caught:
+        EditPlan.model_validate(plan)
+    assert fragment in str(caught.value)
+    prompt = patch_source._edit_prompt(_run(), _trace("对象行为异常"), allowed=("skills/**",))
+    assert prompt_phrase in prompt
+
+
+def test_edit_prompt_lists_every_model_visible_rule() -> None:
+    """The prompt renders the same rule tuple the contract module exports."""
+    prompt = patch_source._edit_prompt(_run(), _trace("对象行为异常"), allowed=("skills/**",))
+
+    for rule in EDIT_VISIBLE_RULES:
+        assert rule in prompt
+
+
+def test_legacy_null_forbidden_fields_validate_as_absent() -> None:
+    """Old persisted intents use null instead of omitting a forbidden field."""
+    plan = EditPlan.model_validate(
+        {
+            "summary": "legacy",
+            "edits": [
+                {
+                    "op": "append",
+                    "file": "a.md",
+                    "target": None,
+                    "content": "x",
+                    "rationale": "r",
+                },
+                {
+                    "op": "delete",
+                    "file": "a.md",
+                    "target": "drop",
+                    "content": None,
+                    "rationale": "r",
+                },
+            ],
+        },
+    )
+
+    assert isinstance(plan.edits[0], AppendEdit)
+    assert not hasattr(plan.edits[0], "target")
+    assert isinstance(plan.edits[1], DeleteEdit)
+    assert not hasattr(plan.edits[1], "content")

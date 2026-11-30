@@ -44,6 +44,7 @@ from app.service.evolution.state import (
     step_states,
 )
 from app.service.identity.schemas import IdentityModel
+from app.third_party_api.ai_agent.edits import AppendEdit, DeleteEdit
 
 StepKey = Literal[
     "range",
@@ -1229,8 +1230,8 @@ def _intent_diff(bundle: PatchBundle) -> list[str] | None:
                 ),
             )
         lines.append(f"@@ 编辑 {index + 1} · {edit.op} @@")
-        target = (edit.target or "").splitlines()
-        content = (edit.content or "").splitlines()
+        target = [] if isinstance(edit, AppendEdit) else edit.target.splitlines()
+        content = [] if isinstance(edit, DeleteEdit) else edit.content.splitlines()
         if edit.op in {"replace", "delete"}:
             lines.extend(f"-{line}" for line in target)
         if edit.op == "insert_after":

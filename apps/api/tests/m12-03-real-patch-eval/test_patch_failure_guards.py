@@ -27,6 +27,7 @@ from app.db.models.evolution import evolution_rounds, probe_clusters
 from app.service.evolution.engine.contracts import ConfigError
 from app.service.evolution.git_candidate import EvolutionCandidateService
 from app.service.evolution.state import StageConflict
+from app.third_party_api.ai_agent.contracts import AgentProviderError
 
 SH = ZoneInfo("Asia/Shanghai")
 NOW = datetime(2026, 11, 18, 10, 0, tzinfo=SH)
@@ -243,3 +244,92 @@ async def test_suppressed_stage_conflict_raises_root_cause_without_new_event() -
         )
 
     assert events.recorded == []
+
+
+class _DetailRuns:
+    """Repository stub that captures the terminal round message."""
+
+    def __init__(self) -> None:
+        self.message: str | None = None
+
+    async def mark_round_failed(
+        self,
+        run_id: str,
+        round_id: str,
+        *,
+        stage: str,
+        message: str,
+    ) -> None:
+        """Capture the round failure without touching durable state."""
+        del run_id, round_id, stage
+        self.message = message
+
+
+class _DetailEvents:
+    """Capture the full event kwargs so the detail field is assertable."""
+
+    def __init__(self) -> None:
+        self.records: list[tuple[str, str, dict[str, Any]]] = []
+
+    async def record(self, run_id: str, event_type: str, **kwargs: Any) -> None:
+        """Capture one event record call with its kwargs intact."""
+        self.records.append((run_id, event_type, kwargs))
+
+
+async def test_provider_failure_detail_reaches_event_and_job_error() -> None:
+    """A terminal provider failure keeps the generic message and the field detail."""
+    runs = _DetailRuns()
+    events = _DetailEvents()
+    service = EvolutionCandidateService(runs, object(), events=events)  # type: ignore[arg-type]
+    detail = "edits[0] (file='a.md', op='replace'): target: Field required"
+    error = AgentProviderError(
+        "claude-code edit submission failed validation",
+        retryable=False,
+        provider_id="claude-code",
+        detail=detail,
+    )
+
+    with pytest.raises(ConfigError) as caught:
+        await service._handle_provider_failure(
+            _RunStub("run-guard"),  # type: ignore[arg-type]
+            "round-guard",
+            error,
+            job_id="job-1",
+        )
+
+    # The job runner persists str(exc), so the detail must be in the exception.
+    assert str(caught.value) == f"claude-code edit submission failed validation: {detail}"
+    assert runs.message == "claude-code edit submission failed validation"
+    assert len(events.records) == 1
+    run_id, event_type, kwargs = events.records[0]
+    assert run_id == "run-guard"
+    assert event_type == "run_failed"
+    assert kwargs["message"] == "claude-code edit submission failed validation"
+    assert kwargs["error_detail"] == detail
+
+
+async def test_provider_failure_detail_is_redacted_and_bounded() -> None:
+    """The persisted detail never carries a credential and stays within its cap."""
+    runs = _DetailRuns()
+    events = _DetailEvents()
+    service = EvolutionCandidateService(runs, object(), events=events)  # type: ignore[arg-type]
+    error = AgentProviderError(
+        "claude-code edit submission failed validation",
+        retryable=False,
+        provider_id="claude-code",
+        detail="authorization: Bearer sk-live-abcdefgh " + "x" * 4_000,
+    )
+
+    with pytest.raises(ConfigError):
+        await service._handle_provider_failure(
+            _RunStub("run-guard"),  # type: ignore[arg-type]
+            "round-guard",
+            error,
+            job_id="job-1",
+        )
+
+    detail = events.records[0][2]["error_detail"]
+    assert detail is not None
+    assert "sk-live-abcdefgh" not in detail
+    assert "Bearer" not in detail
+    assert len(detail) <= 2_000

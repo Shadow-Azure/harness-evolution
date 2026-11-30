@@ -33,8 +33,7 @@ from app.third_party_api.ai_agent.contracts import (
     EditRequest,
 )
 from app.third_party_api.ai_agent.edits import (
-    EDIT_BUDGET,
-    MAX_CONTENT_LINES,
+    EDIT_VISIBLE_RULES,
     EditApplication,
     EditPlan,
     EditStatus,
@@ -561,13 +560,12 @@ def _edit_prompt(
         lines.extend(("## 代表证据", "\n".join(evidence[:5])))
     lines.extend(
         (
-            "## 修复要求",
-            f"- file 必须落在允许范围 {list(allowed)!r} 内；"
-            "锚文本必须是文件内唯一出现的文本片段，可跨行；"
-            "insert_after 把 content 插到该片段末行之后。",
-            f"- 最多 {EDIT_BUDGET} 条编辑，单条内容最多 {MAX_CONTENT_LINES} 行；"
-            "优先最小、可回退的真实修复。",
-            "- 提交格式：{summary, edits:[{op,file,target,content,rationale}]}。",
+            "## 提交契约",
+            "\n".join(f"- {rule}" for rule in EDIT_VISIBLE_RULES),
+            f"- 所有 file 还必须落在允许范围 {list(allowed)!r} 内。",
+            "- 优先最小、可回退的真实修复。",
+            "- 提交格式：{summary, edits:[{op,file,target,content,rationale}]}；"
+            "当前 op 不需要的字段不要出现。",
         ),
     )
     return "\n\n".join(lines)

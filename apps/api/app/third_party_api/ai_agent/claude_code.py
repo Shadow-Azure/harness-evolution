@@ -60,7 +60,7 @@ from app.third_party_api.ai_agent.contracts import (
     ProviderHealth,
     SkillRunRequest,
 )
-from app.third_party_api.ai_agent.edits import EditPlan
+from app.third_party_api.ai_agent.edits import EditPlan, validate_edit_plan
 from app.third_party_api.ai_agent.submission import (
     SCHEMA_FILENAME,
     StructuredSubmission,
@@ -435,11 +435,14 @@ class ClaudeCodeProvider(AIAgentProvider):
         )
 
     async def edit_workspace(self, request: EditRequest) -> EditResult:
-        """Collect one EditPlan for the workspace.
+        """Collect one EditPlan, with at most one feedback retry.
 
         The plan is not applied here: the agent-edit patch source applies it
         deterministically against a scratch mirror and turns the result into a
-        PatchBundle.
+        PatchBundle. A parsed-but-invalid or unparseable literal gets the same
+        one bounded, stateless feedback retry as analyze; a missing file, a
+        missing submission tool, a timeout, a cancellation, and a non-zero exit
+        are terminal and never retried.
         """
         started = self._clock()
         prep = self._submission.prepare(
@@ -453,11 +456,12 @@ class ClaudeCodeProvider(AIAgentProvider):
         # permission rules, mirroring analyze: the CLI compares the requested
         # path with the path the symlinks resolve to.
         directory = _resolved_directory(request.workspace)
+        settings_file = self._settings_file()
         argv = self._edit_argv(
             prompt,
             prep,
             directory=directory,
-            settings_file=self._settings_file(),
+            settings_file=settings_file,
         )
         _, parsed = await self._call(
             "edit",
@@ -473,8 +477,48 @@ class ClaudeCodeProvider(AIAgentProvider):
             started=started,
             phase="edit",
         )
-        outcome = self._submission.collect(prep, EditPlan.model_validate)
-        trace = _call_trace((outcome,))
+        outcomes: list[SubmissionOutcome] = [
+            self._submission.collect(prep, validate_edit_plan),
+        ]
+        # Only an invalid literal is retried: parse failure and validation
+        # failure are both correctable by rewriting the file, while ``missing``
+        # means the write never happened and a timeout/cancel/non-zero exit
+        # happened before the submission surface existed.
+        if outcomes[-1].status == "invalid":
+            feedback = self._submission.feedback_prompt(outcomes[-1])
+            retry_prompt = _compose_prompt(prompt, feedback)
+            retry_argv = self._edit_argv(
+                retry_prompt,
+                prep,
+                directory=directory,
+                settings_file=settings_file,
+            )
+            try:
+                _, parsed = await self._call(
+                    "edit",
+                    retry_argv,
+                    cwd=directory,
+                    timeout_seconds=EDIT_TIMEOUT_SECONDS,
+                    started=started,
+                )
+            except AgentProviderError as exc:
+                # The retry process failed before it could submit anything, so
+                # keep the first attempt's parse provenance and count both calls.
+                exc.trace = replace(_call_trace(outcomes), attempts=len(outcomes) + 1)
+                raise
+            self._ensure_submission_tool(
+                parsed,
+                attempts=2,
+                outcomes=tuple(outcomes),
+                started=started,
+                phase="edit",
+            )
+            outcomes.append(
+                self._submission.collect(prep, validate_edit_plan),
+            )
+
+        outcome = outcomes[-1]
+        trace = _call_trace(outcomes)
         validated = outcome.validated
         if not outcome.is_ok or not isinstance(validated, EditPlan):
             # A denied submission path is the concrete reason; the bare collect

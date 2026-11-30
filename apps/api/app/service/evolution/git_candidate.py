@@ -46,12 +46,14 @@ from app.third_party_api.git.workspace import (
     candidate_local_branch,
     retry_push,
 )
-from app.utils.redaction import redact_text, sanitize_message
+from app.utils.redaction import redact_text, sanitize_detail, sanitize_message
 
 _HTML_TAG = re.compile(r"<[^>]+>")
 _MAX_SUBJECT = 72
 _MAX_ANALYSIS_LINES = 30
 _MAX_ANALYSIS_CHARS = 3_000
+_MAX_FAILURE_DETAIL_CHARS = 2_000
+"""Byte cap for the field-level failure detail kept on the run_failed event."""
 logger = logging.getLogger(__name__)
 
 
@@ -782,15 +784,31 @@ class EvolutionCandidateService:
         error: ConfigError,
         *,
         job_id: str | None,
+        message: str | None = None,
+        error_detail: str | None = None,
     ) -> NoReturn:
-        """Fail the round and run terminally for unrecoverable patch generation."""
-        message = sanitize_message(str(error), limit=2_000)
+        """Fail the round and run terminally for unrecoverable patch generation.
+
+        ``message`` stays the generic, human-facing reason (``str(error)`` by
+        default), while ``error_detail`` carries the bounded field-level cause
+        (for example the rejected ``edits[i]`` constraint) into the
+        ``run_failed`` event. The raised ``ConfigError`` is the object the job
+        runner persists as the job error, so callers that have a detail append
+        it to ``str(error)`` before calling this helper.
+        """
+        resolved_message = sanitize_message(
+            message if message is not None else str(error),
+            limit=2_000,
+        )
+        resolved_detail = (
+            sanitize_detail(error_detail, limit=_MAX_FAILURE_DETAIL_CHARS) if error_detail else None
+        )
         try:
             await self._runs.mark_round_failed(
                 run.id,
                 round_id,
                 stage="patch",
-                message=message,
+                message=resolved_message,
             )
         except StageConflict:
             # The round already left patching: the first writer owns the terminal
@@ -807,11 +825,12 @@ class EvolutionCandidateService:
             run.id,
             "run_failed",
             stage="candidate",
-            message=message,
+            message=resolved_message,
             round_id=round_id,
             job_id=job_id,
             level="error",
             error=error,
+            error_detail=resolved_detail,
         )
         raise error from None
 
@@ -829,6 +848,7 @@ class EvolutionCandidateService:
         level: EvolutionRunEventLevel = "info",
         payload: Mapping[str, object] | None = None,
         error: BaseException | None = None,
+        error_detail: str | None = None,
     ) -> None:
         """Record a best-effort event without masking the git transaction."""
         if self._events is None:
@@ -846,6 +866,7 @@ class EvolutionCandidateService:
                 message=message,
                 payload=payload,
                 error=error,
+                error_detail=error_detail,
             )
         except Exception:
             logger.exception(
@@ -885,11 +906,24 @@ class EvolutionCandidateService:
     ) -> NoReturn:
         """Fail terminally or pause for retry when the agent backend fails."""
         if not error.retryable:
+            message = sanitize_message(str(error), limit=2_000)
+            detail = (
+                sanitize_detail(error.detail, limit=_MAX_FAILURE_DETAIL_CHARS)
+                if error.detail
+                else None
+            )
+            # The job runner persists ``str(exc)`` as the job error, so the
+            # detail has to be part of the raised ConfigError text; the
+            # run_failed event keeps the generic message plus a structured
+            # ``error_detail`` instead of a single concatenated string.
+            failure = ConfigError(f"{message}: {detail}" if detail else message)
             await self._fail_patch_generation(
                 run,
                 round_id,
-                ConfigError(sanitize_message(str(error), limit=2_000)),
+                failure,
                 job_id=job_id,
+                message=message,
+                error_detail=detail,
             )
         message = sanitize_message(str(error), limit=2_000)
         await self._runs.mark_blocked(
