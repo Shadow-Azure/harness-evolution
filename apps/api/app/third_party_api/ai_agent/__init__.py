@@ -32,6 +32,7 @@ from app.third_party_api.ai_agent.edits import (
     InsertAfterEdit,
     ReplaceEdit,
     apply_edit_plan,
+    validate_edit_plan,
 )
 from app.third_party_api.ai_agent.factory import (
     build_agent_provider,
@@ -86,4 +87,5 @@ __all__ = [
     "build_agent_provider",
     "register_provider",
     "registered_provider_ids",
+    "validate_edit_plan",
 ]
