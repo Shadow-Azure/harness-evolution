@@ -2183,3 +2183,40 @@ async def test_e2e_real_cli_edit_denies_write_outside_workspace(tmp_path: Path) 
         )
     finally:
         provider._submission.discard(prep)
+
+
+async def test_edit_failure_detail_excludes_submitted_input(tmp_path: Path) -> None:
+    """The persisted detail names the field, never the submitted fragment."""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    leaked_marker = "leaked-model-fragment"
+    invalid_plan = {
+        "summary": "s",
+        "edits": [
+            {
+                "op": "append",
+                "file": "skill.json",
+                "content": "x",
+                "target": leaked_marker,
+                "rationale": "r",
+            },
+        ],
+    }
+    runner = MockRunner(_edit_step(invalid_plan), _edit_step(invalid_plan))
+    provider = ClaudeCodeProvider(
+        _settings(tmp_path),
+        runner=runner,
+        settings_path=tmp_path / "settings.json",
+    )
+
+    with pytest.raises(AgentProviderError) as caught:
+        await provider.edit_workspace(EditRequest(workspace=workspace, prompt="edit"))
+
+    error = caught.value
+    assert error.detail is not None
+    assert "target" in error.detail
+    assert "Extra inputs are not permitted" in error.detail
+    assert "input_value" not in error.detail
+    assert leaked_marker not in error.detail
+    retry_prompt = runner.calls[1].argv[runner.calls[1].argv.index("-p") + 1]
+    assert leaked_marker not in retry_prompt

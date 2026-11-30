@@ -60,7 +60,7 @@ from app.third_party_api.ai_agent.contracts import (
     ProviderHealth,
     SkillRunRequest,
 )
-from app.third_party_api.ai_agent.edits import EditPlan
+from app.third_party_api.ai_agent.edits import EditPlan, validate_edit_plan
 from app.third_party_api.ai_agent.submission import (
     SCHEMA_FILENAME,
     StructuredSubmission,
@@ -478,7 +478,7 @@ class ClaudeCodeProvider(AIAgentProvider):
             phase="edit",
         )
         outcomes: list[SubmissionOutcome] = [
-            self._submission.collect(prep, EditPlan.model_validate),
+            self._submission.collect(prep, validate_edit_plan),
         ]
         # Only an invalid literal is retried: parse failure and validation
         # failure are both correctable by rewriting the file, while ``missing``
@@ -514,7 +514,7 @@ class ClaudeCodeProvider(AIAgentProvider):
                 phase="edit",
             )
             outcomes.append(
-                self._submission.collect(prep, EditPlan.model_validate),
+                self._submission.collect(prep, validate_edit_plan),
             )
 
         outcome = outcomes[-1]

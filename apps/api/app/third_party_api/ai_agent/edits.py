@@ -33,7 +33,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
-from typing import Annotated, Final, Literal, Self
+from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import (
     BaseModel,
@@ -417,6 +417,21 @@ def _coerce_edit(raw: object, index: int) -> EditOp:
                 _validation_detail(exc),
             ),
         ) from None
+
+
+def validate_edit_plan(payload: Mapping[str, Any]) -> EditPlan:
+    """Validate one submitted plan and raise an input-free rejection reason.
+
+    The submission channel folds any validator exception into
+    ``validation_error``, and Pydantic's default ``str`` includes a truncated
+    copy of the submitted input. Persisting that would leak model output into
+    the run event and job error, so this wrapper renders only field locations
+    and constraint messages.
+    """
+    try:
+        return EditPlan.model_validate(payload)
+    except ValidationError as exc:
+        raise ValueError(_validation_detail(exc)) from None
 
 
 @lru_cache(maxsize=256)
@@ -827,4 +842,5 @@ __all__ = [
     "InsertAfterEdit",
     "ReplaceEdit",
     "apply_edit_plan",
+    "validate_edit_plan",
 ]
