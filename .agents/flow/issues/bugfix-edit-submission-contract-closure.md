@@ -10,7 +10,7 @@ id: bugfix-80
 milestone: bugfix
 depends: []
 priority: P2
-status: in-progress
+status: done
 scope:
   - apps/api/app/third_party_api/ai_agent/**
   - apps/api/app/service/evolution/**
