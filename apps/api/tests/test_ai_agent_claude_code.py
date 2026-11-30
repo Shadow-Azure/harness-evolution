@@ -1260,15 +1260,62 @@ async def test_edit_omits_settings_when_the_deployment_file_is_absent(
     assert "--settings" not in runner.calls[0].argv
 
 
-async def test_edit_invalid_plan_raises_without_retry(tmp_path: Path) -> None:
-    """An invalid EditPlan is terminal; the edit phase never resumes on its own."""
+async def test_edit_invalid_plan_retries_once_with_feedback(tmp_path: Path) -> None:
+    """The first invalid EditPlan gets one fresh stateless retry with feedback."""
     workspace = tmp_path / "workspace"
     workspace.mkdir()
+    valid_plan = {
+        "summary": "raise the fetch timeout",
+        "edits": [
+            {
+                "op": "append",
+                "file": "skill.json",
+                "content": '"timeoutSeconds": 120',
+                "rationale": "three cases timed out at 30s",
+            },
+        ],
+    }
     runner = MockRunner(
         _edit_step(
             {"summary": "   ", "edits": []},
             usage={"input_tokens": 5, "output_tokens": 1},
             total_cost_usd=0.002,
+        ),
+        _edit_step(valid_plan, session_id="edit-retry-session"),
+    )
+    provider = ClaudeCodeProvider(
+        _settings(tmp_path),
+        runner=runner,
+        settings_path=tmp_path / "settings.json",
+    )
+
+    result = await provider.edit_workspace(EditRequest(workspace=workspace, prompt="edit"))
+
+    assert result.plan is not None
+    assert result.plan.summary == "raise the fetch timeout"
+    assert result.trace.attempts == 2
+    assert result.trace.submission_rounds == 2
+    assert result.trace.feedback_retries == 1
+    assert result.trace.submission_validation_failures == 1
+    assert len(runner.calls) == 2
+    retry_argv = runner.calls[1].argv
+    retry_prompt = retry_argv[retry_argv.index("-p") + 1]
+    assert "summary" in retry_prompt
+    assert "重新写入" in retry_prompt
+    assert "--no-session-persistence" in retry_argv
+    assert "--resume" not in retry_argv
+
+
+async def test_edit_second_invalid_plan_raises_with_both_rounds(tmp_path: Path) -> None:
+    """After one failed retry the provider raises instead of retrying forever."""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    runner = MockRunner(
+        _edit_step({"summary": "   ", "edits": []}),
+        _edit_step(
+            {"summary": "   ", "edits": []},
+            usage={"input_tokens": 7, "output_tokens": 2},
+            total_cost_usd=0.004,
         ),
     )
     provider = ClaudeCodeProvider(
@@ -1284,13 +1331,75 @@ async def test_edit_invalid_plan_raises_without_retry(tmp_path: Path) -> None:
     assert error.retryable is False
     assert error.detail is not None
     assert "summary" in error.detail
+    assert error.trace.attempts == 2
+    assert error.trace.submission_rounds == 2
+    assert error.trace.feedback_retries == 1
+    assert error.trace.submission_validation_failures == 2
+    assert error.usage is not None
+    assert error.usage.input_tokens == 7
+    assert error.usage.cost_usd == pytest.approx(0.004)
+    assert len(runner.calls) == 2
+
+
+async def test_edit_retry_process_failure_keeps_both_attempts(tmp_path: Path) -> None:
+    """A timeout or nonzero exit on the retry is terminal and still counts both calls."""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    def fail(_cwd: Path) -> ClaudeCliResult:
+        raise AgentProviderError(
+            "claude-code edit call timed out",
+            retryable=True,
+            provider_id="claude-code",
+        )
+
+    runner = MockRunner(
+        _edit_step({"summary": "   ", "edits": []}),
+        fail,
+    )
+    provider = ClaudeCodeProvider(
+        _settings(tmp_path),
+        runner=runner,
+        settings_path=tmp_path / "settings.json",
+    )
+
+    with pytest.raises(AgentProviderError) as caught:
+        await provider.edit_workspace(EditRequest(workspace=workspace, prompt="edit"))
+
+    error = caught.value
+    assert error.message == "claude-code edit call timed out"
+    assert error.trace.attempts == 2
+    assert error.trace.submission_rounds == 1
+    assert error.trace.feedback_retries == 1
+    assert len(runner.calls) == 2
+
+
+async def test_edit_missing_submission_is_terminal_without_retry(tmp_path: Path) -> None:
+    """A missing edit literal means the write never happened; no retry is burned."""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    runner = MockRunner(
+        lambda cwd: ClaudeCliResult(
+            returncode=0,
+            stdout=_result_document(stop_reason="end_turn", num_turns=2),
+            stderr="",
+        )
+    )
+    provider = ClaudeCodeProvider(
+        _settings(tmp_path),
+        runner=runner,
+        settings_path=tmp_path / "settings.json",
+    )
+
+    with pytest.raises(AgentProviderError) as caught:
+        await provider.edit_workspace(EditRequest(workspace=workspace, prompt="edit"))
+
+    error = caught.value
+    assert error.retryable is False
+    assert error.detail is not None
+    assert "missing" in error.detail
     assert error.trace.attempts == 1
     assert error.trace.submission_rounds == 1
-    assert error.trace.submission_validation_failures == 1
-    assert error.usage is not None
-    assert error.usage.input_tokens == 5
-    assert error.usage.cost_usd == pytest.approx(0.002)
-    assert error.latency_ms >= 0
     assert len(runner.calls) == 1
 
 

@@ -1,3 +1,4 @@
+# ruff: noqa: RUF001
 """Deterministic EditPlan contract and applier for instruction-style patches.
 
 The agent returns a structured plan instead of editing files directly; this
@@ -32,12 +33,14 @@ from contextlib import suppress
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
-from typing import Final, Literal, Self
+from typing import Annotated, Final, Literal, Self
 
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -65,15 +68,54 @@ _PROTECTED_DIRS_FOLDED: Final[frozenset[str]] = frozenset(
 _MAX_ERROR_CHARS: Final = 1_000
 """Upper bound for a validation or I/O detail echoed back to the caller."""
 
-_ANCHORED_OPS: Final[frozenset[str]] = frozenset({"replace", "insert_after", "delete"})
-"""Operations that need an anchor present exactly once in the current file."""
+_FILE_PATTERN: Final = r"^[^/\s\\\x00](?:[^\x00\\]*[^\s/\\\x00])?$"
+"""First-layer path shape the derived JSON Schema can express on its own.
 
+The full rule stays in :func:`_safe_relative_path`; this pattern only catches
+the obvious shape errors (empty, absolute, leading/trailing whitespace,
+backslash, NUL, trailing slash) in the model-visible schema. The Rust regex
+engine behind Pydantic does not support look-around, so canonical segments,
+drive prefixes, and protected directories remain validator-only and are
+published as positive prompt rules.
+"""
 
-def _require_non_blank(value: str | None, *, field: str, op: str) -> str:
-    """Return a non-blank cross-field value or raise a locatable ValueError."""
-    if value is None or not value.strip():
-        raise ValueError(f"{field} is required for op={op!r} and must not be blank")
-    return value
+EDIT_RULE_OPERATIONS: Final = (
+    "每条 edit 只能是 append、replace、insert_after、delete 之一：append 需要 content 且不能有 "
+    "target；replace 与 insert_after 需要 target 和 content；delete 需要 target 且不能有 "
+    "content；多余字段会被拒绝。"
+)
+"""Model-visible contract for the op-specific required and forbidden fields."""
+
+EDIT_RULE_PATH: Final = (
+    "file 必须是规范的相对 POSIX 路径：非空、首尾无空白、无反斜杠、无 NUL、无盘符前缀、"
+    "不是绝对路径、不含 '.'/'..'/空段、不以 '/' 结尾，且不落在 .git 或 .harness-evolution "
+    "下（大小写不敏感）。"
+)
+"""Model-visible contract for the canonical workspace-relative path rule."""
+
+EDIT_RULE_FIELDS: Final = (
+    "summary 与每条 rationale 必须是非空白文本；target 与 content 不能是纯空白；content "
+    f"最多 {MAX_CONTENT_LINES} 行。"
+)
+"""Model-visible contract for the non-blank and content-size rules."""
+
+EDIT_RULE_ANCHOR: Final = (
+    "target 必须是当前文件里唯一出现的文本片段，可跨行；insert_after 把 content 插到该片段"
+    "末行之后；锚不存在会跳过该条，出现多次会被拒绝。"
+)
+"""Model-visible contract for anchor existence, uniqueness, and placement."""
+
+EDIT_RULE_BUDGET: Final = f"edits 最多 {EDIT_BUDGET} 条。"
+"""Model-visible contract for the edit budget."""
+
+EDIT_VISIBLE_RULES: Final[tuple[str, ...]] = (
+    EDIT_RULE_OPERATIONS,
+    EDIT_RULE_PATH,
+    EDIT_RULE_FIELDS,
+    EDIT_RULE_ANCHOR,
+    EDIT_RULE_BUDGET,
+)
+"""Every validator-only semantic rule, in the order the edit prompt lists it."""
 
 
 def _has_protected_part(parts: tuple[str, ...]) -> bool:
@@ -115,21 +157,19 @@ def _safe_relative_path(value: str) -> PurePosixPath:
     return path
 
 
-class EditOp(BaseModel):
-    """One deterministic text edit inside a workspace-relative file.
+class _EditBase(BaseModel):
+    """Shared shape and schema constraints for the four closed edit operations.
 
-    Pydantic is the single source of truth for the shape: the op-specific
-    required fields, the rationale, and the path safety rules all live here so
-    the submission channel can reject a plan before the applier touches disk.
+    Pydantic is the single source of truth: the op-specific fields live on the
+    subclasses so ``model_json_schema()`` can express which fields are required
+    or forbidden, while the path, rationale, and content rules stay validators
+    on this base and are republished as positive prompt rules.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    op: EditOpName
-    file: str
-    target: str | None = None
-    content: str | None = None
-    rationale: str
+    file: str = Field(min_length=1, pattern=_FILE_PATTERN)
+    rationale: str = Field(min_length=1)
 
     @field_validator("file")
     @classmethod
@@ -146,7 +186,15 @@ class EditOp(BaseModel):
             raise ValueError("rationale must not be blank")
         return value
 
-    @field_validator("content")
+    @field_validator("content", "target", check_fields=False)
+    @classmethod
+    def _validate_non_blank(cls, value: str | None, info: ValidationInfo) -> str | None:
+        """Reject a blank anchor or content for the ops that carry the field."""
+        if value is not None and not value.strip():
+            raise ValueError(f"{info.field_name} must not be blank")
+        return value
+
+    @field_validator("content", check_fields=False)
     @classmethod
     def _validate_content_size(cls, value: str | None) -> str | None:
         """Bound one edit's content so a plan stays reviewable and replayable."""
@@ -154,26 +202,47 @@ class EditOp(BaseModel):
             raise ValueError(f"content must not exceed {MAX_CONTENT_LINES} lines")
         return value
 
-    @model_validator(mode="after")
-    def _validate_op_fields(self) -> Self:
-        """Enforce the op-specific required and forbidden fields.
 
-        ``insert_after`` anchors the unique text fragment that content is
-        inserted after; the fragment may span multiple lines, and the applier
-        resolves the end of its last line, so no line count is enforced here.
-        """
-        if self.op == "append":
-            if self.target is not None:
-                raise ValueError("append must not set target")
-            _require_non_blank(self.content, field="content", op=self.op)
-        elif self.op in _ANCHORED_OPS:
-            _require_non_blank(self.target, field="target", op=self.op)
-            if self.op == "delete":
-                if self.content is not None:
-                    raise ValueError("delete must not set content")
-            else:
-                _require_non_blank(self.content, field="content", op=self.op)
-        return self
+class AppendEdit(_EditBase):
+    """Append ``content`` at EOF; ``target`` is not part of this shape."""
+
+    op: Literal["append"]
+    content: str = Field(min_length=1)
+
+
+class ReplaceEdit(_EditBase):
+    """Replace the unique ``target`` fragment with ``content``."""
+
+    op: Literal["replace"]
+    target: str = Field(min_length=1)
+    content: str = Field(min_length=1)
+
+
+class InsertAfterEdit(_EditBase):
+    """Insert ``content`` after the line containing the unique ``target`` fragment."""
+
+    op: Literal["insert_after"]
+    target: str = Field(min_length=1)
+    content: str = Field(min_length=1)
+
+
+class DeleteEdit(_EditBase):
+    """Delete the unique ``target`` fragment; ``content`` is not part of this shape."""
+
+    op: Literal["delete"]
+    target: str = Field(min_length=1)
+
+
+# Discriminated union: the derived JSON Schema lists each op shape with its own
+# required and forbidden fields, so a model cannot submit a shape the validator
+# would reject for a field it never saw documented.
+EditOp = Annotated[
+    AppendEdit | ReplaceEdit | InsertAfterEdit | DeleteEdit,
+    Field(discriminator="op"),
+]
+
+_COERCION_SUMMARY: Final = "edit"
+"""Throwaway summary used when re-validating one bypassed edit entry."""
 
 
 class EditPlan(BaseModel):
@@ -186,8 +255,38 @@ class EditPlan(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    summary: str
+    summary: str = Field(min_length=1)
     edits: tuple[EditOp, ...]
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_legacy_op_fields(cls, data: object) -> object:
+        """Treat an explicit null on a forbidden legacy field as absent.
+
+        Older persisted intents, and models following the previous single-op
+        schema, carry ``target: null`` for append and ``content: null`` for
+        delete because that schema serialized both fields unconditionally. The
+        discriminated union forbids those fields, so normalize only the
+        explicit-null form before validation; a non-null value is still
+        rejected as an extra field.
+        """
+        if not isinstance(data, Mapping):
+            return data
+        edits = data.get("edits")
+        if not isinstance(edits, (list, tuple)):
+            return data
+        normalized: list[object] = []
+        for raw in edits:
+            if not isinstance(raw, Mapping):
+                normalized.append(raw)
+                continue
+            item = dict(raw)
+            if item.get("op") == "append" and item.get("target") is None:
+                item.pop("target", None)
+            elif item.get("op") == "delete" and item.get("content") is None:
+                item.pop("content", None)
+            normalized.append(item)
+        return {**data, "edits": normalized}
 
     @field_validator("summary")
     @classmethod
@@ -300,15 +399,15 @@ def _raw_field(raw: object, field: str) -> str:
 def _coerce_edit(raw: object, index: int) -> EditOp:
     """Validate one plan entry, including one built by bypassing EditPlan.
 
-    An ``EditOp`` produced with ``model_construct`` skips the Pydantic
+    A concrete edit produced with ``model_construct`` skips the Pydantic
     validators, so it is re-validated from its field values rather than trusted
     by isinstance. Otherwise a bypassed blank content or unknown op could reach
     the text applier.
     """
-    if isinstance(raw, EditOp):
+    if isinstance(raw, _EditBase):
         raw = raw.model_dump()
     try:
-        return EditOp.model_validate(raw)
+        return EditPlan.model_validate({"summary": _COERCION_SUMMARY, "edits": [raw]}).edits[0]
     except ValidationError as exc:
         raise EditPlanError(
             _constraint_message(
@@ -513,19 +612,11 @@ def _insert_after_text(text: str, target: str, content: str) -> str:
 
 def _apply_one(edit: EditOp, text: str, index: int) -> _EditOutcome:
     """Apply one already-validated edit to the current file text."""
-    if edit.op == "append":
-        content = edit.content
-        if content is None:
-            raise EditPlanError(
-                _constraint_message(index, edit.file, edit.op, "content is required")
-            )
-        return _EditOutcome(_append_text(text, content))
+    if isinstance(edit, AppendEdit):
+        return _EditOutcome(_append_text(text, edit.content))
 
     target = edit.target
-    if target is None:
-        raise EditPlanError(_constraint_message(index, edit.file, edit.op, "target is required"))
-
-    if edit.op == "insert_after":
+    if isinstance(edit, InsertAfterEdit):
         occurrences = text.count(target)
         if occurrences == 0:
             return _EditOutcome(
@@ -541,12 +632,7 @@ def _apply_one(edit: EditOp, text: str, index: int) -> _EditOutcome:
                     f"anchor is ambiguous ({occurrences} occurrences)",
                 ),
             )
-        content = edit.content
-        if content is None:
-            raise EditPlanError(
-                _constraint_message(index, edit.file, edit.op, "content is required")
-            )
-        return _EditOutcome(_insert_after_text(text, target, content))
+        return _EditOutcome(_insert_after_text(text, target, edit.content))
 
     occurrences = text.count(target)
     if occurrences == 0:
@@ -563,13 +649,8 @@ def _apply_one(edit: EditOp, text: str, index: int) -> _EditOutcome:
                 f"anchor is ambiguous ({occurrences} occurrences)",
             ),
         )
-    if edit.op == "replace":
-        content = edit.content
-        if content is None:
-            raise EditPlanError(
-                _constraint_message(index, edit.file, edit.op, "content is required")
-            )
-        return _EditOutcome(text.replace(target, content, 1))
+    if isinstance(edit, ReplaceEdit):
+        return _EditOutcome(text.replace(target, edit.content, 1))
     return _EditOutcome(text.replace(target, "", 1))
 
 
@@ -727,7 +808,15 @@ def apply_edit_plan(
 
 __all__ = [
     "EDIT_BUDGET",
+    "EDIT_RULE_ANCHOR",
+    "EDIT_RULE_BUDGET",
+    "EDIT_RULE_FIELDS",
+    "EDIT_RULE_OPERATIONS",
+    "EDIT_RULE_PATH",
+    "EDIT_VISIBLE_RULES",
     "MAX_CONTENT_LINES",
+    "AppendEdit",
+    "DeleteEdit",
     "EditApplication",
     "EditOp",
     "EditOpName",
@@ -735,5 +824,7 @@ __all__ = [
     "EditPlanError",
     "EditStatus",
     "EditStatusKind",
+    "InsertAfterEdit",
+    "ReplaceEdit",
     "apply_edit_plan",
 ]

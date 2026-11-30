@@ -10,7 +10,7 @@ id: bugfix-80
 milestone: bugfix
 depends: []
 priority: P2
-status: ready
+status: in-progress
 scope:
   - apps/api/app/third_party_api/ai_agent/**
   - apps/api/app/service/evolution/**
@@ -18,7 +18,8 @@ scope:
   - docs/**
   - plans/**
   - .agents/**
-adr: []
+adr:
+  - ../../notes/implemented/bug-fix/2026-11-30-edit-submission-contract-closure.md
 github:
   number: 687
   url: https://github.com/Shadow-Azure/harness-evolution/issues/687

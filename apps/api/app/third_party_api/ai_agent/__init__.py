@@ -20,12 +20,17 @@ from app.third_party_api.ai_agent.contracts import (
 )
 from app.third_party_api.ai_agent.edits import (
     EDIT_BUDGET,
+    EDIT_VISIBLE_RULES,
     MAX_CONTENT_LINES,
+    AppendEdit,
+    DeleteEdit,
     EditApplication,
     EditOp,
     EditPlan,
     EditPlanError,
     EditStatus,
+    InsertAfterEdit,
+    ReplaceEdit,
     apply_edit_plan,
 )
 from app.third_party_api.ai_agent.factory import (
@@ -45,6 +50,7 @@ from app.third_party_api.ai_agent.submission import (
 
 __all__ = [
     "EDIT_BUDGET",
+    "EDIT_VISIBLE_RULES",
     "MAX_CONTENT_LINES",
     "RESULT_FILENAME",
     "SCHEMA_FILENAME",
@@ -55,10 +61,12 @@ __all__ = [
     "AgentUsage",
     "AnalysisRequest",
     "AnalysisResult",
+    "AppendEdit",
     "AsyncioClaudeCliRunner",
     "ClaudeCliResult",
     "ClaudeCliRunner",
     "ClaudeCodeProvider",
+    "DeleteEdit",
     "EditApplication",
     "EditOp",
     "EditPlan",
@@ -67,7 +75,9 @@ __all__ = [
     "EditResult",
     "EditStatus",
     "FakeAIAgentProvider",
+    "InsertAfterEdit",
     "ProviderHealth",
+    "ReplaceEdit",
     "SkillRunRequest",
     "StructuredSubmission",
     "SubmissionOutcome",
