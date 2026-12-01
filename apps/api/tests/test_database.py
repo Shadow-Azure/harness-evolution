@@ -159,6 +159,18 @@ def test_app_source_has_no_raw_payload_column_references() -> None:
     assert offenders == []
 
 
+def test_app_source_has_no_bare_trajectory_payloads_select() -> None:
+    """Grep gate: app/ never selects the table whole, so dropped columns
+    cannot re-enter a query through an untargeted projection (#711 D1)."""
+    app_dir = Path(__file__).resolve().parents[1] / "app"
+    offenders = [
+        str(path.relative_to(app_dir))
+        for path in sorted(app_dir.rglob("*.py"))
+        if "select(trajectory_payloads)" in path.read_text(encoding="utf-8")
+    ]
+    assert offenders == []
+
+
 async def test_payload_writes_never_bind_a_payload_key(tmp_path: Path) -> None:
     """The insert path writes index columns only; raw bytes never bind."""
     settings = sqlite_settings(tmp_path)
