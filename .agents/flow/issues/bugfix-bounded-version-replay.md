@@ -19,6 +19,7 @@ scope:
   - .env.example
   - plans/**
   - docs/**
+  - tests/**
 adr: []
 github:
   number: 700

@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-bounded-version-replay.md
-bugfix-bounded-version-replay.md: 50ef89fbbbbfda075379ce889aba6e112a1cedde
-bugfix-bounded-version-replay.en.md: cc86dd38f1f81df2ebf1e0e8c64a1fd28467513e
+bugfix-bounded-version-replay.md: e685aae4eaffbd7c760a33c555aa2c0007b558a0
+bugfix-bounded-version-replay.en.md: dd0eb1c54af99ebfa2be3f1da544b87d337354c8
