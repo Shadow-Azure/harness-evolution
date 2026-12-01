@@ -134,6 +134,7 @@ from app.service.evolution.target_definition import TargetDefinitions
 from app.service.evolution.targets import EvolutionTargetService
 from app.service.identity.service import IdentityService
 from app.service.jobs import JobRunner
+from app.service.overview.invalidation import TargetOverviewInvalidator
 from app.service.overview.service import OverviewService
 from app.service.overview.targets import TargetOverviewService
 from app.service.problems.service import ProblemService
@@ -330,9 +331,11 @@ def create_app(
     bad_case_labels = WorkspaceBadCaseLabelService(
         WorkspaceBadCaseLabelRepository(resolved_database),
     )
+    overview_invalidator = TargetOverviewInvalidator()
     bad_case_ingest = BadCaseIngestService(
         BadCaseIngestRepository(resolved_database),
         workspaces,
+        on_write=overview_invalidator.bump,
     )
     bad_case_repository = BadCaseRepository(resolved_database)
     problems = ProblemService(
@@ -351,6 +354,7 @@ def create_app(
     git_content = SubprocessGitContent(
         cache_root=resolved_settings.data_dir / "target-content",
         runner=cast(Any, proxy_runner.run),
+        refresh_interval_seconds=30.0,
     )
     resolver = target_version_resolver or TargetContentResolver(git_content)
     attribution_error = ai_agent_provider.skill_preflight_error()
@@ -362,6 +366,7 @@ def create_app(
             definition_source or git_content, resolved_settings.attribution_package_dir
         ),
         default_package_id=DEFAULT_PACKAGE_ID if attribution_enabled else None,
+        on_change=overview_invalidator.bump,
     )
     attribution_skills = AttributionSkillService(
         AttributionSkillRepository(resolved_database),
@@ -374,7 +379,9 @@ def create_app(
         runtime_enabled=attribution_enabled,
     )
     potential_repository = PotentialRepository(resolved_database)
-    attribution_repository = AttributionRepository(resolved_database)
+    attribution_repository = AttributionRepository(
+        resolved_database, on_write=overview_invalidator.bump
+    )
     potential_matcher = PotentialMatcher(potential_repository)
     potential_preview = PotentialPreviewService(
         evolution_targets,
@@ -392,6 +399,7 @@ def create_app(
         TargetOverviewRepository(resolved_database),
         potential_matcher,
         resolver,
+        invalidator=overview_invalidator,
     )
     local_attribution = LocalAttribution(
         resolved_settings,

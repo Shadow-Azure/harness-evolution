@@ -200,3 +200,33 @@ async def test_unsafe_ref_and_path_are_rejected(tmp_path: Path) -> None:
 
     assert bad_ref.value.reason == "ref_invalid"
     assert bad_path.value.reason == "path_invalid"
+
+
+async def test_fresh_reusable_cache_skips_remote_refresh(tmp_path: Path) -> None:
+    """A just-refreshed cache serves the same ref without another network fetch."""
+    repo, _commit = _seed(tmp_path)
+    calls: list[tuple[str, ...]] = []
+
+    async def runner(
+        argv: tuple[str, ...],
+        cwd: Path | None,
+    ) -> GitProcessResult:
+        calls.append(argv)
+        return await _run_process(argv, cwd)
+
+    content = SubprocessGitContent(
+        cache_root=tmp_path / "cache",
+        runner=runner,
+        refresh_interval_seconds=60,
+    )
+    for _ in range(2):
+        body = await content.read_file(
+            repo_url=str(repo),
+            sub_dir="skills/x",
+            ref="v1",
+            file_name="SKILL.md",
+        )
+
+    assert body == SKILL_BODY
+    assert sum(1 for argv in calls if "clone" in argv) == 1
+    assert not any("fetch" in argv for argv in calls)

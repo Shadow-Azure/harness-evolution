@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -383,9 +383,20 @@ def _row_probe_cache(mapping: RowMapping) -> ProbeCacheRecord:
 class AttributionRepository:
     """Write attributions atomically and read one case's current attributions."""
 
-    def __init__(self, database: Database) -> None:
-        """Bind this repository to one application database."""
+    def __init__(
+        self,
+        database: Database,
+        *,
+        on_write: Callable[[], None] | None = None,
+    ) -> None:
+        """Bind this repository to one application database and a change hook."""
         self._database = database
+        self._on_write = on_write
+
+    def _changed(self) -> None:
+        """Notify the shared overview cache that attribution rows changed."""
+        if self._on_write is not None:
+            self._on_write()
 
     async def upsert_probe(self, write: ProbeWrite) -> str:
         """Insert a probe or update the row that already owns its cache key.
@@ -399,7 +410,9 @@ class AttributionRepository:
         statement = self._probe_upsert_statement(values, updates)
         async with self._database.transaction() as session:
             await session.execute(statement)
-            return await self._select_probe_id(session, write.cache_key)
+            probe_id = await self._select_probe_id(session, write.cache_key)
+        self._changed()
+        return probe_id
 
     async def latest_reports(
         self,
@@ -518,6 +531,7 @@ class AttributionRepository:
             )
             if int(getattr(result, "rowcount", 0) or 0) == 0:
                 await self._require_candidate(session, run_id, write.bad_case_id)
+        self._changed()
         return probe_id
 
     async def reuse_probe_and_link(
@@ -555,6 +569,7 @@ class AttributionRepository:
             )
             if int(getattr(updated, "rowcount", 0) or 0) == 0:
                 await self._require_candidate(session, run_id, bad_case_id)
+        self._changed()
         return int(getattr(result, "rowcount", 0) or 0) > 0
 
     async def linked_probe_ids(self, run_id: str) -> dict[str, str]:
@@ -929,6 +944,7 @@ class AttributionRepository:
         """
         async with self._database.transaction() as session:
             await session.execute(self._link_statement(bad_case_id, probe_id, now))
+        self._changed()
 
     async def reuse(self, probe_id: str, run_id: str, now: datetime) -> int:
         """Record one cache hit, at most once per run.
@@ -939,6 +955,7 @@ class AttributionRepository:
         """
         async with self._database.transaction() as session:
             result = await session.execute(self._reuse_statement(probe_id, run_id, now))
+        self._changed()
         return int(getattr(result, "rowcount", 0) or 0)
 
     @read_only_guard("bad_case_analysis,probe_reports")
