@@ -58,6 +58,7 @@ def test_openapi_exposes_implemented_identity_and_error_contracts() -> None:
         "/api/probes/{probeId}",
         "/api/acquisition/status",
         "/api/acquisition/sync",
+        "/api/acquisition/replay",
         "/api/acquisition/pull",
         "/api/evolution/runs",
         "/api/evolution/runs/{run_id}",
