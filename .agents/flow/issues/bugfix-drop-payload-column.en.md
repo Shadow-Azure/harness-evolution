@@ -15,6 +15,7 @@ scope:
   - apps/api/**
   - packages/contracts/**
   - scripts/**
+  - .github/workflows/ci.yml
   - .agents/**
   - plans/**
   - docs/**
