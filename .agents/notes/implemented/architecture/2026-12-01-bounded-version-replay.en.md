@@ -14,7 +14,7 @@ A version upgrade replays only the newest 200 bad-case roots per workspace, unio
 
 The waiver runs once when a version rise is detected: `parser_version_state` stores the last version each runtime saw, and a first start only records the baseline. `replay_scope = recent | all | none` lets a parser declare whether its upgrade deserves a replay (`recent` by default). Three paths unwaive and recompute on the next replay: a bad case reported or catalog-synced into a workspace, a bad-case root-sync claim, and attribution reading evidence. An administrator can also call `POST /api/acquisition/replay {rootIds}`. A plain `POST /api/acquisition/sync` does not unwaive, so a routine action cannot restart the whole database.
 
-A workspace knowledge-root change (D3) follows the same trade-off: only the newest `per_workspace` reported roots have their `parser_version` cleared, and the other stale roots record `version_waived`. The status contract exposes `waived` and `parserVersions`, and Session detail exposes `parserVersion`; the web UI labels old sessions "派生口径 vN" so the disagreement is visible instead of silent.
+A workspace knowledge-root change (D3) follows the same trade-off: only the newest `per_workspace` reported roots have their `parser_version` cleared, and the other stale roots record `version_waived`. A reported root with no normalized family has no `started_at` to rank, but also no derived tree to preserve, so its cursor is cleared directly and it replays when it normalizes. The status contract exposes `waived` and `parserVersions`, and Session detail exposes `parserVersion`; the web UI labels old sessions "派生口径 vN" so the disagreement is visible instead of silent.
 
 ## Alternatives considered
 

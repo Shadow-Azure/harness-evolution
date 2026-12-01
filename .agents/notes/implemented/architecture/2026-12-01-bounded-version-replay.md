@@ -14,7 +14,7 @@ Status: implemented
 
 豁免只在检测到版本上升时执行一次：`parser_version_state` 记录每个 runtime 上次见到的版本，首启只写基线；`replay_scope = recent | all | none` 让 parser 声明自己的升级是否值得重放（默认 `recent`）。三条路径会解豁免并在下一次重放中重新计算：bad case 上报或目录同步落到某空间、bad case root sync claim、归因读取证据；管理员另有 `POST /api/acquisition/replay {rootIds}`。手动 `POST /api/acquisition/sync` 不解豁免，避免一次常规操作把整库重新拉起来。
 
-空间改知识根（D3）沿用同一取舍：只清该空间最新 `per_workspace` 个上报 root 的 `parser_version`，其余 stale root 记 `version_waived`。状态接口新增 `waived` 与 `parserVersions`，Session 详情新增 `parserVersion`，前端对旧版本显示"派生口径 vN"，让不一致可见而不是静默。
+空间改知识根（D3）沿用同一取舍：只清该空间最新 `per_workspace` 个上报 root 的 `parser_version`，其余 stale root 记 `version_waived`。未归一化的上报 root 没有 `started_at` 可排序，但也没有派生树可保留，因此直接清游标，等它归一化时重放。状态接口新增 `waived` 与 `parserVersions`，Session 详情新增 `parserVersion`，前端对旧版本显示"派生口径 vN"，让不一致可见而不是静默。
 
 ## Alternatives considered
 

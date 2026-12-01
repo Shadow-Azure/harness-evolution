@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
 
-from sqlalchemy import and_, delete, false, func, inspect, or_, select, update
+from sqlalchemy import and_, delete, exists, false, func, inspect, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
@@ -541,6 +541,38 @@ async def list_workspace_bad_case_roots(
         )
         for row in rows
     )
+
+
+async def list_unnormalized_workspace_bad_case_roots(
+    database: Database,
+    workspace_id: str,
+) -> tuple[str, ...]:
+    """Return reported roots with no normalized family row.
+
+    These roots have no ``started_at`` to order, but they also have no derived
+    tree to preserve. A knowledge-root change clears their cursor so they are
+    replayed when they normalize, instead of being ranked into the waiver set.
+    """
+    statement = (
+        select(bad_cases.c.bad_case_session_id)
+        .select_from(
+            bad_cases.join(
+                workspace_bad_cases,
+                workspace_bad_cases.c.bad_case_id == bad_cases.c.bad_case_id,
+            ),
+        )
+        .where(
+            workspace_bad_cases.c.workspace_id == workspace_id,
+            bad_cases.c.bad_case_session_id.is_not(None),
+            ~exists().where(
+                session_families.c.id == bad_cases.c.bad_case_session_id,
+            ),
+        )
+        .distinct()
+    )
+    async with database.session() as session:
+        rows: list[str] = list((await session.execute(statement)).scalars().all())
+    return tuple(str(root_id) for root_id in rows if root_id)
 
 
 async def waive_stale_source_records(

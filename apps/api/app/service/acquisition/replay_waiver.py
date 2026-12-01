@@ -15,6 +15,7 @@ from app.db.crud.acquisition_replay import (
     WorkspaceBadCaseRoot,
     bad_cases_table_present,
     clear_source_parser_versions,
+    list_unnormalized_workspace_bad_case_roots,
     list_workspace_bad_case_roots,
     read_parser_version_state,
     root_requires_unwaive,
@@ -169,14 +170,23 @@ class ReplayWaiverService:
             workspace_id=workspace_id,
         )
         per_workspace = self.settings.replay_waiver_per_workspace
-        eligible = sorted(
-            _bounded_frontier(
-                rows,
-                per_workspace=per_workspace,
-                global_cap=per_workspace,
+        unnormalized = set(
+            await list_unnormalized_workspace_bad_case_roots(
+                self.database,
+                workspace_id,
             ),
         )
-        reported = sorted({row.root_session_id for row in rows})
+        eligible = sorted(
+            set(
+                _bounded_frontier(
+                    rows,
+                    per_workspace=per_workspace,
+                    global_cap=per_workspace,
+                ),
+            )
+            | unnormalized,
+        )
+        reported = sorted({row.root_session_id for row in rows} | unnormalized)
         cleared = await clear_source_parser_versions(self.database, eligible)
         waived = 0
         versions = TraceParserFactory.versions()
