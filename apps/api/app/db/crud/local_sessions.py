@@ -55,7 +55,18 @@ async def write_local_payloads(
                 trajectory_payloads.c.agent_id == payload.agent_id,
             )
             existing = (
-                (await session.execute(select(trajectory_payloads).where(*key)))
+                (
+                    await session.execute(
+                        select(
+                            trajectory_payloads.c.content_hash,
+                            trajectory_payloads.c.agent_kind,
+                            trajectory_payloads.c.line_count,
+                            trajectory_payloads.c.source_type,
+                            trajectory_payloads.c.updated_at,
+                            trajectory_payloads.c.agent_meta,
+                        ).where(*key),
+                    )
+                )
                 .mappings()
                 .one_or_none()
             )
@@ -74,11 +85,18 @@ async def write_local_payloads(
             if existing is None:
                 await session.execute(trajectory_payloads.insert().values(**values))
                 inserted_payloads += 1
-            else:
+            elif existing["content_hash"] == payload.content_hash:
                 changed = {
                     name: value
                     for name, value in values.items()
-                    if name not in {"runtime_key", "root_session_id", "agent_id"}
+                    if name
+                    not in {
+                        "runtime_key",
+                        "root_session_id",
+                        "agent_id",
+                        "payload",
+                        "content_hash",
+                    }
                     and _comparable(existing[name]) != _comparable(value)
                 }
                 if changed:
@@ -88,6 +106,26 @@ async def write_local_payloads(
                     updated_payloads += 1
                 else:
                     unchanged_payloads += 1
+            else:
+                changed = {
+                    name: value
+                    for name, value in values.items()
+                    if name
+                    not in {
+                        "runtime_key",
+                        "root_session_id",
+                        "agent_id",
+                        "payload",
+                        "content_hash",
+                    }
+                    and _comparable(existing[name]) != _comparable(value)
+                }
+                changed["payload"] = payload.content
+                changed["content_hash"] = payload.content_hash
+                await session.execute(
+                    trajectory_payloads.update().where(*key).values(**changed),
+                )
+                updated_payloads += 1
 
             source_key = (
                 source_records.c.runtime_key == payload.runtime_key,

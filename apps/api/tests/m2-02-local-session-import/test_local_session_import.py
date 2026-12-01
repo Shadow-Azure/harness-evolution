@@ -7,14 +7,20 @@ import json
 import os
 import sqlite3
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from pydantic import SecretStr
+from sqlalchemy import event
 
 from app.cli import main as cli_main
 from app.config import DatabaseDialect, ServicePhase, Settings
+from app.db.crud.local_sessions import write_local_payloads
+from app.db.factory import create_database
+from app.db.migrate import upgrade_database
 from app.service.acquisition.local_sessions import (
+    LocalAgentPayload,
     LocalSessionSourceError,
     import_local_sessions,
     scan_local_sessions,
@@ -748,3 +754,63 @@ def test_cli_sanitizes_path_bearing_filesystem_errors(
     assert private_path not in captured.err
     assert str(tmp_path) not in captured.out
     assert str(tmp_path) not in captured.err
+
+
+async def test_repeat_upsert_unchanged_without_reading_payload(tmp_path: Path) -> None:
+    """A second identical upsert counts unchanged and never selects the payload column."""
+    database = create_database(settings_for(tmp_path))
+    await database.start()
+    try:
+        await upgrade_database(database)
+        payload = LocalAgentPayload(
+            root_session_id=SESSION_A,
+            agent_id=AGENT_A1,
+            agent_kind="subagent",
+            content='{"a": 1}\n',
+            content_hash="0" * 64,
+            line_count=1,
+            agent_meta={"agentType": "reviewer"},
+            source_updated_at=datetime(2026, 10, 20, 1, tzinfo=UTC),
+            discovered_at=datetime(2026, 10, 20, 1, tzinfo=UTC),
+        )
+        statements: list[str] = []
+
+        def record_statement(
+            conn: object,
+            cursor: object,
+            statement: str,
+            parameters: object,
+            context: object,
+            executemany: object,
+        ) -> None:
+            statements.append(statement)
+
+        event.listen(database.engine.sync_engine, "before_cursor_execute", record_statement)
+        try:
+            first = await write_local_payloads(database, (payload,))
+            second = await write_local_payloads(database, (payload,))
+        finally:
+            event.remove(database.engine.sync_engine, "before_cursor_execute", record_statement)
+
+        assert (first.inserted_payloads, first.updated_payloads, first.unchanged_payloads) == (
+            1,
+            0,
+            0,
+        )
+        assert (second.inserted_payloads, second.updated_payloads, second.unchanged_payloads) == (
+            0,
+            0,
+            1,
+        )
+        payload_selects = [
+            statement
+            for statement in statements
+            if "trajectory_payloads" in statement
+            and statement.lstrip().upper().startswith("SELECT")
+        ]
+        assert payload_selects, "expected at least one trajectory_payloads SELECT"
+        for statement in payload_selects:
+            assert "trajectory_payloads.content_hash" in statement
+            assert "trajectory_payloads.payload" not in statement
+    finally:
+        await database.dispose()

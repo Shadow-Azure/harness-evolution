@@ -270,17 +270,26 @@ async def list_root_payloads(
     database: Database,
     runtime_key: str,
     root_session_id: str,
+    *,
+    exclude_agent_ids: frozenset[str] = frozenset(),
 ) -> tuple[RootPayload, ...]:
-    """Return every persisted payload for one runtime root, regardless of cursor."""
+    """Return every persisted payload for one runtime root, regardless of cursor.
+
+    ``exclude_agent_ids`` skips caller-known agent identities so replay can
+    reuse in-memory pending payloads instead of re-reading their raw bytes.
+    """
+    conditions: list[ColumnElement[bool]] = [
+        trajectory_payloads.c.runtime_key == runtime_key,
+        trajectory_payloads.c.root_session_id == root_session_id,
+    ]
+    if exclude_agent_ids:
+        conditions.append(trajectory_payloads.c.agent_id.not_in(list(exclude_agent_ids)))
     async with database.session() as session:
         rows = (
             (
                 await session.execute(
                     _joined_payload_query()
-                    .where(
-                        trajectory_payloads.c.runtime_key == runtime_key,
-                        trajectory_payloads.c.root_session_id == root_session_id,
-                    )
+                    .where(*conditions)
                     .order_by(trajectory_payloads.c.agent_id),
                 )
             )
@@ -288,6 +297,40 @@ async def list_root_payloads(
             .all()
         )
     return tuple(_root_payload_values(dict(row)) for row in rows)
+
+
+async def list_root_payload_cursors(
+    database: Database,
+    runtime_key: str,
+    root_session_id: str,
+    agent_ids: Sequence[str],
+) -> dict[str, tuple[int | None, datetime | None]]:
+    """Return optional source cursor facts for the requested agents.
+
+    Replay uses this to attach durable cursor identity to in-memory pending
+    payloads without re-reading any raw payload bytes.
+    """
+    ids = list(dict.fromkeys(agent_ids))
+    if not ids:
+        return {}
+    statement = select(
+        source_records.c.agent_id,
+        source_records.c.id,
+        source_records.c.received_at,
+    ).where(
+        source_records.c.runtime_key == runtime_key,
+        source_records.c.root_session_id == root_session_id,
+        source_records.c.agent_id.in_(ids),
+    )
+    async with database.session() as session:
+        rows = (await session.execute(statement)).all()
+    return {
+        str(agent_id): (
+            int(str(source_id)) if source_id is not None else None,
+            as_shanghai(cast(datetime, received_at)) if received_at is not None else None,
+        )
+        for agent_id, source_id, received_at in rows
+    }
 
 
 async def list_missing_payload_sources(

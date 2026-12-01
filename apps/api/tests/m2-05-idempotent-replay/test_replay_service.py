@@ -8,10 +8,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+import pytest
 from sqlalchemy import delete, select
 
 from app.config import DatabaseDialect, Settings
 from app.db.base import Database
+from app.db.crud.acquisition_replay import (
+    RootPayload,
+)
+from app.db.crud.acquisition_replay import (
+    list_root_payloads as real_list_root_payloads,
+)
 from app.db.factory import create_database
 from app.db.migrate import upgrade_database
 from app.db.models.domain import (
@@ -23,6 +30,7 @@ from app.db.models.domain import (
     trajectory_payloads,
     user_turns,
 )
+from app.service.acquisition import replay as replay_module
 from app.service.acquisition.normalize import CURRENT_PARSER_VERSION
 from app.service.acquisition.replay import replay_pending_payloads
 
@@ -794,5 +802,139 @@ async def test_progress_callback_failure_does_not_reclassify_committed_root(
             "SYNC_PROGRESS_FAILED",
             "MISSING_MAIN_AGENT",
         ]
+    finally:
+        await database.dispose()
+
+
+async def test_all_pending_root_replay_skips_rereading_known_payloads(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fully pending root builds payloads from memory and reads zero sibling rows."""
+    database = create_database(settings_for(tmp_path))
+    await database.start()
+    try:
+        await upgrade_database(database)
+        await seed_valid_root(database)
+        calls: list[tuple[frozenset[str], tuple[str, ...]]] = []
+
+        async def spy_list_root_payloads(
+            db: Database,
+            runtime_key: str,
+            root_session_id: str,
+            *,
+            exclude_agent_ids: frozenset[str] = frozenset(),
+        ) -> tuple[RootPayload, ...]:
+            rows = await real_list_root_payloads(
+                db,
+                runtime_key,
+                root_session_id,
+                exclude_agent_ids=exclude_agent_ids,
+            )
+            calls.append((frozenset(exclude_agent_ids), tuple(row.agent_id for row in rows)))
+            return rows
+
+        monkeypatch.setattr(replay_module, "list_root_payloads", spy_list_root_payloads)
+
+        result = await replay_pending_payloads(database)
+
+        assert result.imported == 2
+        assert result.errors == 0
+        assert len(calls) == 1
+        exclude_agent_ids, row_agent_ids = calls[0]
+        assert exclude_agent_ids == frozenset({ROOT_A, SUB_A})
+        assert row_agent_ids == ()
+        assert await counts(database) == {
+            "families": 1,
+            "agents": 2,
+            "events": 1,
+            "turns": 1,
+            "sources": 2,
+        }
+    finally:
+        await database.dispose()
+
+
+async def test_partial_pending_root_reads_only_processed_siblings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A root with one processed sibling supplements only that row from the database."""
+    database = create_database(settings_for(tmp_path))
+    await database.start()
+    try:
+        await upgrade_database(database)
+        await seed_valid_root(database)
+        await replay_pending_payloads(database)
+        async with database.session() as session:
+            sibling_before = (
+                (
+                    await session.execute(
+                        select(source_records).where(source_records.c.agent_id == SUB_A),
+                    )
+                )
+                .mappings()
+                .one()
+            )
+            sibling_processed_at = sibling_before["processed_at"]
+            sibling_sync_run_id = sibling_before["last_sync_run_id"]
+        changed_main = (
+            main_payload()
+            + json.dumps(
+                {"type": "assistant", "sessionId": ROOT_A},
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
+        async with database.transaction() as session:
+            await session.execute(
+                trajectory_payloads.update()
+                .where(trajectory_payloads.c.agent_id == ROOT_A)
+                .values(
+                    payload=changed_main,
+                    content_hash=hashlib.sha256(changed_main.encode()).hexdigest(),
+                    line_count=changed_main.count("\n"),
+                ),
+            )
+        calls: list[tuple[frozenset[str], tuple[str, ...]]] = []
+
+        async def spy_list_root_payloads(
+            db: Database,
+            runtime_key: str,
+            root_session_id: str,
+            *,
+            exclude_agent_ids: frozenset[str] = frozenset(),
+        ) -> tuple[RootPayload, ...]:
+            rows = await real_list_root_payloads(
+                db,
+                runtime_key,
+                root_session_id,
+                exclude_agent_ids=exclude_agent_ids,
+            )
+            calls.append((frozenset(exclude_agent_ids), tuple(row.agent_id for row in rows)))
+            return rows
+
+        monkeypatch.setattr(replay_module, "list_root_payloads", spy_list_root_payloads)
+
+        result = await replay_pending_payloads(database)
+
+        assert result.imported == 1
+        assert result.errors == 0
+        assert len(calls) == 1
+        exclude_agent_ids, row_agent_ids = calls[0]
+        assert exclude_agent_ids == frozenset({ROOT_A})
+        assert row_agent_ids == (SUB_A,)
+        async with database.session() as session:
+            sibling_after = (
+                (
+                    await session.execute(
+                        select(source_records).where(source_records.c.agent_id == SUB_A),
+                    )
+                )
+                .mappings()
+                .one()
+            )
+        assert sibling_after["processed_at"] == sibling_processed_at
+        assert sibling_after["last_sync_run_id"] == sibling_sync_run_id
     finally:
         await database.dispose()

@@ -332,6 +332,13 @@ jobs:
     steps:
       - name: 安装最小依赖
         run: |
+          # 自托管 runner 出网受限时 archive.ubuntu.com 可能不可达；探测失败则切换
+          # 阿里云镜像（GitHub 托管 runner 直连正常，此分支不触发）。
+          if ! timeout 8 bash -c 'exec 3<>/dev/tcp/archive.ubuntu.com/80' 2>/dev/null; then
+            echo "archive.ubuntu.com unreachable, switching to mirrors.aliyun.com"
+            sed -i 's|http://archive.ubuntu.com/ubuntu|http://mirrors.aliyun.com/ubuntu|g; s|http://security.ubuntu.com/ubuntu|http://mirrors.aliyun.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true
+            sed -i 's|http://archive.ubuntu.com/ubuntu|http://mirrors.aliyun.com/ubuntu|g; s|http://security.ubuntu.com/ubuntu|http://mirrors.aliyun.com/ubuntu|g' /etc/apt/sources.list 2>/dev/null || true
+          fi
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates curl git python3 python3-pip python3-venv

@@ -18,6 +18,7 @@ from app.db.crud.acquisition_replay import (
     finish_sync_run,
     list_missing_payload_sources,
     list_pending_payloads,
+    list_root_payload_cursors,
     list_root_payloads,
     list_workspace_knowledge_roots,
     replace_normalized_root,
@@ -193,7 +194,36 @@ async def replay_pending_payloads(
             )
             continue
         try:
-            payloads = await list_root_payloads(database, runtime_key, root_session_id)
+            cursors = await list_root_payload_cursors(
+                database,
+                runtime_key,
+                root_session_id,
+                [payload.agent_id for payload in root_pending],
+            )
+            in_memory = tuple(
+                RootPayload(
+                    runtime_key=payload.runtime_key,
+                    root_session_id=payload.root_session_id,
+                    agent_id=payload.agent_id,
+                    agent_kind=payload.agent_kind,
+                    payload=payload.payload,
+                    agent_meta=payload.agent_meta,
+                    content_hash=payload.content_hash,
+                    line_count=payload.line_count,
+                    source_type=payload.source_type,
+                    updated_at=payload.updated_at,
+                    source_id=cursors.get(payload.agent_id, (None, None))[0],
+                    received_at=cursors.get(payload.agent_id, (None, None))[1],
+                )
+                for payload in root_pending
+            )
+            supplemented = await list_root_payloads(
+                database,
+                runtime_key,
+                root_session_id,
+                exclude_agent_ids=frozenset(payload.agent_id for payload in root_pending),
+            )
+            payloads = tuple(sorted(in_memory + supplemented, key=lambda p: p.agent_id))
             knowledge_roots = await list_workspace_knowledge_roots(
                 database,
                 root_session_id,
