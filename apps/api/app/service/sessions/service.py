@@ -381,6 +381,7 @@ class SessionService:
         return SessionTree(
             session_id=session_id,
             runtime_key=snapshot.session.runtime_key,
+            parser_version=snapshot.parser_version,
             agents=[
                 _agent(agent, events_by_agent.get(agent.id, []))
                 for agent in sorted(

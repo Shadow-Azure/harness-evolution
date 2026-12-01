@@ -22,6 +22,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/acquisition/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trigger Replay
+         * @description Unwaive explicit roots and queue one bounded replay for them.
+         *
+         *     The manual sync endpoint intentionally does not unwaive anything; this
+         *     administrator path is the explicit escape hatch for an old root that was
+         *     skipped by a parser version bump.
+         */
+        post: operations["trigger_replay_api_acquisition_replay_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/acquisition/status": {
         parameters: {
             query?: never;
@@ -2169,6 +2193,10 @@ export interface components {
             lastRunAt: string | null;
             /** Nextrunat */
             nextRunAt: string | null;
+            /** Parserversions */
+            parserVersions: {
+                [key: string]: number;
+            };
             /**
              * Payloadtable
              * @default trajectory_payloads
@@ -2185,6 +2213,8 @@ export interface components {
              * @enum {string}
              */
             status: "idle" | "queued" | "running" | "completed" | "failed" | "interrupted";
+            /** Waived */
+            waived: number;
         };
         /**
          * AppConfigBrand
@@ -4922,6 +4952,17 @@ export interface components {
             expiresIn: number;
         };
         /**
+         * ReplayTriggerRequest
+         * @description Administrator-selected root sessions that must leave the waiver set.
+         */
+        ReplayTriggerRequest: {
+            /**
+             * Rootids
+             * @description Root session ids to unwaive before the next replay batch.
+             */
+            rootIds: string[];
+        };
+        /**
          * RunAccepted
          * @description Asynchronous acceptance returned by both launch endpoints.
          */
@@ -5251,6 +5292,11 @@ export interface components {
             agents: components["schemas"]["SessionAgent"][];
             /** Badcases */
             badCases: components["schemas"]["SessionBadCase"][];
+            /**
+             * Parserversion
+             * @description Parser version of the root's main source record, if normalized.
+             */
+            parserVersion?: number | null;
             /** Runtimekey */
             runtimeKey: string;
             /** Sessionid */
@@ -6923,6 +6969,66 @@ export interface operations {
                 };
             };
             /** @description Selector validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    trigger_replay_api_acquisition_replay_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplayTriggerRequest"];
+            };
+        };
+        responses: {
+            /** @description The requested roots have no pending payloads */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncTriggerResponse"];
+                };
+            };
+            /** @description A sync job was queued or an active job was reused */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncTriggerResponse"];
+                };
+            };
+            /** @description Authentication is required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Admin role is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Root id validation failed */
             422: {
                 headers: {
                     [name: string]: unknown;

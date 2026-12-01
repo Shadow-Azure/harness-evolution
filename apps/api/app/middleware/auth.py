@@ -29,6 +29,7 @@ _ADMIN_EXACT_ROUTES = {("POST", "/api/workspaces")}
 _ADMIN_ROUTE_RULES = (
     (frozenset({"GET", "POST"}), "/api/users"),
     (frozenset({"POST"}), "/api/acquisition/sync"),
+    (frozenset({"POST"}), "/api/acquisition/replay"),
     (frozenset({"POST"}), "/api/acquisition/pull"),
     (frozenset({"POST", "PUT", "DELETE"}), "/api/evolution/targets"),
 )

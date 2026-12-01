@@ -213,7 +213,7 @@ const normalizationDetail = computed(() => {
   if (!status) {
     return "";
   }
-  return `待处理 ${status.pending} · 已处理 ${status.processed} · 已导入 ${status.imported}`;
+  return `待处理 ${status.pending} · 已处理 ${status.processed} · 已豁免 ${status.waived} · 已导入 ${status.imported}`;
 });
 
 const normalizationSub = computed(() => {

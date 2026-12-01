@@ -538,6 +538,10 @@ class BaseTraceParser(ABC):
 
     runtime_key: ClassVar[str]
     parser_version: ClassVar[int]
+    # Bounded replay policy for this parser. ``recent`` replays the newest roots
+    # per workspace, ``all`` replays every stale root, and ``none`` waives every
+    # stale root (a parser that knows its bump does not need a re-derivation).
+    replay_scope: ClassVar[Literal["recent", "all", "none"]] = "recent"
 
     def __init__(self, payloads: Sequence[TracePayload]) -> None:
         """Bind every payload of one root session before normalization starts.

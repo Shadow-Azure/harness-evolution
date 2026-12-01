@@ -16,6 +16,7 @@ from app.db.crud.bad_case_catalog_sync import (
 )
 from app.db.models.jobs import JobRunRecord
 from app.errors import AppError, ErrorCode
+from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.third_party_api.bad_case_query.models import BadCaseItem
 from app.third_party_api.bad_case_sync_source import BaseBadCaseSyncSource
 from app.utils.time import now_shanghai
@@ -116,10 +117,12 @@ class BadCaseCatalogSyncService:
         max_pages: int = 100,
         time_budget_seconds: float = 300.0,
         clock: Callable[[], datetime] = now_shanghai,
+        waiver: ReplayWaiverService | None = None,
     ) -> None:
         """Bind storage, the read source, and bounded-run policy."""
         self._repository = repository
         self._source = source
+        self._waiver = waiver
         self._page_size = max(1, min(page_size, 200))
         self._max_pages = max(1, max_pages)
         self._time_budget_seconds = max(0.0, time_budget_seconds)
@@ -131,6 +134,7 @@ class BadCaseCatalogSyncService:
         repository: BadCaseCatalogSyncRepository,
         source: BaseBadCaseSyncSource | None,
         settings: Settings,
+        waiver: ReplayWaiverService | None = None,
     ) -> BadCaseCatalogSyncService:
         """Build the service from environment-backed bounds."""
         return cls(
@@ -139,6 +143,7 @@ class BadCaseCatalogSyncService:
             page_size=settings.bad_case_catalog_sync_page_size,
             max_pages=settings.bad_case_catalog_sync_max_pages,
             time_budget_seconds=settings.bad_case_catalog_sync_time_budget_seconds,
+            waiver=waiver,
         )
 
     async def handle(self, job: JobRunRecord) -> Mapping[str, Any]:
@@ -211,6 +216,14 @@ class BadCaseCatalogSyncService:
                     pending_count=remaining,
                     now=page_now,
                 )
+                if self._waiver is not None:
+                    touched = [
+                        item.bad_case_session_id for item in page.items if item.bad_case_session_id
+                    ]
+                    if touched:
+                        # A catalog row landing for a workspace is a touch: the
+                        # next replay must be allowed to recompute that root.
+                        await self._waiver.unwaive(touched)
                 pages += 1
                 inserted += counts.inserted
                 updated += counts.updated
