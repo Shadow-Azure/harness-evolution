@@ -10,7 +10,7 @@ id: bugfix-88
 milestone: bugfix
 depends: [bugfix-87]
 priority: P2
-status: in-progress
+status: done
 scope:
   - apps/api/**
   - packages/contracts/**
