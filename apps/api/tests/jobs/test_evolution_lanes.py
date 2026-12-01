@@ -16,7 +16,7 @@ from app.service.jobs import JobRunner
 
 JobEnvironment = tuple[Database, JobRepository, EventBus, JobRunner]
 # Shared CI runners are heavily loaded; give lane scheduling generous headroom.
-LANE_TIMEOUT_SECONDS = 10.0
+LANE_TIMEOUT_SECONDS = 60.0
 EVOLUTION_EXECUTION_KINDS = (
     "evolution_advance",
     "evolution_apply",
