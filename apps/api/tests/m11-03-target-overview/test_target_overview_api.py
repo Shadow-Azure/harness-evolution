@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
+from typing import Any, cast
 
 import httpx
 import pytest_asyncio
@@ -25,6 +27,8 @@ from app.service.evolution.target_content import (
     ResolvedTargetVersion,
     target_content_unresolved,
 )
+from app.service.overview.targets import TargetOverviewQuery
+from app.service.overview.window import Window
 from app.utils.time import SHANGHAI
 from tests.identity.helpers import identity_settings
 from tests.m10_02_potential_support import (
@@ -70,6 +74,7 @@ WINDOW = {"from": "2026-11-01", "to": "2026-11-30"}
 class TargetOverviewApi:
     """Authenticated clients for three spaces and one seeded database."""
 
+    app: Any
     client: httpx.AsyncClient
     database: Database
     workspace_a: str
@@ -650,6 +655,7 @@ async def _target_overview_api(
             base_url="http://testserver",
         ) as client:
             yield TargetOverviewApi(
+                app=app,
                 client=client,
                 database=database,
                 workspace_a=WORKSPACE_A,
@@ -1809,3 +1815,58 @@ async def test_agent_name_match_associates_when_content_is_unresolved(
     assert body["stats"]["sessions"] == 2
     assert body["stats"]["potential"] == 2
     assert body["byVersion"][0]["attributed"] == 1
+
+
+async def test_concurrent_target_reads_share_one_aggregation(
+    target_overview_api: TargetOverviewApi,
+) -> None:
+    """The four target read shapes single-flight one full aggregation."""
+    service = cast(Any, target_overview_api.app.state.target_overview)
+    calls = 0
+    original = service._compute_analyses
+
+    async def counting(*args: object, **kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        return await original(*args, **kwargs)
+
+    service._compute_analyses = counting
+    window = Window(start=date(2026, 11, 1), end=date(2026, 11, 30), grain="week")
+    query = TargetOverviewQuery(window=window)
+
+    await asyncio.gather(
+        service.list_targets(WORKSPACE_A, query),
+        service.trend(WORKSPACE_A, query),
+        service.cases(WORKSPACE_A, query),
+        service.detail(WORKSPACE_A, TARGET_SKILL, TargetOverviewQuery(window=window)),
+    )
+
+    assert calls == 1
+
+
+async def test_detail_narrow_and_shared_paths_return_the_same_body(
+    target_overview_api: TargetOverviewApi,
+) -> None:
+    """The version-trimmed cold path matches the shared full aggregation."""
+    service = cast(Any, target_overview_api.app.state.target_overview)
+    detail_url = f"/api/workspaces/{WORKSPACE_A}/overview/targets/{TARGET_SKILL}/detail"
+
+    narrow = await target_overview_api.client.get(
+        detail_url,
+        params=WINDOW,
+        headers=target_overview_api.reader_a,
+    )
+    service.invalidate()
+    await target_overview_api.client.get(
+        f"/api/workspaces/{WORKSPACE_A}/overview/targets",
+        params=WINDOW,
+        headers=target_overview_api.reader_a,
+    )
+    shared = await target_overview_api.client.get(
+        detail_url,
+        params=WINDOW,
+        headers=target_overview_api.reader_a,
+    )
+
+    assert narrow.status_code == shared.status_code == 200
+    assert narrow.json() == shared.json()
