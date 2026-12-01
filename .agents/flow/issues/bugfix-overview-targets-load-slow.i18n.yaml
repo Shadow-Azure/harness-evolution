@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-overview-targets-load-slow.md
-bugfix-overview-targets-load-slow.md: d48a905a2cad95266aa4f4c399a7e38273320ef4
-bugfix-overview-targets-load-slow.en.md: 5b4d74e92124889f1da192027ecc42280e425d25
+bugfix-overview-targets-load-slow.md: 66ab6e8fc30954c4c83229b94f4b187fc95e1205
+bugfix-overview-targets-load-slow.en.md: ff14486c68bfa2fd03593777d15155403cf37692
