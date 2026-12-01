@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -15,9 +14,9 @@ from pydantic import SecretStr
 
 from app.config import DatabaseDialect, Settings
 from app.db.crud.fixtures import ensure_fixture_external_tables
-from app.db.models.domain import trajectory_payloads
 from app.main import create_app
 from app.utils.time import now_shanghai
+from tests.support.seed_payload import seed_payload
 
 ROOT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 
@@ -75,19 +74,15 @@ async def _insert_script_payload(app: FastAPI) -> None:
 
     database: Database = app.state.database
     async with database.transaction() as session:
-        await session.execute(
-            trajectory_payloads.insert().values(
-                runtime_key="claude-code",
-                root_session_id=ROOT,
-                agent_id=ROOT,
-                agent_kind="main",
-                payload=content,
-                agent_meta=None,
-                content_hash=hashlib.sha256(content.encode("utf-8")).hexdigest(),
-                line_count=1,
-                source_type="script",
-                updated_at=now,
-            ),
+        await seed_payload(
+            session,
+            root_session_id=ROOT,
+            agent_id=ROOT,
+            agent_kind="main",
+            content=content,
+            source_type="script",
+            updated_at=now,
+            omit_locator=True,
         )
 
 

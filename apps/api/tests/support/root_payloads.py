@@ -1,13 +1,14 @@
-"""Test-only reader for persisted raw payloads.
+"""Test-only reader for persisted payload index rows.
 
-Production replay never touches the ``payload`` column; this module exists so
-fixtures and test doubles (``DbSeededFakeStore``) can seed bytes from the
-database. It must never be imported by ``app.`` code.
+The ``payload`` column is gone (#701): this module resolves each row's
+``local_file`` locator to rebuild the raw bytes for fixtures and test doubles
+(``DbSeededFakeStore``). It must never be imported by ``app.`` code.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import cast
 
 from sqlalchemy import select
@@ -16,7 +17,22 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.db.base import Database
 from app.db.crud.acquisition_replay import RootPayload
 from app.db.models.domain import source_records, trajectory_payloads
+from app.service.acquisition.payload_store import (
+    LocalFileLocator,
+    parse_source_locator,
+)
 from app.utils.time import as_shanghai
+
+
+def _row_content(locator_value: object, agent_id: str) -> str:
+    """Resolve one row's local_file locator back to raw text."""
+    locator = parse_source_locator(locator_value)
+    if not isinstance(locator, LocalFileLocator):
+        raise RuntimeError(
+            f"test payload reader can only resolve local_file locators; "
+            f"agent {agent_id!r} carries {locator.kind}"
+        )
+    return Path(locator.path).read_text(encoding="utf-8")
 
 
 def _root_payload_values(row: object) -> RootPayload:
@@ -25,12 +41,13 @@ def _root_payload_values(row: object) -> RootPayload:
     metadata = values["agent_meta"]
     source_id = values.get("source_id")
     received_at = values.get("received_at")
+    agent_id = str(values["agent_id"])
     return RootPayload(
         runtime_key=str(values["runtime_key"]),
         root_session_id=str(values["root_session_id"]),
-        agent_id=str(values["agent_id"]),
+        agent_id=agent_id,
         agent_kind=str(values["agent_kind"]),
-        payload=str(values["payload"]),
+        payload=_row_content(values["source_locator"], agent_id),
         agent_meta=cast(dict[str, object] | None, metadata),
         content_hash=str(values["content_hash"]),
         line_count=int(str(values["line_count"])),
@@ -64,7 +81,7 @@ async def list_root_payloads(
                         trajectory_payloads.c.root_session_id,
                         trajectory_payloads.c.agent_id,
                         trajectory_payloads.c.agent_kind,
-                        trajectory_payloads.c.payload,
+                        trajectory_payloads.c.source_locator,
                         trajectory_payloads.c.agent_meta,
                         trajectory_payloads.c.content_hash,
                         trajectory_payloads.c.line_count,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -22,10 +21,11 @@ from app.db.base import Database
 from app.db.models.domain import sync_runs, trajectory_payloads
 from app.db.models.jobs import job_runs, sync_lock
 from app.main import create_app
-from app.service.acquisition.payload_store import local_file_locator, locator_document
+from app.service.acquisition.payload_store import local_file_locator
 from app.service.acquisition.replay import ReplayResult
 from app.service.acquisition.sync import SyncCoordinator, SyncTriggerResult
 from app.utils.time import now_shanghai
+from tests.support.seed_payload import seed_payload
 
 ROOT = "77777777-7777-4777-8777-777777777777"
 
@@ -129,19 +129,15 @@ async def insert_pending_payload(database: Database, tmp_path: Path) -> None:
     transcript.write_text(content, encoding="utf-8")
     locator = local_file_locator(transcript, fetched_at=datetime(2026, 10, 20, 1, tzinfo=UTC))
     async with database.transaction() as session:
-        await session.execute(
-            trajectory_payloads.insert().values(
-                root_session_id=ROOT,
-                agent_id=ROOT,
-                agent_kind="main",
-                payload=content,
-                agent_meta=None,
-                content_hash=hashlib.sha256(content.encode()).hexdigest(),
-                line_count=content.count("\n"),
-                source_type="script",
-                source_locator=locator_document(locator),
-                updated_at=datetime(2026, 10, 20, 1, tzinfo=UTC),
-            ),
+        await seed_payload(
+            session,
+            root_session_id=ROOT,
+            agent_id=ROOT,
+            agent_kind="main",
+            content=content,
+            source_type="script",
+            locator=locator,
+            updated_at=datetime(2026, 10, 20, 1, tzinfo=UTC),
         )
 
 

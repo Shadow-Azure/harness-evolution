@@ -25,7 +25,6 @@ from app.db.models.domain import (
     parser_version_state,
     session_families,
     source_records,
-    trajectory_payloads,
     workspace_bad_cases,
 )
 from app.db.models.workspace import workspaces
@@ -35,6 +34,7 @@ from app.service.acquisition.replay import replay_roots
 from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.utils.time import now_shanghai
 from tests.support.db_seeded_store import DbSeededFakeStore
+from tests.support.seed_payload import seed_payload
 
 CURRENT = TraceParserFactory.version("claude-code")
 WORKSPACE_A = "ws-replay-a"
@@ -145,19 +145,14 @@ async def seed_root(
                 )
             ).scalar_one(),
         )
-        await session.execute(
-            trajectory_payloads.insert().values(
-                runtime_key="claude-code",
-                root_session_id=root_id(index),
-                agent_id=root_id(index),
-                agent_kind="main",
-                payload=content,
-                agent_meta=None,
-                content_hash=digest,
-                line_count=1,
-                source_type="script",
-                updated_at=started_at,
-            ),
+        await seed_payload(
+            session,
+            root_session_id=root_id(index),
+            agent_id=root_id(index),
+            agent_kind="main",
+            content=content,
+            source_type="script",
+            updated_at=started_at,
         )
         await session.execute(
             session_families.insert().values(

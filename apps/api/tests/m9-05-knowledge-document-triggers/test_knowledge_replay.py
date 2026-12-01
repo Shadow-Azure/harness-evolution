@@ -19,7 +19,6 @@ from app.db.models.domain import (
     agent_events,
     bad_cases,
     source_records,
-    trajectory_payloads,
     workspace_bad_cases,
 )
 from app.db.models.workspace import workspaces
@@ -29,6 +28,7 @@ from app.utils.definition import definition_hash
 from app.utils.knowledge_paths import knowledge_document_id
 from app.utils.time import now_shanghai
 from tests.support.db_seeded_store import DbSeededFakeStore
+from tests.support.seed_payload import seed_payload as seed_index_row
 from tests.workspaces.helpers import bearer
 
 ROOT_ID = "93000000-0000-4000-8000-000000000001"
@@ -132,21 +132,16 @@ async def seed_payload(
     database: Database,
     content: str = MAIN_CONTENT,
 ) -> None:
-    """Insert one raw payload as an external pull would."""
+    """Insert one main-agent payload index row as an external pull would."""
     async with database.transaction() as session:
-        await session.execute(
-            trajectory_payloads.insert().values(
-                runtime_key="claude-code",
-                root_session_id=ROOT_ID,
-                agent_id=ROOT_ID,
-                agent_kind="main",
-                payload=content,
-                agent_meta=None,
-                content_hash=hashlib.sha256(content.encode()).hexdigest(),
-                line_count=len(content.splitlines()),
-                source_type="script",
-                updated_at=datetime(2026, 11, 16, 2, tzinfo=UTC),
-            ),
+        await seed_index_row(
+            session,
+            root_session_id=ROOT_ID,
+            agent_id=ROOT_ID,
+            agent_kind="main",
+            content=content,
+            source_type="script",
+            updated_at=datetime(2026, 11, 16, 2, tzinfo=UTC),
         )
 
 

@@ -18,6 +18,7 @@ from app.db.base import Database
 from app.db.factory import create_database
 from app.db.migrate import upgrade_database
 from app.db.models.domain import source_records, trajectory_payloads
+from tests.support.seed_payload import seed_payload
 
 ROOT_ID = "55555555-5555-4555-8555-555555555555"
 NOW = datetime(2026, 10, 22, 1, tzinfo=UTC)
@@ -111,6 +112,11 @@ async def test_runtime_migration_backfills_and_allows_per_runtime_identity(
     try:
         await asyncio.to_thread(command.upgrade, alembic_config(database), "0014")
         await insert_legacy_rows(database)
+        # Deploy order for #701: reach 0040, run backfill-locators, then migrate.
+        await asyncio.to_thread(command.upgrade, alembic_config(database), "0040")
+        from app.service.acquisition.payload_store import backfill_source_locators
+
+        await backfill_source_locators(database)
 
         await upgrade_database(database)
 
@@ -160,19 +166,15 @@ async def test_runtime_migration_backfills_and_allows_per_runtime_identity(
         )
 
         async with database.transaction() as session:
-            await session.execute(
-                trajectory_payloads.insert().values(
-                    runtime_key="fake-runtime",
-                    root_session_id=ROOT_ID,
-                    agent_id=ROOT_ID,
-                    agent_kind="main",
-                    payload="{}",
-                    agent_meta=None,
-                    content_hash="b" * 64,
-                    line_count=1,
-                    source_type="script",
-                    updated_at=NOW,
-                ),
+            await seed_payload(
+                session,
+                runtime_key="fake-runtime",
+                root_session_id=ROOT_ID,
+                agent_id=ROOT_ID,
+                agent_kind="main",
+                content="{}",
+                source_type="script",
+                updated_at=NOW,
             )
             await session.execute(
                 source_records.insert().values(
