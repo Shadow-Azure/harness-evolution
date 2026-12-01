@@ -16,9 +16,10 @@ from sqlalchemy import select
 
 from app.config import DatabaseDialect, Settings
 from app.db.base import Database
-from app.db.models.domain import source_records, trajectory_payloads
+from app.db.models.domain import source_records
 from app.main import create_app
 from app.service.acquisition.parsers import TraceParserFactory
+from tests.support.seed_payload import seed_payload
 
 CURRENT = TraceParserFactory.version("claude-code")
 ROOT = "85000000-0000-4000-8000-000000000001"
@@ -104,21 +105,15 @@ async def seed_waived_root(database: Database, root_id: str, index: int) -> None
         )
         + "\n"
     )
-    digest = hashlib.sha256(content.encode()).hexdigest()
     async with database.transaction() as session:
-        await session.execute(
-            trajectory_payloads.insert().values(
-                runtime_key="claude-code",
-                root_session_id=root_id,
-                agent_id=root_id,
-                agent_kind="main",
-                payload=content,
-                agent_meta=None,
-                content_hash=digest,
-                line_count=2,
-                source_type="script",
-                updated_at=started_at,
-            ),
+        await seed_payload(
+            session,
+            root_session_id=root_id,
+            agent_id=root_id,
+            agent_kind="main",
+            content=content,
+            source_type="script",
+            updated_at=started_at,
         )
         await session.execute(
             source_records.insert().values(
@@ -130,7 +125,7 @@ async def seed_waived_root(database: Database, root_id: str, index: int) -> None
                 line_count=2,
                 received_at=started_at,
                 processed_at=started_at,
-                processed_hash=digest,
+                processed_hash=hashlib.sha256(content.encode()).hexdigest(),
                 parser_version=CURRENT - 1,
                 version_waived=CURRENT,
                 last_sync_run_id=None,

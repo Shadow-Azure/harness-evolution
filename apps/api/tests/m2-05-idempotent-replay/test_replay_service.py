@@ -27,6 +27,8 @@ from app.service.acquisition.normalize import CURRENT_PARSER_VERSION
 from app.service.acquisition.payload_store import PayloadIdentity
 from app.service.acquisition.replay import replay_pending_payloads
 from tests.support.fake_payload_store import FakeUpstreamPayloadStore
+from tests.support.root_payloads import list_root_payloads
+from tests.support.seed_payload import overwrite_seeded_content, seed_payload
 
 ROOT_A = "11111111-1111-4111-8111-111111111111"
 SUB_A = "a1111111111111111"
@@ -121,20 +123,16 @@ async def insert_payload(
     parser_version: int | None = None,
 ) -> None:
     """Insert one raw payload and optionally its initial processing index."""
-    digest = hashlib.sha256(content.encode()).hexdigest()
     async with database.transaction() as session:
-        await session.execute(
-            trajectory_payloads.insert().values(
-                root_session_id=root_id,
-                agent_id=agent_id,
-                agent_kind=agent_kind,
-                payload=content,
-                agent_meta=meta,
-                content_hash=digest,
-                line_count=content.count("\n"),
-                source_type="script",
-                updated_at=datetime(2026, 10, 20, 1, tzinfo=UTC),
-            ),
+        await seed_payload(
+            session,
+            root_session_id=root_id,
+            agent_id=agent_id,
+            agent_kind=agent_kind,
+            content=content,
+            agent_meta=meta,
+            source_type="script",
+            updated_at=datetime(2026, 10, 20, 1, tzinfo=UTC),
         )
         if create_source:
             await session.execute(
@@ -181,18 +179,27 @@ async def preset_store(database: Database) -> FakeUpstreamPayloadStore:
     """Preset the fake upstream store with every persisted payload row."""
     store = FakeUpstreamPayloadStore()
     async with database.session() as session:
-        rows = (await session.execute(select(trajectory_payloads))).mappings().all()
-    for row in rows:
-        store.seed(
-            PayloadIdentity(
-                runtime_key=str(row["runtime_key"]),
-                root_session_id=str(row["root_session_id"]),
-                agent_id=str(row["agent_id"]),
-            ),
-            str(row["payload"]).encode(),
-            agent_kind=str(row["agent_kind"]),
-            agent_meta=cast(dict[str, object] | None, row["agent_meta"]),
-        )
+        roots = (
+            await session.execute(
+                select(
+                    trajectory_payloads.c.runtime_key,
+                    trajectory_payloads.c.root_session_id,
+                ).distinct(),
+            )
+        ).all()
+    for row in roots:
+        runtime_key, root_id = str(row[0]), str(row[1])
+        for payload_row in await list_root_payloads(database, runtime_key, root_id):
+            store.seed(
+                PayloadIdentity(
+                    runtime_key=payload_row.runtime_key,
+                    root_session_id=payload_row.root_session_id,
+                    agent_id=payload_row.agent_id,
+                ),
+                payload_row.payload.encode(),
+                agent_kind=payload_row.agent_kind,
+                agent_meta=payload_row.agent_meta,
+            )
     return store
 
 
@@ -353,8 +360,7 @@ async def test_changed_payload_refreshes_source_line_count(tmp_path: Path) -> No
                     trajectory_payloads.c.agent_id == SUB_A,
                 )
                 .values(
-                    payload=expanded,
-                    content_hash=hashlib.sha256(expanded.encode()).hexdigest(),
+                    content_hash=overwrite_seeded_content(ROOT_A, SUB_A, expanded),
                     line_count=expanded.count("\n"),
                 ),
             )
@@ -714,8 +720,7 @@ async def test_payload_deletion_blocks_root_rebuild_and_preserves_tree(
                     trajectory_payloads.c.agent_id == ROOT_A,
                 )
                 .values(
-                    payload=changed_main,
-                    content_hash=hashlib.sha256(changed_main.encode()).hexdigest(),
+                    content_hash=overwrite_seeded_content(ROOT_A, ROOT_A, changed_main),
                     line_count=changed_main.count("\n"),
                 ),
             )
@@ -885,8 +890,7 @@ async def test_partial_pending_root_streams_through_store_once(
                 trajectory_payloads.update()
                 .where(trajectory_payloads.c.agent_id == ROOT_A)
                 .values(
-                    payload=changed_main,
-                    content_hash=hashlib.sha256(changed_main.encode()).hexdigest(),
+                    content_hash=overwrite_seeded_content(ROOT_A, ROOT_A, changed_main),
                     line_count=changed_main.count("\n"),
                 ),
             )

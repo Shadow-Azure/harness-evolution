@@ -102,7 +102,10 @@ class AcquisitionStatusResponse(IdentityModel):
 
     active_job_id: str | None
     status: Literal["idle", "queued", "running", "completed", "failed", "interrupted"]
-    payload_table: str = "trajectory_payloads"
+    payload_table: str = Field(
+        default="trajectory_payloads",
+        description="索引表名；原文按定位符从上游重拉，不在此表",  # noqa: RUF001
+    )
     pending: int
     processed: int
     waived: int

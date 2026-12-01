@@ -8,7 +8,6 @@ result (``derived`` parent evidence), and one knowledge-base ``Read``.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from collections.abc import Iterable
@@ -43,6 +42,7 @@ from app.utils.definition import definition_hash
 from app.utils.knowledge_paths import knowledge_document_id
 from tests.m10_02_potential_support import seed_case, seed_workspace
 from tests.support.db_seeded_store import DbSeededFakeStore
+from tests.support.seed_payload import seed_payload_values
 from tests.v2_acceptance_support import (
     AcceptanceApi,
     migrated_database,
@@ -422,18 +422,15 @@ def _payload(
     agent_meta: dict[str, object] | None,
 ) -> dict[str, object]:
     """Build one raw payload row as an external pull would insert it."""
-    return {
-        "runtime_key": "claude-code",
-        "root_session_id": ROOT_ID,
-        "agent_id": agent_id,
-        "agent_kind": agent_kind,
-        "payload": content,
-        "agent_meta": agent_meta,
-        "content_hash": hashlib.sha256(content.encode()).hexdigest(),
-        "line_count": len(content.splitlines()),
-        "source_type": "script",
-        "updated_at": PAYLOAD_TIME,
-    }
+    return seed_payload_values(
+        root_session_id=ROOT_ID,
+        agent_id=agent_id,
+        agent_kind=agent_kind,
+        content=content,
+        agent_meta=agent_meta,
+        source_type="script",
+        updated_at=PAYLOAD_TIME,
+    ).values
 
 
 async def _seed_replay(database: Database) -> None:

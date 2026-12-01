@@ -335,7 +335,7 @@ async def test_import_is_transactional_idempotent_and_preserves_runtime_state(
         )
         before = connection.execute(
             """
-            SELECT payload, content_hash, line_count, updated_at
+            SELECT content_hash, line_count, updated_at
             FROM trajectory_payloads
             ORDER BY root_session_id, agent_id
             """,
@@ -380,7 +380,7 @@ async def test_import_is_transactional_idempotent_and_preserves_runtime_state(
         ).fetchone()
         after = connection.execute(
             """
-            SELECT payload, content_hash, line_count, updated_at
+            SELECT content_hash, line_count, updated_at
             FROM trajectory_payloads
             ORDER BY root_session_id, agent_id
             """,
@@ -583,15 +583,14 @@ async def test_verify_allows_unrelated_payloads_in_shared_database(
         connection.execute(
             """
             INSERT INTO trajectory_payloads (
-                root_session_id, agent_id, agent_kind, payload, agent_meta,
+                root_session_id, agent_id, agent_kind, agent_meta,
                 content_hash, line_count, source_type, updated_at
-            ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)
             """,
             (
                 "fixture-root",
                 "fixture-agent",
                 "main",
-                "{}\n",
                 digest,
                 1,
                 "fixture",

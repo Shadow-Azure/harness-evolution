@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -22,6 +21,7 @@ from app.service.acquisition.payload_store import (
     backfill_source_locators,
 )
 from app.utils.time import now_shanghai
+from tests.support.seed_payload import seed_payload
 
 ROOT_REPORT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 ROOT_GLOBAL = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -53,19 +53,15 @@ async def _insert_payload(
     content = json.dumps({"type": "user"}) + "\n"
     now = now_shanghai()
     async with database.transaction() as session:
-        await session.execute(
-            trajectory_payloads.insert().values(
-                runtime_key="claude-code",
-                root_session_id=root,
-                agent_id=agent,
-                agent_kind="main",
-                payload=content,
-                agent_meta=None,
-                content_hash=hashlib.sha256(content.encode("utf-8")).hexdigest(),
-                line_count=1,
-                source_type=source_type,
-                updated_at=now,
-            ),
+        await seed_payload(
+            session,
+            root_session_id=root,
+            agent_id=agent,
+            agent_kind="main",
+            content=content,
+            source_type=source_type,
+            updated_at=now,
+            omit_locator=True,
         )
 
 

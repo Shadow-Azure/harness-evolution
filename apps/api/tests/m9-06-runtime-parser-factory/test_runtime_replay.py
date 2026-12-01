@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import UTC, datetime
@@ -21,7 +20,6 @@ from app.db.models.domain import (
     session_families,
     source_records,
     sync_runs,
-    trajectory_payloads,
 )
 from app.service.acquisition.parsers import (
     AgentMetaFacts,
@@ -33,6 +31,7 @@ from app.service.acquisition.parsers import (
 from app.service.acquisition.parsers.base import _dict, _string
 from app.service.acquisition.replay import replay_pending_payloads
 from tests.support.db_seeded_store import DbSeededFakeStore
+from tests.support.seed_payload import seed_payload
 
 FAKE_ROOT = "33333333-3333-4333-8333-333333333333"
 FAKE_SUB = "f1111111111111111"
@@ -202,21 +201,17 @@ async def insert_payload(
     meta: dict[str, object] | None = None,
 ) -> None:
     """Insert one raw payload under its runtime identity."""
-    digest = hashlib.sha256(content.encode()).hexdigest()
     async with database.transaction() as session:
-        await session.execute(
-            trajectory_payloads.insert().values(
-                runtime_key=runtime_key,
-                root_session_id=root_id,
-                agent_id=agent_id,
-                agent_kind=agent_kind,
-                payload=content,
-                agent_meta=meta,
-                content_hash=digest,
-                line_count=content.count("\n"),
-                source_type="script",
-                updated_at=datetime(2026, 10, 22, 1, tzinfo=UTC),
-            ),
+        await seed_payload(
+            session,
+            runtime_key=runtime_key,
+            root_session_id=root_id,
+            agent_id=agent_id,
+            agent_kind=agent_kind,
+            content=content,
+            agent_meta=meta,
+            source_type="script",
+            updated_at=datetime(2026, 10, 22, 1, tzinfo=UTC),
         )
 
 

@@ -2219,6 +2219,7 @@ export interface components {
             };
             /**
              * Payloadtable
+             * @description 索引表名；原文按定位符从上游重拉，不在此表
              * @default trajectory_payloads
              */
             payloadTable: string;

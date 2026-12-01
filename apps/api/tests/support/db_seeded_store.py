@@ -13,8 +13,8 @@ class DbSeededFakeStore(FakeUpstreamPayloadStore):
     """Fake store whose index is seeded lazily from persisted payload rows.
 
     Test-only convenience: production replay never passes this store, and the
-    seeding read touches the raw ``payload`` column by definition, so it must
-    never be wired into ``app.main``.
+    seeding read resolves ``local_file`` locators back to raw bytes by
+    definition, so it must never be wired into ``app.main``.
     """
 
     def __init__(self, database: Database) -> None:

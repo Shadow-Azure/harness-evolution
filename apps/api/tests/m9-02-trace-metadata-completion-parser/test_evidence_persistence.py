@@ -15,11 +15,11 @@ from app.db.models.domain import (
     agents,
     session_families,
     sync_runs,
-    trajectory_payloads,
 )
 from app.service.acquisition.local_sessions import scan_local_sessions
 from app.service.acquisition.replay import replay_pending_payloads
 from tests.support.db_seeded_store import DbSeededFakeStore
+from tests.support.seed_payload import seed_payload
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 FIXTURE_ROOT = REPOSITORY_ROOT / "fixtures" / "m9-real-shape"
@@ -44,19 +44,16 @@ async def test_replay_persists_completion_and_definition_evidence(tmp_path: Path
         corpus = scan_local_sessions(FIXTURE_ROOT)
         async with database.transaction() as session:
             for payload in corpus.payloads:
-                await session.execute(
-                    trajectory_payloads.insert().values(
-                        runtime_key=payload.runtime_key,
-                        root_session_id=payload.root_session_id,
-                        agent_id=payload.agent_id,
-                        agent_kind=payload.agent_kind,
-                        payload=payload.content,
-                        agent_meta=payload.agent_meta,
-                        content_hash=payload.content_hash,
-                        line_count=payload.line_count,
-                        source_type="script",
-                        updated_at=datetime(2026, 11, 14, 2, tzinfo=UTC),
-                    ),
+                await seed_payload(
+                    session,
+                    runtime_key=payload.runtime_key,
+                    root_session_id=payload.root_session_id,
+                    agent_id=payload.agent_id,
+                    agent_kind=payload.agent_kind,
+                    content=payload.content,
+                    agent_meta=payload.agent_meta,
+                    source_type="script",
+                    updated_at=datetime(2026, 11, 14, 2, tzinfo=UTC),
                 )
 
         result = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
