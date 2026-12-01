@@ -17,6 +17,7 @@ from app.db.models.workspace import DEFAULT_WORKSPACE_ID
 from app.service.acquisition.local_sessions import scan_local_sessions
 from app.service.acquisition.replay import replay_pending_payloads
 from app.utils.time import now_shanghai
+from tests.support.db_seeded_store import DbSeededFakeStore
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 FIXTURE_ROOT = REPOSITORY_ROOT / "fixtures" / "m9-real-shape"
@@ -55,7 +56,7 @@ async def test_overview_projects_a_real_jsonl_trigger_line(tmp_path: Path) -> No
                         updated_at=datetime(2026, 11, 14, 2, tzinfo=UTC),
                     ),
                 )
-        await replay_pending_payloads(database)
+        await replay_pending_payloads(database, store=DbSeededFakeStore(database))
         async with database.session() as session:
             event = (
                 (

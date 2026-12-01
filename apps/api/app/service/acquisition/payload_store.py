@@ -246,6 +246,7 @@ class UpstreamPayloadStore:
         self._trajectory_source = trajectory_source
         self._session_fetcher = session_fetcher
         self._file_reader = file_reader if file_reader is not None else _default_file_reader
+        self.get_root_calls: list[RootIdentity] = []
 
     async def put(self, content: bytes, *, locator: SourceLocator) -> PutResult:
         """Hash the payload; byte persistence stays with the column writer."""
@@ -273,6 +274,7 @@ class UpstreamPayloadStore:
 
     async def get_root(self, root: RootIdentity) -> tuple[RootPayload, ...]:
         """Refetch every agent transcript of one root session."""
+        self.get_root_calls.append(root)
         async with self._database.session() as session:
             rows = (
                 (

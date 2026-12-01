@@ -22,6 +22,7 @@ from app.service.acquisition.local_sessions import scan_local_sessions
 from app.service.acquisition.normalize import ParsedTranscript, normalize_transcript
 from app.service.acquisition.replay import replay_pending_payloads
 from app.service.sessions.service import SessionService
+from tests.support.db_seeded_store import DbSeededFakeStore
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 FIXTURE_ROOT = REPOSITORY_ROOT / "fixtures" / "m9-real-shape"
@@ -424,7 +425,7 @@ async def _run_replay(database: Any, payloads: Sequence[Mapping[str, object]]) -
     async with database.transaction() as session:
         for payload in payloads:
             await session.execute(trajectory_payloads.insert().values(**payload))
-    await replay_pending_payloads(database)
+    await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
 
 async def _insert_bad_case(database: Any) -> None:

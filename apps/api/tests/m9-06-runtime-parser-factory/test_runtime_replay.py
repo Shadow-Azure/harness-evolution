@@ -32,6 +32,7 @@ from app.service.acquisition.parsers import (
 )
 from app.service.acquisition.parsers.base import _dict, _string
 from app.service.acquisition.replay import replay_pending_payloads
+from tests.support.db_seeded_store import DbSeededFakeStore
 
 FAKE_ROOT = "33333333-3333-4333-8333-333333333333"
 FAKE_SUB = "f1111111111111111"
@@ -251,7 +252,7 @@ async def test_registered_fake_runtime_replays_with_its_identity(
         await upgrade_database(database)
         await seed_fake_root(database)
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
         assert result.root_sessions == 1
         assert result.imported == 2
@@ -307,7 +308,7 @@ async def test_parser_upgrade_replays_only_that_runtime(
             agent_kind="main",
             content=claude_main_payload(),
         )
-        first = await replay_pending_payloads(database)
+        first = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
         async with database.session() as session:
             claude_before = (
                 (
@@ -322,7 +323,7 @@ async def test_parser_upgrade_replays_only_that_runtime(
             )
 
         monkeypatch.setattr(fake_runtime, "parser_version", 2)
-        upgraded = await replay_pending_payloads(database)
+        upgraded = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
         assert first.imported == 3
         assert upgraded.imported == 2
@@ -366,7 +367,7 @@ async def test_unknown_runtime_fails_without_writing_tree_or_fallback(
             content=fake_main_payload(),
         )
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
         assert result.imported == 0
         assert result.failed == 1

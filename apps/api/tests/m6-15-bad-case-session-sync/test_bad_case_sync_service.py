@@ -25,6 +25,7 @@ from app.third_party_api.session_query.models import SessionTrajectory
 from app.third_party_api.session_source import SessionInfo, SessionSourceSnapshot
 from app.utils.time import now_shanghai
 from tests.bad_case_sync_fakes import StubBadCaseSyncSource
+from tests.support.db_seeded_store import DbSeededFakeStore
 
 ROOT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 ROOT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -123,10 +124,12 @@ class FakeSource(StubBadCaseSyncSource):
 async def test_syncs_main_and_nested_subagents_with_parent_agent_meta(database: Database) -> None:
     await _insert_bad_case(database, ROOT_A, "a")
     source = FakeSource({ROOT_A: ("agent-a",), "agent-a": ("agent-b",)})
+    store = DbSeededFakeStore(database)
     service = BadCaseRootSyncService(
         database,
         BadCaseRootSyncRepository(database),
         source,
+        payload_store=store,
         batch_size=10,
         time_budget_seconds=60,
         max_agents=10,
@@ -166,6 +169,8 @@ async def test_syncs_main_and_nested_subagents_with_parent_agent_meta(database: 
     assert status is not None
     assert status.status == "synced"
     assert status.agent_count == 3
+    # The batch replays purely from the payloads it fetched in the same job.
+    assert store.get_root_calls == []
 
 
 @pytest.mark.asyncio
@@ -182,6 +187,7 @@ async def test_duplicate_and_cyclic_children_do_not_repeat_agents(database: Data
         database,
         BadCaseRootSyncRepository(database),
         source,
+        payload_store=DbSeededFakeStore(database),
         batch_size=10,
         time_budget_seconds=60,
         max_agents=10,
@@ -222,6 +228,7 @@ async def test_one_root_failure_does_not_block_another_root(database: Database) 
         database,
         BadCaseRootSyncRepository(database),
         source,
+        payload_store=DbSeededFakeStore(database),
         batch_size=10,
         time_budget_seconds=60,
         max_agents=10,
@@ -257,10 +264,12 @@ async def test_one_root_failure_does_not_block_another_root(database: Database) 
 async def test_depth_limit_marks_root_failed(database: Database) -> None:
     await _insert_bad_case(database, ROOT_A, "a")
     source = FakeSource({ROOT_A: ("agent-a",), "agent-a": ("agent-b",)})
+    store = DbSeededFakeStore(database)
     service = BadCaseRootSyncService(
         database,
         BadCaseRootSyncRepository(database),
         source,
+        payload_store=store,
         batch_size=10,
         time_budget_seconds=60,
         max_agents=10,
@@ -286,6 +295,7 @@ async def test_replay_runs_once_for_a_batch_with_payloads(database: Database) ->
         database,
         BadCaseRootSyncRepository(database),
         source,
+        payload_store=DbSeededFakeStore(database),
         batch_size=10,
         time_budget_seconds=60,
         max_agents=10,
@@ -307,6 +317,7 @@ async def test_no_candidates_writes_and_replays_nothing(database: Database) -> N
         database,
         BadCaseRootSyncRepository(database),
         FakeSource({}),
+        payload_store=DbSeededFakeStore(database),
         batch_size=10,
         time_budget_seconds=60,
         max_agents=10,

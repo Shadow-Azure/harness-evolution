@@ -137,6 +137,21 @@ async def test_manual_replay_recovers_a_failed_session(
         assert [record.status for record in degraded] == ["degraded", "ok"]
 
 
+def stored_payload(tmp_path: Path):
+    """Build one stored payload whose bytes a local_file locator can refetch."""
+    from dataclasses import replace
+
+    from app.service.acquisition.payload_store import local_file_locator
+
+    raw = main_payload(ROOT)
+    transcript = tmp_path / "manual-root.jsonl"
+    transcript.write_text(raw.content, encoding="utf-8")
+    return replace(
+        raw,
+        locator=local_file_locator(transcript, fetched_at=raw.source_updated_at),
+    )
+
+
 async def test_manual_sync_replays_stored_payload(tmp_path: Path) -> None:
     """The administrator sync trigger replays a stored payload on demand."""
     with LocalUpstream() as upstream:
@@ -148,7 +163,7 @@ async def test_manual_sync_replays_stored_payload(tmp_path: Path) -> None:
             httpx.AsyncClient(transport=transport, base_url="http://testserver") as client,
         ):
             headers = await admin_headers(client)
-            await write_local_payloads(app.state.database, (main_payload(ROOT),))
+            await write_local_payloads(app.state.database, (stored_payload(tmp_path),))
             response = await client.post("/api/acquisition/sync", headers=headers)
             assert response.status_code == 202
             terminal = await app.state.jobs.wait(response.json()["jobId"])
@@ -178,7 +193,7 @@ async def test_upstream_failure_does_not_block_the_payload_path(
             httpx.AsyncClient(transport=transport, base_url="http://testserver") as client,
         ):
             headers = await admin_headers(client)
-            await write_local_payloads(app.state.database, (main_payload(ROOT),))
+            await write_local_payloads(app.state.database, (stored_payload(tmp_path),))
             pull = await client.post(
                 "/api/acquisition/pull",
                 headers=headers,

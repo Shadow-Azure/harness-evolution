@@ -6,7 +6,7 @@ import hashlib
 import time
 from collections import deque
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
@@ -21,6 +21,7 @@ from app.errors import AppError, ErrorCode
 from app.service.acquisition.local_sessions import LocalAgentPayload
 from app.service.acquisition.parsers import UnsupportedTraceRuntime
 from app.service.acquisition.payload_store import (
+    PayloadStore,
     ReportUrlLocator,
     SessionQueryLocator,
     http_origin,
@@ -59,6 +60,7 @@ class RootSyncProgress:
     agent_count: int = 0
     inserted: int = 0
     updated: int = 0
+    payloads: list[LocalAgentPayload] = field(default_factory=list)
 
 
 class SessionFetcher(Protocol):
@@ -168,12 +170,14 @@ class BadCaseRootSyncService:
         clock: Callable[[], datetime] = now_shanghai,
         waiver: ReplayWaiverService | None = None,
         settings: Settings | None = None,
+        payload_store: PayloadStore,
     ) -> None:
         """Bind storage, the query source, and bounded-batch policy."""
         self._database = database
         self._repository = repository
         self._source = source
         self._settings = settings
+        self._payload_store = payload_store
         self._session_source_fetcher = session_source_fetcher
         self._batch_size = max(1, batch_size)
         self._time_budget_seconds = max(0.0, time_budget_seconds)
@@ -190,6 +194,7 @@ class BadCaseRootSyncService:
         repository: BadCaseRootSyncRepository,
         source: BaseBadCaseSyncSource | None,
         settings: Settings,
+        payload_store: PayloadStore,
         session_source_fetcher: SessionSourceFetcher | None = None,
         waiver: ReplayWaiverService | None = None,
     ) -> BadCaseRootSyncService:
@@ -206,6 +211,7 @@ class BadCaseRootSyncService:
             lease_seconds=settings.bad_case_sync_lease_seconds,
             waiver=waiver,
             settings=settings,
+            payload_store=payload_store,
         )
 
     async def handle(self, job: JobRunRecord) -> Mapping[str, Any]:
@@ -244,6 +250,7 @@ class BadCaseRootSyncService:
         inserted = 0
         updated = 0
         wrote_payloads = False
+        fetched_by_root: dict[tuple[str, str], list[LocalAgentPayload]] = {}
 
         for index, root_session_id in enumerate(candidates):
             if time.monotonic() >= deadline:
@@ -283,6 +290,7 @@ class BadCaseRootSyncService:
                 updated += progress.updated
                 agents_fetched += progress.agent_count
                 wrote_payloads = wrote_payloads or progress.agent_count > 0
+                self._collect_root_payloads(root_session_id, progress, fetched_by_root)
                 await self._repository.mark_synced(
                     root_session_id,
                     agent_count=progress.agent_count,
@@ -294,6 +302,7 @@ class BadCaseRootSyncService:
                 updated += progress.updated
                 agents_fetched += progress.agent_count
                 wrote_payloads = wrote_payloads or progress.agent_count > 0
+                self._collect_root_payloads(root_session_id, progress, fetched_by_root)
                 attempts = await self._attempts(root_session_id)
                 retry_at = root_now + _retry_delay(attempts)
                 await self._repository.mark_failed(
@@ -308,6 +317,8 @@ class BadCaseRootSyncService:
         replay = (
             await replay_pending_payloads(
                 self._database,
+                store=self._payload_store,
+                in_memory={key: tuple(payloads) for key, payloads in fetched_by_root.items()},
                 source_type="http_api",
                 sync_run_id=sync_run_id or new_id(),
             )
@@ -330,6 +341,19 @@ class BadCaseRootSyncService:
     def _root_lease_seconds(self) -> int:
         """Keep a root's lease longer than its own time budget."""
         return max(self._lease_seconds, int(self._time_budget_seconds) + 60)
+
+    @staticmethod
+    def _collect_root_payloads(
+        root_session_id: str,
+        progress: RootSyncProgress,
+        fetched_by_root: dict[tuple[str, str], list[LocalAgentPayload]],
+    ) -> None:
+        """Keep this root's freshly fetched payloads for the in-memory replay."""
+        for payload in progress.payloads:
+            fetched_by_root.setdefault(
+                (payload.runtime_key, root_session_id),
+                [],
+            ).append(payload)
 
     async def _attempts(self, root_session_id: str) -> int:
         row = await self._repository.get(root_session_id)
@@ -429,19 +453,19 @@ class BadCaseRootSyncService:
                 expected_parent_id=parent_id,
                 snapshot=selection,
             )
+            payload = _payload_from_info(
+                root_session_id=root_session_id,
+                session_id=session_id,
+                info=info,
+                now=now,
+                locator=self._locator_for(selection, session_id),
+            )
             written = await write_local_payloads(
                 self._database,
-                (
-                    _payload_from_info(
-                        root_session_id=root_session_id,
-                        session_id=session_id,
-                        info=info,
-                        now=now,
-                        locator=self._locator_for(selection, session_id),
-                    ),
-                ),
+                (payload,),
                 source_type="http_api",
             )
+            progress.payloads.append(payload)
             progress.agent_count += 1
             progress.inserted += written.inserted_payloads
             progress.updated += written.updated_payloads

@@ -43,6 +43,7 @@ from app.third_party_api.ai_agent import (
 from app.third_party_api.attribution import writer_entrypoint
 from tests.attribution.support import CASE_ID, NOW, OTHER_RUN_ID, Harness, potential_case
 from tests.attribution.test_m10_03_runner import load_run
+from tests.support.fake_payload_store import StubRootPayloadStore
 from tests.workspaces.helpers import create_user
 
 
@@ -186,6 +187,7 @@ async def test_local_skill_report_to_sqlite(
         db,
         Source(),
         build_agent_provider(settings),
+        StubRootPayloadStore(),
     )
     run = await load_run(db)
     default = await service.resolve(run.workspace_id, "")
@@ -438,6 +440,7 @@ async def test_skill_case_drives_staging_from_the_frozen_provider(
         db,
         Source(),
         build_agent_provider(frozen_settings),
+        StubRootPayloadStore(),
     )
     service = LocalAttribution(
         settings,
@@ -446,6 +449,7 @@ async def test_skill_case_drives_staging_from_the_frozen_provider(
         db,
         Source(),
         build_agent_provider(settings),
+        StubRootPayloadStore(),
     )
     run = await load_run(db)
     selected = await frozen_service.resolve(run.workspace_id, "")
@@ -633,7 +637,13 @@ async def test_historical_inline_binding_can_freeze_and_recover_its_exact_revisi
         AttributionSkillPackageRepository(db), tmp_path, settings.attribution_default_skill_path
     )
     runtime = LocalAttribution(
-        settings, packages, registry, db, Source(), build_agent_provider(settings)
+        settings,
+        packages,
+        registry,
+        db,
+        Source(),
+        build_agent_provider(settings),
+        StubRootPayloadStore(),
     )
     workspace = "ws-default"
     target_id = "existing-inline-target"
