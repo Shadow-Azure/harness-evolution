@@ -7,6 +7,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from sqlalchemy import select
 
 from app.config import DatabaseDialect, Settings
@@ -116,25 +117,32 @@ async def seed_root(
     content = payload_for(index)
     digest = hashlib.sha256(content.encode()).hexdigest()
     async with database.transaction() as session:
+        await session.execute(
+            source_records.insert().values(
+                runtime_key="claude-code",
+                root_session_id=root_id(index),
+                agent_id=root_id(index),
+                kind="main",
+                source_type="script",
+                line_count=1,
+                received_at=started_at,
+                processed_at=started_at,
+                processed_hash=digest,
+                parser_version=parser_version,
+                version_waived=waived_version,
+                last_sync_run_id=None,
+            ),
+        )
         source_id = int(
             (
                 await session.execute(
-                    source_records.insert().values(
-                        runtime_key="claude-code",
-                        root_session_id=root_id(index),
-                        agent_id=root_id(index),
-                        kind="main",
-                        source_type="script",
-                        line_count=1,
-                        received_at=started_at,
-                        processed_at=started_at,
-                        processed_hash=digest,
-                        parser_version=parser_version,
-                        version_waived=waived_version,
-                        last_sync_run_id=None,
+                    select(source_records.c.id).where(
+                        source_records.c.runtime_key == "claude-code",
+                        source_records.c.root_session_id == root_id(index),
+                        source_records.c.agent_id == root_id(index),
                     ),
                 )
-            ).inserted_primary_key[0],
+            ).scalar_one(),
         )
         await session.execute(
             trajectory_payloads.insert().values(
@@ -253,7 +261,7 @@ async def test_bump_keeps_newest_bad_case_roots_and_waives_the_rest(tmp_path: Pa
         assert await count_pending_payloads(database, TraceParserFactory.versions()) == 50
         assert await count_waived_payloads(database, TraceParserFactory.versions()) == 200
         async with database.session() as session:
-            waived = (
+            waived: list[str] = list(
                 (
                     await session.execute(
                         select(source_records.c.root_session_id).where(
@@ -266,7 +274,7 @@ async def test_bump_keeps_newest_bad_case_roots_and_waives_the_rest(tmp_path: Pa
             )
         assert len(waived) == 200
         async with database.session() as session:
-            waived_versions = (
+            waived_versions: list[int] = list(
                 (
                     await session.execute(
                         select(source_records.c.parser_version).where(
@@ -363,7 +371,7 @@ async def test_touched_root_is_unwaived_and_replayed_again(tmp_path: Path) -> No
 
 async def test_replay_scope_all_waives_nothing(
     tmp_path: Path,
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A parser can opt out of waiving when its bump needs a full replay."""
     settings = settings_for(tmp_path)

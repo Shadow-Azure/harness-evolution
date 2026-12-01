@@ -198,7 +198,7 @@ async def test_manual_sync_does_not_unwaive(
 
     assert response.status_code == 200
     async with database.session() as session:
-        waived = (
+        waived: int | None = (
             await session.execute(
                 select(source_records.c.version_waived).where(
                     source_records.c.root_session_id == ROOT,
