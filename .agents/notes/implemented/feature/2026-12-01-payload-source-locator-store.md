@@ -18,4 +18,4 @@ Status: implemented
 
 ## Consequences
 
-`payload` 列继续写、现有读者零改动；`get` 目前没有生产调用方，属为切读铺路。内容漂移的重拉会改索引行 hash，下次同步把该 root 送回 pending，重放量随上游追加频率自然增长。本地 `local_file` 定位符记录开发机绝对路径，仅限非生产环境有效，服务迁移后即为 `unresolved` 等价物。多实例部署时信号量仍是进程内预算，上游全局限额需跨进程协调，本版按单实例设计。回填对 `session_query_base_url` 未配置的 http_api 行只能写 `unresolved`，配置补齐后需再次触发回填——幂等设计允许直接重跑。
+`payload` 列继续写、现有读者零改动；`get` 目前没有生产调用方，属为切读铺路。内容漂移的重拉会改索引行 hash，下次同步把该 root 送回 pending，重放量随上游追加频率自然增长。本地 `local_file` 定位符记录开发机绝对路径，仅限非生产环境有效，服务迁移后即为 `unresolved` 等价物。多实例部署时信号量仍是进程内预算，上游全局限额需跨进程协调，本版按单实例设计。回填对 `session_query_base_url` 未配置的 http_api 行只能写 `unresolved`，配置补齐后需再次触发回填——幂等设计允许直接重跑：回填选择集包含 locator 为 NULL 或 unresolved 的 http_api 行，重跑按当前配置重新推导，已正确推导的行不动。与 issue 措辞的一个偏差：`report_url` 回退实际覆盖 4xx（401/403 除外，直接抛出）、重试耗尽后的 5xx 与超时，不只是"4xx/超时"；5xx 也回退是因为全局源可能仍然可用。

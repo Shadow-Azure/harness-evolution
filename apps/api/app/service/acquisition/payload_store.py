@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Annotated, Literal, Protocol, cast
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from sqlalchemy import or_
 
 from app.db.models.domain import bad_case_root_sync, trajectory_payloads
 from app.errors import AppError, ErrorCode
@@ -511,7 +512,14 @@ async def backfill_source_locators(
     *,
     session_query_base_url: str | None = None,
 ) -> BackfillResult:
-    """Fill ``source_locator`` on legacy rows; running twice changes nothing."""
+    """Fill ``source_locator`` on legacy rows; running twice changes nothing.
+
+    The selection covers rows whose locator is missing and ``http_api`` rows
+    whose stored locator is unresolved or incomplete (for example a
+    ``session_query`` locator written before ``session_query_base_url`` was
+    configured), so a later rerun after configuration catches up. Rows whose
+    stored locator already matches the derivation are left untouched.
+    """
     updated = 0
     unresolved = 0
     skipped = 0
@@ -520,7 +528,10 @@ async def backfill_source_locators(
             (
                 await session.execute(
                     trajectory_payloads.select().where(
-                        trajectory_payloads.c.source_locator.is_(None),
+                        or_(
+                            trajectory_payloads.c.source_locator.is_(None),
+                            trajectory_payloads.c.source_type == "http_api",
+                        )
                     ),
                 )
             )
@@ -553,6 +564,9 @@ async def backfill_source_locators(
                 skipped += 1
                 continue
             document = locator.model_dump(mode="json", by_alias=True, exclude_none=True)
+            if row["source_locator"] == document:
+                skipped += 1
+                continue
             await session.execute(
                 trajectory_payloads.update()
                 .where(

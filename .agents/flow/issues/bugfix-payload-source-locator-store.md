@@ -91,7 +91,7 @@ class PayloadStore(Protocol):
 - `report_url` 4xx / 超时 → 回退 `session_query{sessionId}` 重拉，记日志事件 `payload.refetch_fallback {runtime, reason}`。
 - 本 issue 里 `put` 仍由 `write_local_payloads` 写 `payload` 列（双写）；`get` 尚无生产调用方。
 
-**存量回填** `backfill_source_locators(database)`：对 `source_locator IS NULL` 的行——`source_type == "http_api"`：查 `bad_case_root_sync.source_snapshot`，`kind=report` → `report_url`，否则 → `session_query{sessionId=agent_id}`；`source_type == "script"` → `unresolved`。幂等；由 `POST /api/acquisition/backfill-locators`（全局管理员）触发，返回 `{updated, unresolved, skipped}`。
+**存量回填** `backfill_source_locators(database)`：对 `source_locator IS NULL` 或 `source_type == "http_api"` 且 locator 为 unresolved / 缺关键字段的行重新推导——`source_type == "http_api"`：查 `bad_case_root_sync.source_snapshot`，`kind=report` → `report_url`，否则 → `session_query{sessionId=agent_id}`；`source_type == "script"` → `unresolved`。幂等：已正确推导的行不动；由 `POST /api/acquisition/backfill-locators`（全局管理员）触发，返回 `{updated, unresolved, skipped}`。
 
 **并发预算**：`Settings.session_query_concurrency: int = Field(default=5, ge=1, le=16)`（`HE_SESSION_QUERY_CONCURRENCY`）；`HttpSessionQuerySource.__init__(..., concurrency=5)` 把 `_trajectory_lock` 改为 `asyncio.Semaphore(concurrency)`，`fetch_trajectory` 的 `async with` 不变。`HttpTrajectorySource.fetch_many` 保持顺序。
 

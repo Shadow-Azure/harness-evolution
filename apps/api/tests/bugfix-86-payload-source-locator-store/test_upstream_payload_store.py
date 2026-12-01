@@ -290,7 +290,7 @@ class FailingThenGlobalFetcher:
         expected_parent_id: str | None,
         declared_runtime: str | None = None,
     ) -> SessionInfo:
-        """Report-fetch entry point: always fails with a stable 4xx shape."""
+        """Report-fetch entry point: always fails as a non-auth upstream error."""
         self.report_calls += 1
         raise AppError(
             status_code=502,

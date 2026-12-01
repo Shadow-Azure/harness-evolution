@@ -143,7 +143,9 @@ async def test_backfill_is_idempotent(database: Database) -> None:
     assert (second.updated, second.unresolved, second.skipped) == (0, 0, 0)
     async with database.session() as session:
         remaining = await session.execute(
-            select(func.count()).select_from(trajectory_payloads).where(
+            select(func.count())
+            .select_from(trajectory_payloads)
+            .where(
                 trajectory_payloads.c.source_locator.is_(None),
             ),
         )
@@ -174,3 +176,55 @@ async def test_http_api_without_snapshot_falls_back_to_session_query(
         )
     locator = SessionQueryLocator.model_validate(row["source_locator"])
     assert locator.session_id == ROOT_GLOBAL
+
+
+@pytest.mark.asyncio
+async def test_rerun_after_config_upgrades_unresolved_http_api_rows(
+    database: Database,
+) -> None:
+    """A rerun after the config lands re-derives unresolved http_api rows."""
+    await _insert_payload(database, ROOT_GLOBAL, ROOT_GLOBAL, "http_api")
+    first = await backfill_source_locators(database)
+    assert first.updated == 1
+    async with database.session() as session:
+        row = (
+            (
+                await session.execute(
+                    trajectory_payloads.select().where(
+                        trajectory_payloads.c.agent_id == ROOT_GLOBAL,
+                    ),
+                )
+            )
+            .mappings()
+            .one()
+        )
+    assert row["source_locator"] == {"kind": "unresolved"}
+
+    second = await backfill_source_locators(
+        database,
+        session_query_base_url="https://query.test/global",
+    )
+    assert (second.updated, second.unresolved, second.skipped) == (1, 0, 0)
+    async with database.session() as session:
+        row = (
+            (
+                await session.execute(
+                    trajectory_payloads.select().where(
+                        trajectory_payloads.c.agent_id == ROOT_GLOBAL,
+                    ),
+                )
+            )
+            .mappings()
+            .one()
+        )
+    assert row["source_locator"] == {
+        "kind": "session_query",
+        "baseUrl": "https://query.test",
+        "sessionId": ROOT_GLOBAL,
+    }
+
+    third = await backfill_source_locators(
+        database,
+        session_query_base_url="https://query.test/global",
+    )
+    assert (third.updated, third.unresolved, third.skipped) == (0, 0, 1)

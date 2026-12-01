@@ -91,7 +91,7 @@ class PayloadStore(Protocol):
 - `report_url` 4xx / timeout → fall back to `session_query{sessionId}` re-fetch, logging the event `payload.refetch_fallback {runtime, reason}`.
 - In this issue `put` is still `write_local_payloads` writing the `payload` column (dual write); `get` has no production caller yet.
 
-**Backfill of existing rows** `backfill_source_locators(database)`: for rows with `source_locator IS NULL` — `source_type == "http_api"`: look up `bad_case_root_sync.source_snapshot`, `kind=report` → `report_url`, otherwise → `session_query{sessionId=agent_id}`; `source_type == "script"` → `unresolved`. Idempotent; triggered by `POST /api/acquisition/backfill-locators` (global admin), returns `{updated, unresolved, skipped}`.
+**Backfill of existing rows** `backfill_source_locators(database)`: re-derives rows with `source_locator IS NULL` and http_api rows whose stored locator is unresolved or incomplete — `source_type == "http_api"`: look up `bad_case_root_sync.source_snapshot`, `kind=report` → `report_url`, otherwise → `session_query{sessionId=agent_id}`; `source_type == "script"` → `unresolved`. Idempotent: correctly derived rows are left untouched; triggered by `POST /api/acquisition/backfill-locators` (global admin), returns `{updated, unresolved, skipped}`.
 
 **Concurrency budget**: `Settings.session_query_concurrency: int = Field(default=5, ge=1, le=16)` (`HE_SESSION_QUERY_CONCURRENCY`); `HttpSessionQuerySource.__init__(..., concurrency=5)` changes `_trajectory_lock` to `asyncio.Semaphore(concurrency)`, and the `async with` in `fetch_trajectory` stays unchanged. `HttpTrajectorySource.fetch_many` keeps ordering.
 
