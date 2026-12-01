@@ -916,9 +916,7 @@ class PotentialMatcher:
         # Only sessions with an object event can be associated, so their Agent
         # trees are the only ones an evaluation can read.
         agent_sessions = tuple(sorted({event.session_id for event in events}))
-        agents = (
-            await self._repository.list_agents(agent_sessions) if agent_sessions else ()
-        )
+        agents = await self._repository.list_agents(agent_sessions) if agent_sessions else ()
         involved, skill_names, lines = _anchor_query_inputs(condition, cases, agents)
         anchors = await self._repository.list_anchor_events(
             tuple(sorted(involved)),
