@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Query, Request, Response, Security
+from pydantic import Field
 
 from app.api.deps import authorize_workspace, visible_workspace_ids
 from app.api.security import BEARER_AUTH
@@ -102,6 +103,8 @@ class AcquisitionStatusResponse(IdentityModel):
     payload_table: str = "trajectory_payloads"
     pending: int
     processed: int
+    waived: int
+    parser_versions: dict[str, int]
     imported: int
     skipped: int
     last_run_at: datetime | None
@@ -118,6 +121,16 @@ class SyncTriggerResponse(IdentityModel):
     job_id: str | None
     status: Literal["queued", "reused", "idle"]
     reused: bool
+
+
+class ReplayTriggerRequest(IdentityModel):
+    """Administrator-selected root sessions that must leave the waiver set."""
+
+    root_ids: list[Annotated[str, Field(min_length=1, max_length=36)]] = Field(
+        min_length=1,
+        max_length=100,
+        description="Root session ids to unwaive before the next replay batch.",
+    )
 
 
 class PullResponse(IdentityModel):
@@ -184,6 +197,8 @@ def _status_response(
         ),
         pending=status.pending,
         processed=status.processed,
+        waived=status.waived,
+        parser_versions=status.parser_versions,
         imported=status.imported,
         skipped=status.skipped,
         last_run_at=status.last_run_at,
@@ -281,6 +296,47 @@ async def trigger_sync(request: Request, response: Response) -> SyncTriggerRespo
     """Queue one administrator-triggered sync or return explicit no-work."""
     principal = request.state.principal
     result = await sync_from(request).trigger(
+        "manual",
+        created_by=principal.user_id,
+    )
+    if result.status == "idle":
+        response.status_code = 200
+    return _trigger_response(result)
+
+
+@router.post(
+    "/replay",
+    status_code=202,
+    dependencies=[Security(BEARER_AUTH)],
+    responses={
+        200: {
+            "model": SyncTriggerResponse,
+            "description": "The requested roots have no pending payloads",
+        },
+        202: {
+            "model": SyncTriggerResponse,
+            "description": "A sync job was queued or an active job was reused",
+        },
+        401: {"model": ErrorResponse, "description": "Authentication is required"},
+        403: {"model": ErrorResponse, "description": "Admin role is required"},
+        422: {"model": ErrorResponse, "description": "Root id validation failed"},
+    },
+)
+async def trigger_replay(
+    request: Request,
+    response: Response,
+    body: ReplayTriggerRequest,
+) -> SyncTriggerResponse:
+    """Unwaive explicit roots and queue one bounded replay for them.
+
+    The manual sync endpoint intentionally does not unwaive anything; this
+    administrator path is the explicit escape hatch for an old root that was
+    skipped by a parser version bump.
+    """
+    principal = request.state.principal
+    coordinator = sync_from(request)
+    await coordinator.waiver.unwaive(body.root_ids)
+    result = await coordinator.trigger(
         "manual",
         created_by=principal.user_id,
     )

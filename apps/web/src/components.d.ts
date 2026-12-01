@@ -29,6 +29,7 @@ declare module 'vue' {
     ElOption: typeof import('element-plus/es/components/select/index')['ElOption']
     ElSelect: typeof import('element-plus/es/components/select/index')['ElSelect']
     ElSwitch: typeof import('element-plus/es/components/switch/index')['ElSwitch']
+    ElTag: typeof import('element-plus/es/components/tag/index')['ElTag']
     EmptyState: typeof import('./components/ui/EmptyState.vue')['default']
     ErrorState: typeof import('./components/ui/ErrorState.vue')['default']
     LaneDag: typeof import('./components/agent-tree/lane/LaneDag.vue')['default']

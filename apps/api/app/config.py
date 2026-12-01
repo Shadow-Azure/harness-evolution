@@ -122,6 +122,8 @@ class Settings(BaseSettings):
     event_replay_limit: int = Field(default=500, gt=0, le=5_000)
     sync_interval_seconds: int = Field(default=60, ge=0)
     sync_lock_ttl_seconds: int = Field(default=30 * 60, gt=0)
+    replay_waiver_per_workspace: int = Field(default=200, ge=1, le=10_000)
+    replay_waiver_global_cap: int = Field(default=1_000, ge=1, le=100_000)
     job_lease_seconds: int = Field(default=90, ge=10, le=86_400)
     job_heartbeat_seconds: float = Field(default=15.0, gt=0, le=3_600)
     job_drain_timeout_seconds: float = Field(default=25.0, ge=0, le=600)

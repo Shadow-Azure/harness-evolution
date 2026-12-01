@@ -61,6 +61,8 @@ function statusPayload(overrides: Record<string, unknown> = {}) {
     payloadTable: "trajectory_payloads",
     pending: 3,
     processed: 8,
+    waived: 2,
+    parserVersions: { "claude-code": 8 },
     imported: 4,
     skipped: 1,
     lastRunAt: "2026-10-30T08:00:00+08:00",
@@ -329,6 +331,8 @@ describe("top navigation user area", () => {
           payloadTable: "trajectory_payloads",
           pending: 3,
           processed: 8,
+          waived: 2,
+          parserVersions: { "claude-code": 8 },
           imported: 4,
           skipped: 1,
           lastRunAt: "2026-10-26T08:00:00+08:00",
@@ -397,6 +401,9 @@ describe("top navigation user area", () => {
     expect(wrapper.get("[data-testid='sync-problem']").text()).toContain(
       "未同步 5",
     );
+    expect(
+      wrapper.get("[data-testid='sync-normalization']").text(),
+    ).toContain("已豁免 2");
     expect(
       wrapper.get("[data-testid='sync-status']").attributes("aria-label"),
     ).not.toContain("raw diagnostic");

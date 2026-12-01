@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
@@ -110,10 +110,17 @@ async def replay_pending_payloads(
     on_progress: Callable[[int, int], Awaitable[None]] | None = None,
     sync_run_id: str | None = None,
     source_type: str | None = None,
+    root_ids: Sequence[str] | None = None,
 ) -> ReplayResult:
-    """Replay every pending root atomically and return aggregate-only counts."""
-    pending = await list_pending_payloads(database, TraceParserFactory.versions())
-    total_payloads = await count_payloads(database)
+    """Replay every pending root atomically and return aggregate-only counts.
+
+    ``root_ids`` limits the batch to the requested roots; attribution and the
+    unwaive hooks use it to recompute exactly one touched root without waking
+    the rest of the database.
+    """
+    parser_versions = TraceParserFactory.versions()
+    pending = await list_pending_payloads(database, parser_versions, root_ids=root_ids)
+    total_payloads = await count_payloads(database, root_ids=root_ids)
     started_at = now_shanghai()
     resolved_sync_run_id = sync_run_id or new_id()
     await create_sync_run(
@@ -128,7 +135,7 @@ async def replay_pending_payloads(
     for payload in pending:
         grouped.setdefault((payload.runtime_key, payload.root_session_id), []).append(payload)
 
-    missing_sources = await list_missing_payload_sources(database)
+    missing_sources = await list_missing_payload_sources(database, root_ids=root_ids)
     missing_by_root: dict[tuple[str, str], list[str]] = {}
     for source in missing_sources:
         missing_by_root.setdefault(
@@ -350,6 +357,23 @@ async def replay_pending_payloads(
         skipped=skipped,
         failed=failed,
         errors=len(errors),
+    )
+
+
+async def replay_roots(
+    database: Database,
+    roots: Sequence[str],
+) -> ReplayResult:
+    """Replay only the pending payloads of the requested root sessions.
+
+    Attribution calls this after unwaiving a touched root so the evidence it
+    reads is derived with the current parser version. Roots with no pending
+    payload return a completed batch without rewriting anything.
+    """
+    return await replay_pending_payloads(
+        database,
+        root_ids=roots,
+        source_type="attribution",
     )
 
 

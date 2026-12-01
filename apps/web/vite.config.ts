@@ -19,6 +19,7 @@ const elementPlusDirectories: Readonly<Record<string, string>> = {
   ElRadioGroup: "radio",
   ElSelect: "select",
   ElSwitch: "switch",
+  ElTag: "tag",
 };
 
 function elementPlusOnDemandResolver(): ComponentResolver {

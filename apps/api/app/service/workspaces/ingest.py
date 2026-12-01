@@ -18,6 +18,7 @@ from app.db.crud.bad_case_ingest import (
     WorkspaceMissing,
 )
 from app.errors import AppError, ErrorCode
+from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.service.workspaces.schemas import WorkspaceModel
 from app.service.workspaces.service import WorkspaceCredentialAccess, WorkspaceService
 
@@ -122,11 +123,13 @@ class BadCaseIngestService:
         workspaces: WorkspaceService,
         *,
         on_write: Callable[[], None] | None = None,
+        waiver: ReplayWaiverService | None = None,
     ) -> None:
         """Bind ingest writes to their transaction, credential boundary, and change hook."""
         self._repository = repository
         self._workspaces = workspaces
         self._on_write = on_write
+        self._waiver = waiver
 
     async def authorize(
         self,
@@ -172,6 +175,10 @@ class BadCaseIngestService:
                 details={"quota": exc.quota, "used": exc.used},
             ) from exc
         await self._workspaces.touch_credential(access.credential_id)
+        if self._waiver is not None:
+            # A fresh bad case is a touch on its root: clear the waiver so the
+            # next replay can recompute the old-parser session.
+            await self._waiver.unwaive([body.session_id])
         if self._on_write is not None:
             self._on_write()
         return BadCaseIngestOutcome(

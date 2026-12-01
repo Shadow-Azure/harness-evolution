@@ -99,6 +99,10 @@ const props = defineProps({
     type: Number,
     default: 0,
   },
+  parserVersions: {
+    type: Object as () => Record<string, number>,
+    default: () => ({}),
+  },
 });
 
 const emit = defineEmits<{
@@ -152,6 +156,11 @@ async function selectBadCase(badCaseId: string) {
 const statusLabel = computed(() =>
   props.item?.status === "ok" ? "完成" : "有失败",
 );
+const staleParserVersion = computed(() => {
+  if (!props.tree || props.tree.parserVersion == null) return false;
+  const current = props.parserVersions[props.tree.runtimeKey];
+  return typeof current === "number" && props.tree.parserVersion < current;
+});
 const statusClass = computed(() => {
   if (props.item?.status === "ok") return "ok";
   return props.item?.status === "fail" ? "fail" : "problem";
@@ -213,6 +222,16 @@ const stats = computed<Array<{
             >
               {{ statusLabel }}
             </span>
+            <ElTag
+              v-if="staleParserVersion"
+              class="parser-version-tag"
+              data-testid="parser-version-tag"
+              size="small"
+              type="warning"
+              effect="light"
+            >
+              派生口径 v{{ tree?.parserVersion }}
+            </ElTag>
           </div>
           <div class="meta">
             <time :datetime="item.startedAt">{{ formatStartedAt(item.startedAt) }}</time>
