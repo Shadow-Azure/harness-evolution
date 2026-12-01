@@ -14,6 +14,7 @@ status: ready
 scope:
   - apps/api/**
   - .agents/**
+  - plans/**
 adr: []
 github:
   number: 692
@@ -92,7 +93,7 @@ Log in as an administrator and request those 4 read endpoints directly, recordin
 ## Dependencies and boundary
 
 - Dependencies: none. #391 already records that preview cold clones can hit the 20-second limit; this issue only adds a total budget and a cache on the overview side and changes neither that limit nor the launch wizard copy.
-- Delivery boundary: only `apps/api/**` and `.agents/**`; no OpenAPI, front-end, database structure, or overview response field changes. If an extra response field (for example an unresolved-version count) turns out to be necessary, open a separate issue instead of bundling it here.
+- Delivery boundary: code changes stay in `apps/api/**` and `.agents/**`, and the review document lands in `plans/**` per [docs/review.md](../../../docs/review.en.md); no OpenAPI, front-end, database structure, or overview response field changes. If an extra response field (for example an unresolved-version count) turns out to be necessary, open a separate issue instead of bundling it here.
 
 ## Verification
 

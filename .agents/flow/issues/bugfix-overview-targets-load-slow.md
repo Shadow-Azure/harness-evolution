@@ -14,6 +14,7 @@ status: ready
 scope:
   - apps/api/**
   - .agents/**
+  - plans/**
 adr: []
 github:
   number: 692
@@ -92,7 +93,7 @@ github:
 ## 依赖与交付边界
 
 - 依赖：无。#391 已记录 preview 冷克隆会触发 20 秒上限；本 issue 只在 overview 侧增加总预算与缓存，不修改该上限或启动向导文案。
-- 交付边界：只改 `apps/api/**` 与 `.agents/**`；不改 OpenAPI、前端、数据库结构或总览响应字段。若实现需要新增诊断字段（例如未解析版本计数），另开 issue，不在本 issue 夹带。
+- 交付边界：代码改 `apps/api/**` 与 `.agents/**`，检视文档按 [docs/review.md](../../../docs/review.md) 落 `plans/**`；不改 OpenAPI、前端、数据库结构或总览响应字段。若实现需要新增诊断字段（例如未解析版本计数），另开 issue，不在本 issue 夹带。
 
 ## 独立验证
 
