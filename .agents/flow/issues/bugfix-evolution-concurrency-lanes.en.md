@@ -24,6 +24,7 @@ scope:
   - scripts/doc-budgets.manifest.json
   - .agents/flow/issues/bugfix-evolution-pause-resume*
   - plans/2026-12-01-pr698-review.md
+  - .agents/flow/issues/bugfix-bounded-version-replay*
 adr:
   - ../../notes/implemented/architecture/2026-12-01-evolution-concurrency-lanes.md
 github:
