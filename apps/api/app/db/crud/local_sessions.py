@@ -104,7 +104,6 @@ async def write_local_payloads(
                 "root_session_id": payload.root_session_id,
                 "agent_id": payload.agent_id,
                 "agent_kind": payload.agent_kind,
-                "payload": payload.content,
                 "agent_meta": payload.agent_meta,
                 "content_hash": payload.content_hash,
                 "line_count": payload.line_count,
@@ -124,7 +123,6 @@ async def write_local_payloads(
                         "runtime_key",
                         "root_session_id",
                         "agent_id",
-                        "payload",
                         "content_hash",
                     }
                     and _comparable(existing[name]) != _comparable(value)
@@ -145,12 +143,10 @@ async def write_local_payloads(
                         "runtime_key",
                         "root_session_id",
                         "agent_id",
-                        "payload",
                         "content_hash",
                     }
                     and _comparable(existing[name]) != _comparable(value)
                 }
-                changed["payload"] = payload.content
                 changed["content_hash"] = payload.content_hash
                 await session.execute(
                     trajectory_payloads.update().where(*key).values(**changed),

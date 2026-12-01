@@ -69,6 +69,7 @@
           },
           "payloadTable": {
             "default": "trajectory_payloads",
+            "description": "索引表名；原文按定位符从上游重拉，不在此表",
             "title": "Payloadtable",
             "type": "string"
           },

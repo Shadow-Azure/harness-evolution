@@ -41,7 +41,6 @@ trajectory_payloads = Table(
     Column("root_session_id", String(36), primary_key=True),
     Column("agent_id", String(64), primary_key=True),
     Column("agent_kind", String(16), nullable=False),
-    Column("payload", Text().with_variant(LONGTEXT, "mysql"), nullable=False),
     Column("agent_meta", JSON, nullable=True),
     Column("content_hash", String(64), nullable=False),
     Column("line_count", Integer, nullable=False),
