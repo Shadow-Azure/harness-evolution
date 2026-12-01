@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from app.db.crud.local_sessions import write_local_payloads
 from app.db.models.domain import session_families, trajectory_payloads
 from app.main import create_app
+from app.service.acquisition.local_sessions import LocalAgentPayload
 from tests.m12_01_support import (
     ROOT,
     UPSTREAM_TOKEN,
@@ -137,7 +138,7 @@ async def test_manual_replay_recovers_a_failed_session(
         assert [record.status for record in degraded] == ["degraded", "ok"]
 
 
-def stored_payload(tmp_path: Path):
+def stored_payload(tmp_path: Path) -> LocalAgentPayload:
     """Build one stored payload whose bytes a local_file locator can refetch."""
     from dataclasses import replace
 
