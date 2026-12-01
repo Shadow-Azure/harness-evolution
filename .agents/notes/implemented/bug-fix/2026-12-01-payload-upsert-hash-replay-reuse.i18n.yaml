@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/notes/implemented/bug-fix/2026-12-01-payload-upsert-hash-replay-reuse.md
+2026-12-01-payload-upsert-hash-replay-reuse.md: cc2ee1374e618e96be38c2fc9a185fdf31220e7d
+2026-12-01-payload-upsert-hash-replay-reuse.en.md: c3faad9fba1b39cab4479f29e9d32c52e2041b66
