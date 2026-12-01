@@ -5,16 +5,18 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from app.service.evolution import local_attribution
+from app.service.acquisition.local_sessions import LocalAgentPayload
+from app.service.acquisition.payload_store import RootIdentity
 from app.service.evolution.attribution import AttributionInput
 from app.service.evolution.attribution_inputs import CaseInputArchive, disk_id
 from app.service.evolution.local_attribution import LocalAttribution
+from app.utils.time import now_shanghai
 from tests.attribution.support import CASE_ID, SESSION_ID, Harness
+from tests.support.fake_payload_store import StubRootPayloadStore
 
 
 def case_input() -> AttributionInput:
@@ -54,6 +56,7 @@ async def test_runtime_reads_the_commit_that_launch_resolved(
         attribution_harness.database,
         source,
         Mock(),
+        StubRootPayloadStore(),
     )
     first = replace(case_input(), selected_version="main", source_commit=first_commit)
     second = replace(first, source_commit=second_commit, run_id="another-batch")
@@ -75,6 +78,7 @@ async def test_retry_keeps_old_evidence_and_new_batch_sees_trace_backfill(
     from app.db.crud.sessions import SessionRepository
 
     item = case_input()
+    store = StubRootPayloadStore()
     service = LocalAttribution(
         Mock(attribution_package_dir=tmp_path),
         Mock(),
@@ -82,25 +86,36 @@ async def test_retry_keeps_old_evidence_and_new_batch_sees_trace_backfill(
         attribution_harness.database,
         Mock(),
         Mock(),
+        store,
     )
     read_tree = AsyncMock(wraps=SessionRepository(attribution_harness.database).tree_snapshot)
     monkeypatch.setattr(service.sessions, "tree_snapshot", read_tree)
-    fetch = AsyncMock(return_value=[])
-    monkeypatch.setattr(local_attribution, "list_root_payloads", fetch)
     monkeypatch.setattr(service, "_target_prompt", AsyncMock(return_value="Bearer abc123"))
     prepare = service.prepare_inputs([SESSION_ID, SESSION_ID])
     first, second = await asyncio.gather(prepare(item), prepare(item))
     assert first.local_input == second.local_input
-    assert read_tree.await_count == fetch.await_count == 1
+    assert read_tree.await_count == len(store.get_root_calls) == 1
     assert first.local_input["attribute_source.md"] == "Bearer <redacted>"
     coverage = json.loads(first.local_input["trace_coverage.json"])
     assert coverage["status"] == "normalized_events_only" and coverage["missing_agent_ids"]
     archive = CaseInputArchive(service.root(item.workspace_id), item)
     archive.publish(first.local_input)
     agent = coverage["missing_agent_ids"][0]
-    fetch.return_value = [SimpleNamespace(agent_id=agent, payload='{"token":"private"}')]
+    store.roots[RootIdentity(runtime_key="claude-code", root_session_id=SESSION_ID)] = (
+        LocalAgentPayload(
+            root_session_id=SESSION_ID,
+            agent_id=agent,
+            agent_kind="subagent",
+            content='{"token":"private"}',
+            content_hash="0" * 64,
+            line_count=1,
+            agent_meta=None,
+            source_updated_at=now_shanghai(),
+            discovered_at=now_shanghai(),
+        ),
+    )
     retry = await service.prepare_inputs([SESSION_ID])(item)
-    assert read_tree.await_count == fetch.await_count == 1
+    assert read_tree.await_count == len(store.get_root_calls) == 1
     assert retry.local_input_hash == first.local_input_hash
     other = replace(item, run_id="batch-2")
     updated = await service.prepare_inputs([SESSION_ID])(other)
@@ -159,6 +174,7 @@ async def test_target_source_failure_never_caches_partial_or_moved_content(
         attribution_harness.database,
         source,
         Mock(),
+        StubRootPayloadStore(),
     )
     body = "# Agent\nUse the fixed input."
     item = replace(

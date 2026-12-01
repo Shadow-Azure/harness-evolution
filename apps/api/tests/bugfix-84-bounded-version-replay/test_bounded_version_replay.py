@@ -15,7 +15,7 @@ from app.db.base import Database
 from app.db.crud.acquisition_replay import (
     count_pending_payloads,
     count_waived_payloads,
-    list_pending_payloads,
+    list_pending_index,
     read_parser_version_state,
 )
 from app.db.factory import create_database
@@ -34,6 +34,7 @@ from app.service.acquisition.parsers.claude_code import ClaudeCodeTraceParser
 from app.service.acquisition.replay import replay_roots
 from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.utils.time import now_shanghai
+from tests.support.db_seeded_store import DbSeededFakeStore
 
 CURRENT = TraceParserFactory.version("claude-code")
 WORKSPACE_A = "ws-replay-a"
@@ -313,7 +314,7 @@ async def test_second_tick_does_not_replay_waived_rows(tmp_path: Path) -> None:
         reports = await service.detect_and_apply()
 
         assert reports == ()
-        pending = await list_pending_payloads(database, TraceParserFactory.versions())
+        pending = await list_pending_index(database, TraceParserFactory.versions())
         assert {item.root_session_id for item in pending} == {root_id(index) for index in range(20)}
         assert await count_waived_payloads(database, TraceParserFactory.versions()) == 80
     finally:
@@ -344,10 +345,10 @@ async def test_touched_root_is_unwaived_and_replayed_again(tmp_path: Path) -> No
         assert await service.unwaive([touched]) == 1
         assert not await service.root_waived(touched)
         assert await count_pending_payloads(database, TraceParserFactory.versions()) == 2
-        pending = await list_pending_payloads(database, TraceParserFactory.versions())
+        pending = await list_pending_index(database, TraceParserFactory.versions())
         assert {item.root_session_id for item in pending} == {root_id(0), touched}
 
-        result = await replay_roots(database, [touched])
+        result = await replay_roots(database, [touched], store=DbSeededFakeStore(database))
 
         assert result.root_sessions == 1
         assert result.imported == 1

@@ -15,6 +15,7 @@ from app.third_party_api.ai_agent import SkillRunRequest, build_agent_provider, 
 from app.third_party_api.attribution import writer_entrypoint
 from app.third_party_api.attribution.backend import ModelFactory, legacy_skill_provider
 from app.third_party_api.attribution.transcript import read_transcript
+from tests.support.fake_payload_store import StubRootPayloadStore
 
 
 def test_deployment_factory_accepts_compatible_plugins() -> None:
@@ -148,7 +149,9 @@ def test_historical_claude_snapshot_keeps_its_provider_after_deployment_switch()
 
     settings = Settings(ai_agent_provider="fake")
     shared = build_agent_provider(settings)
-    runtime = LocalAttribution(settings, Mock(), Mock(), Mock(), Mock(), shared)
+    runtime = LocalAttribution(
+        settings, Mock(), Mock(), Mock(), Mock(), shared, StubRootPayloadStore()
+    )
     with pytest.raises(AgentProviderError, match="does not support Skill"):
         shared.require_skill_support()
     assert isinstance(runtime._skill_provider("claude"), ClaudeCodeProvider)

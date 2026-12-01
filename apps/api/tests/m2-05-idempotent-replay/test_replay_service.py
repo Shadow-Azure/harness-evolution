@@ -8,17 +8,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-import pytest
 from sqlalchemy import delete, select
 
 from app.config import DatabaseDialect, Settings
 from app.db.base import Database
-from app.db.crud.acquisition_replay import (
-    RootPayload,
-)
-from app.db.crud.acquisition_replay import (
-    list_root_payloads as real_list_root_payloads,
-)
 from app.db.factory import create_database
 from app.db.migrate import upgrade_database
 from app.db.models.domain import (
@@ -30,9 +23,10 @@ from app.db.models.domain import (
     trajectory_payloads,
     user_turns,
 )
-from app.service.acquisition import replay as replay_module
 from app.service.acquisition.normalize import CURRENT_PARSER_VERSION
+from app.service.acquisition.payload_store import PayloadIdentity
 from app.service.acquisition.replay import replay_pending_payloads
+from tests.support.fake_payload_store import FakeUpstreamPayloadStore
 
 ROOT_A = "11111111-1111-4111-8111-111111111111"
 SUB_A = "a1111111111111111"
@@ -183,6 +177,25 @@ async def seed_valid_root(database: Database) -> None:
     )
 
 
+async def preset_store(database: Database) -> FakeUpstreamPayloadStore:
+    """Preset the fake upstream store with every persisted payload row."""
+    store = FakeUpstreamPayloadStore()
+    async with database.session() as session:
+        rows = (await session.execute(select(trajectory_payloads))).mappings().all()
+    for row in rows:
+        store.seed(
+            PayloadIdentity(
+                runtime_key=str(row["runtime_key"]),
+                root_session_id=str(row["root_session_id"]),
+                agent_id=str(row["agent_id"]),
+            ),
+            str(row["payload"]).encode(),
+            agent_kind=str(row["agent_kind"]),
+            agent_meta=cast(dict[str, object] | None, row["agent_meta"]),
+        )
+    return store
+
+
 async def counts(database: Database) -> dict[str, int]:
     """Return canonical and cursor row counts."""
     async with database.session() as session:
@@ -203,7 +216,7 @@ async def test_first_replay_writes_canonical_root_and_cursors(tmp_path: Path) ->
         await upgrade_database(database)
         await seed_valid_root(database)
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=await preset_store(database))
 
         assert result.root_sessions == 1
         assert result.payloads == 2
@@ -262,7 +275,7 @@ async def test_second_replay_has_zero_side_effects(tmp_path: Path) -> None:
     try:
         await upgrade_database(database)
         await seed_valid_root(database)
-        original = await replay_pending_payloads(database)
+        original = await replay_pending_payloads(database, store=await preset_store(database))
         fixed = datetime(2020, 1, 2, 3, 4, tzinfo=UTC)
         async with database.transaction() as session:
             await session.execute(
@@ -273,7 +286,7 @@ async def test_second_replay_has_zero_side_effects(tmp_path: Path) -> None:
             )
         before = await counts(database)
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=await preset_store(database))
 
         assert result.imported == 0
         assert result.skipped == 2
@@ -298,7 +311,7 @@ async def test_changed_payload_refreshes_source_line_count(tmp_path: Path) -> No
     try:
         await upgrade_database(database)
         await seed_valid_root(database)
-        await replay_pending_payloads(database)
+        await replay_pending_payloads(database, store=await preset_store(database))
         async with database.session() as session:
             before = (
                 (
@@ -346,7 +359,7 @@ async def test_changed_payload_refreshes_source_line_count(tmp_path: Path) -> No
                 ),
             )
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=await preset_store(database))
 
         assert result.imported == 1
         async with database.session() as session:
@@ -396,7 +409,7 @@ async def test_new_child_and_parser_upgrade_rebuild_only_affected_root(
             agent_kind="main",
             content=main_payload().replace(ROOT_A, ROOT_B).replace("tool-agent-a", "tool-b"),
         )
-        await replay_pending_payloads(database)
+        await replay_pending_payloads(database, store=await preset_store(database))
         async with database.session() as session:
             root_b_before = (
                 (
@@ -420,7 +433,7 @@ async def test_new_child_and_parser_upgrade_rebuild_only_affected_root(
                 "toolUseId": "tool-agent-a",
             },
         )
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=await preset_store(database))
 
         assert result.imported == 1
         async with database.session() as session:
@@ -453,7 +466,7 @@ async def test_new_child_and_parser_upgrade_rebuild_only_affected_root(
                 .where(source_records.c.root_session_id == ROOT_A)
                 .values(parser_version=CURRENT_PARSER_VERSION - 1),
             )
-        upgraded = await replay_pending_payloads(database)
+        upgraded = await replay_pending_payloads(database, store=await preset_store(database))
         assert upgraded.imported == 3
     finally:
         await database.dispose()
@@ -481,7 +494,7 @@ async def test_bad_line_is_processed_but_sanitized(tmp_path: Path) -> None:
             meta={"agentType": "Explore", "toolUseId": "tool-agent-a"},
         )
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=await preset_store(database))
 
         assert result.errors == 1
         async with database.session() as session:
@@ -518,7 +531,7 @@ async def test_structural_failure_isolated_and_keeps_old_cursor(tmp_path: Path) 
             content=subagent_payload(),
         )
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=await preset_store(database))
 
         assert result.root_sessions == 1
         assert result.imported == 2
@@ -562,7 +575,7 @@ async def test_missing_source_is_created_and_payload_deletion_is_non_destructive
     try:
         await upgrade_database(database)
         await seed_valid_root(database)
-        await replay_pending_payloads(database)
+        await replay_pending_payloads(database, store=await preset_store(database))
         before = await counts(database)
         async with database.session() as session:
             source_before = cast(
@@ -577,7 +590,7 @@ async def test_missing_source_is_created_and_payload_deletion_is_non_destructive
                     trajectory_payloads.c.agent_id == SUB_A,
                 ),
             )
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=await preset_store(database))
 
         assert result.imported == 0
         assert await counts(database) == before
@@ -611,7 +624,7 @@ async def test_missing_source_rows_are_backfilled_at_discovery_time(tmp_path: Pa
     try:
         await upgrade_database(database)
         await seed_valid_root(database)
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=await preset_store(database))
 
         async with database.session() as session:
             source = (
@@ -660,7 +673,9 @@ async def test_replay_reports_progress_for_successful_and_failed_roots(
         async def on_progress(done: int, total: int) -> None:
             progress.append((done, total))
 
-        await replay_pending_payloads(database, on_progress=on_progress)
+        await replay_pending_payloads(
+            database, store=await preset_store(database), on_progress=on_progress
+        )
 
         assert progress == [(2, 3), (3, 3)]
     finally:
@@ -676,7 +691,7 @@ async def test_payload_deletion_blocks_root_rebuild_and_preserves_tree(
     try:
         await upgrade_database(database)
         await seed_valid_root(database)
-        await replay_pending_payloads(database)
+        await replay_pending_payloads(database, store=await preset_store(database))
         async with database.transaction() as session:
             await session.execute(
                 delete(trajectory_payloads).where(
@@ -705,7 +720,7 @@ async def test_payload_deletion_blocks_root_rebuild_and_preserves_tree(
                 ),
             )
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=await preset_store(database))
 
         async with database.session() as session:
             agent_ids = set(
@@ -780,7 +795,9 @@ async def test_progress_callback_failure_does_not_reclassify_committed_root(
             calls.append((done, total))
             raise RuntimeError("progress transport unavailable")
 
-        result = await replay_pending_payloads(database, on_progress=on_progress)
+        result = await replay_pending_payloads(
+            database, store=await preset_store(database), on_progress=on_progress
+        )
 
         async with database.session() as session:
             run = (
@@ -806,44 +823,22 @@ async def test_progress_callback_failure_does_not_reclassify_committed_root(
         await database.dispose()
 
 
-async def test_all_pending_root_replay_skips_rereading_known_payloads(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A fully pending root builds payloads from memory and reads zero sibling rows."""
+async def test_all_pending_root_streams_through_store_once(tmp_path: Path) -> None:
+    """A fully pending root fetches its raw bytes once through the store."""
     database = create_database(settings_for(tmp_path))
     await database.start()
     try:
         await upgrade_database(database)
         await seed_valid_root(database)
-        calls: list[tuple[frozenset[str], tuple[str, ...]]] = []
+        store = await preset_store(database)
 
-        async def spy_list_root_payloads(
-            db: Database,
-            runtime_key: str,
-            root_session_id: str,
-            *,
-            exclude_agent_ids: frozenset[str] = frozenset(),
-        ) -> tuple[RootPayload, ...]:
-            rows = await real_list_root_payloads(
-                db,
-                runtime_key,
-                root_session_id,
-                exclude_agent_ids=exclude_agent_ids,
-            )
-            calls.append((frozenset(exclude_agent_ids), tuple(row.agent_id for row in rows)))
-            return rows
-
-        monkeypatch.setattr(replay_module, "list_root_payloads", spy_list_root_payloads)
-
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=store)
 
         assert result.imported == 2
         assert result.errors == 0
-        assert len(calls) == 1
-        exclude_agent_ids, row_agent_ids = calls[0]
-        assert exclude_agent_ids == frozenset({ROOT_A, SUB_A})
-        assert row_agent_ids == ()
+        assert [(root.runtime_key, root.root_session_id) for root in store.get_root_calls] == [
+            ("claude-code", ROOT_A)
+        ]
         assert await counts(database) == {
             "families": 1,
             "agents": 2,
@@ -855,9 +850,8 @@ async def test_all_pending_root_replay_skips_rereading_known_payloads(
         await database.dispose()
 
 
-async def test_partial_pending_root_reads_only_processed_siblings(
+async def test_partial_pending_root_streams_through_store_once(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A root with one processed sibling supplements only that row from the database."""
     database = create_database(settings_for(tmp_path))
@@ -865,7 +859,7 @@ async def test_partial_pending_root_reads_only_processed_siblings(
     try:
         await upgrade_database(database)
         await seed_valid_root(database)
-        await replay_pending_payloads(database)
+        await replay_pending_payloads(database, store=await preset_store(database))
         async with database.session() as session:
             sibling_before = (
                 (
@@ -896,34 +890,15 @@ async def test_partial_pending_root_reads_only_processed_siblings(
                     line_count=changed_main.count("\n"),
                 ),
             )
-        calls: list[tuple[frozenset[str], tuple[str, ...]]] = []
+        store = await preset_store(database)
 
-        async def spy_list_root_payloads(
-            db: Database,
-            runtime_key: str,
-            root_session_id: str,
-            *,
-            exclude_agent_ids: frozenset[str] = frozenset(),
-        ) -> tuple[RootPayload, ...]:
-            rows = await real_list_root_payloads(
-                db,
-                runtime_key,
-                root_session_id,
-                exclude_agent_ids=exclude_agent_ids,
-            )
-            calls.append((frozenset(exclude_agent_ids), tuple(row.agent_id for row in rows)))
-            return rows
-
-        monkeypatch.setattr(replay_module, "list_root_payloads", spy_list_root_payloads)
-
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=store)
 
         assert result.imported == 1
         assert result.errors == 0
-        assert len(calls) == 1
-        exclude_agent_ids, row_agent_ids = calls[0]
-        assert exclude_agent_ids == frozenset({ROOT_A})
-        assert row_agent_ids == (SUB_A,)
+        assert [(root.runtime_key, root.root_session_id) for root in store.get_root_calls] == [
+            ("claude-code", ROOT_A)
+        ]
         async with database.session() as session:
             sibling_after = (
                 (

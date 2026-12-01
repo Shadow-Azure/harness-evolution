@@ -72,13 +72,17 @@ from app.service.acquisition.bad_case_catalog_sync import BadCaseCatalogSyncServ
 from app.service.acquisition.bad_case_catalog_sync_coordinator import (
     BadCaseCatalogSyncCoordinator,
 )
-from app.service.acquisition.bad_case_sync import BadCaseRootSyncService
+from app.service.acquisition.bad_case_sync import (
+    BadCaseRootSyncService,
+    GlobalSessionFetcher,
+)
 from app.service.acquisition.bad_case_sync_coordinator import (
     KIND as BAD_CASE_ROOT_SYNC_KIND,
 )
 from app.service.acquisition.bad_case_sync_coordinator import (
     BadCaseRootSyncCoordinator,
 )
+from app.service.acquisition.payload_store import UpstreamPayloadStore
 from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.service.acquisition.sync import SyncCoordinator
 from app.service.acquisition.upstream_pull import UpstreamPullService
@@ -271,13 +275,6 @@ def create_app(
             backoff_seconds=resolved_settings.upstream_retry_backoff_seconds,
             max_pages=resolved_settings.upstream_max_pages,
         )
-    pull_service = UpstreamPullService(
-        resolved_database,
-        jobs,
-        resolved_source,
-        settings=resolved_settings,
-    )
-    jobs.register_handler("pull", pull_service.handle)
     resolved_bad_case_sync_source = bad_case_sync_source
     if resolved_bad_case_sync_source is None:
         resolved_bad_case_sync_source = BadCaseSyncSourceFactory.from_settings(
@@ -292,6 +289,19 @@ def create_app(
         max_retries=resolved_settings.session_query_retry_attempts,
         backoff_seconds=resolved_settings.session_query_retry_backoff_seconds,
     )
+    payload_store = UpstreamPayloadStore(
+        resolved_database,
+        trajectory_source=resolved_source,
+        session_fetcher=GlobalSessionFetcher(resolved_bad_case_sync_source),
+    )
+    pull_service = UpstreamPullService(
+        resolved_database,
+        jobs,
+        resolved_source,
+        settings=resolved_settings,
+        payload_store=payload_store,
+    )
+    jobs.register_handler("pull", pull_service.handle)
     replay_waiver = ReplayWaiverService(resolved_database, resolved_settings)
     bad_case_sync_repository = BadCaseRootSyncRepository(resolved_database)
     bad_case_sync_service = BadCaseRootSyncService.from_settings(
@@ -301,6 +311,7 @@ def create_app(
         resolved_settings,
         session_source_fetcher=session_source_fetcher,
         waiver=replay_waiver,
+        payload_store=payload_store,
     )
     bad_case_sync = BadCaseRootSyncCoordinator(
         jobs,
@@ -330,6 +341,7 @@ def create_app(
         job_repository,
         resolved_settings,
         waiver=replay_waiver,
+        payload_store=payload_store,
     )
     jobs.set_terminal_hook(sync.release_terminal_job)
     sessions = SessionService(SessionRepository(resolved_database))
@@ -422,6 +434,7 @@ def create_app(
         resolved_database,
         git_content,
         ai_agent_provider,
+        payload_store,
     )
     attribution_runner = AttributionRunner(
         attribution_repository,
@@ -752,6 +765,7 @@ def create_app(
     app.state.attribution_read = attribution_read
     app.state.evolution_repository = evolution_repository
     app.state.evolution_targets = evolution_targets
+    app.state.payload_store = payload_store
     # Package bindings stay readable and editable while the execution sandbox is unavailable.
     app.state.local_attribution = local_attribution if ai_agent_provider.supports_skills else None
     app.state.attribution_skills = attribution_skills

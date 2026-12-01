@@ -2,24 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Literal, cast
 
 from app.config import Settings
 from app.db.base import Database
 from app.db.crud.acquisition_replay import (
-    PendingPayload,
+    PendingIndex,
     RootPayload,
     bad_cases_table_present,
     count_payloads,
     create_sync_run,
     finish_sync_run,
     list_missing_payload_sources,
-    list_pending_payloads,
+    list_pending_index,
+    list_root_agent_ids,
     list_root_payload_cursors,
-    list_root_payloads,
     list_workspace_knowledge_roots,
     replace_normalized_root,
 )
@@ -27,6 +28,7 @@ from app.db.factory import create_database
 from app.db.migrate import upgrade_database
 from app.service.acquisition.agent_tree import assemble_agent_trees
 from app.service.acquisition.local_sessions import (
+    LocalAgentPayload,
     import_local_sessions,
     scan_local_sessions,
 )
@@ -38,6 +40,11 @@ from app.service.acquisition.parsers import (
 from app.service.acquisition.parsers.factory import (
     AmbiguousTraceRuntime,
     UnsupportedTraceRuntime,
+)
+from app.service.acquisition.payload_store import (
+    PayloadStore,
+    RootIdentity,
+    UpstreamPayloadStore,
 )
 from app.utils.ids import new_id
 from app.utils.time import now_shanghai
@@ -105,9 +112,57 @@ def _issue_record(
     ).as_sync_error()
 
 
+def _from_local(payload: LocalAgentPayload, source_type: str) -> RootPayload:
+    """Convert one refetched or in-memory local payload into the replay row."""
+    return RootPayload(
+        runtime_key=payload.runtime_key,
+        root_session_id=payload.root_session_id,
+        agent_id=payload.agent_id,
+        agent_kind=payload.agent_kind,
+        payload=payload.content,
+        agent_meta=payload.agent_meta,
+        content_hash=payload.content_hash,
+        line_count=payload.line_count,
+        source_type=source_type,
+        updated_at=payload.source_updated_at,
+        source_id=None,
+        received_at=None,
+    )
+
+
+def _with_cursors(
+    payloads: tuple[RootPayload, ...],
+    cursors: Mapping[str, tuple[int | None, datetime | None]],
+) -> tuple[RootPayload, ...]:
+    """Attach durable cursor identity to payloads that came from memory."""
+    return tuple(
+        (
+            payload
+            if payload.source_id is not None
+            else RootPayload(
+                runtime_key=payload.runtime_key,
+                root_session_id=payload.root_session_id,
+                agent_id=payload.agent_id,
+                agent_kind=payload.agent_kind,
+                payload=payload.payload,
+                agent_meta=payload.agent_meta,
+                content_hash=payload.content_hash,
+                line_count=payload.line_count,
+                source_type=payload.source_type,
+                updated_at=payload.updated_at,
+                source_id=cursors.get(payload.agent_id, (None, None))[0],
+                received_at=cursors.get(payload.agent_id, (None, None))[1],
+            )
+        )
+        for payload in payloads
+    )
+
+
 async def replay_pending_payloads(
     database: Database,
     *,
+    store: PayloadStore,
+    in_memory: Mapping[tuple[str, str], tuple[LocalAgentPayload, ...]] | None = None,
     on_progress: Callable[[int, int], Awaitable[None]] | None = None,
     sync_run_id: str | None = None,
     source_type: str | None = None,
@@ -115,12 +170,16 @@ async def replay_pending_payloads(
 ) -> ReplayResult:
     """Replay every pending root atomically and return aggregate-only counts.
 
-    ``root_ids`` limits the batch to the requested roots; attribution and the
-    unwaive hooks use it to recompute exactly one touched root without waking
-    the rest of the database.
+    ``in_memory`` carries payloads the caller just fetched in the same job so
+    those roots never read raw bytes back from storage. Roots with agents
+    missing from memory fetch exactly those agents once through
+    ``store.get_root`` right before the root is processed. ``root_ids`` limits
+    the batch to the requested roots; attribution and the unwaive hooks use it
+    to recompute exactly one touched root without waking the rest of the
+    database.
     """
     parser_versions = TraceParserFactory.versions()
-    pending = await list_pending_payloads(database, parser_versions, root_ids=root_ids)
+    pending = await list_pending_index(database, parser_versions, root_ids=root_ids)
     total_payloads = await count_payloads(database, root_ids=root_ids)
     started_at = now_shanghai()
     resolved_sync_run_id = sync_run_id or new_id()
@@ -132,7 +191,7 @@ async def replay_pending_payloads(
         records_total=total_payloads,
     )
 
-    grouped: dict[tuple[str, str], list[PendingPayload]] = {}
+    grouped: dict[tuple[str, str], list[PendingIndex]] = {}
     for payload in pending:
         grouped.setdefault((payload.runtime_key, payload.root_session_id), []).append(payload)
 
@@ -194,36 +253,39 @@ async def replay_pending_payloads(
             )
             continue
         try:
+            root_agent_ids = await list_root_agent_ids(database, runtime_key, root_session_id)
+            fallback_source_type = (
+                root_pending[0].source_type if root_pending else source_type or "script"
+            )
+            memory = tuple(
+                _from_local(payload, fallback_source_type)
+                for payload in (in_memory or {}).get((runtime_key, root_session_id), ())
+            )
+            memory_agent_ids = frozenset(payload.agent_id for payload in memory)
+            absent_agent_ids = [
+                agent_id for agent_id in root_agent_ids if agent_id not in memory_agent_ids
+            ]
+            supplemented: tuple[RootPayload, ...] = ()
+            if absent_agent_ids:
+                missing = frozenset(absent_agent_ids)
+                supplemented = tuple(
+                    _from_local(payload, fallback_source_type)
+                    for payload in await store.get_root(
+                        RootIdentity(
+                            runtime_key=runtime_key,
+                            root_session_id=root_session_id,
+                        ),
+                    )
+                    if payload.agent_id in missing
+                )
+            payloads = tuple(sorted(memory + supplemented, key=lambda p: p.agent_id))
             cursors = await list_root_payload_cursors(
                 database,
                 runtime_key,
                 root_session_id,
-                [payload.agent_id for payload in root_pending],
+                [payload.agent_id for payload in payloads],
             )
-            in_memory = tuple(
-                RootPayload(
-                    runtime_key=payload.runtime_key,
-                    root_session_id=payload.root_session_id,
-                    agent_id=payload.agent_id,
-                    agent_kind=payload.agent_kind,
-                    payload=payload.payload,
-                    agent_meta=payload.agent_meta,
-                    content_hash=payload.content_hash,
-                    line_count=payload.line_count,
-                    source_type=payload.source_type,
-                    updated_at=payload.updated_at,
-                    source_id=cursors.get(payload.agent_id, (None, None))[0],
-                    received_at=cursors.get(payload.agent_id, (None, None))[1],
-                )
-                for payload in root_pending
-            )
-            supplemented = await list_root_payloads(
-                database,
-                runtime_key,
-                root_session_id,
-                exclude_agent_ids=frozenset(payload.agent_id for payload in root_pending),
-            )
-            payloads = tuple(sorted(in_memory + supplemented, key=lambda p: p.agent_id))
+            payloads = _with_cursors(payloads, cursors)
             knowledge_roots = await list_workspace_knowledge_roots(
                 database,
                 root_session_id,
@@ -393,6 +455,8 @@ async def replay_pending_payloads(
 async def replay_roots(
     database: Database,
     roots: Sequence[str],
+    *,
+    store: PayloadStore,
 ) -> ReplayResult:
     """Replay only the pending payloads of the requested root sessions.
 
@@ -402,6 +466,7 @@ async def replay_roots(
     """
     return await replay_pending_payloads(
         database,
+        store=store,
         root_ids=roots,
         source_type="attribution",
     )
@@ -418,7 +483,10 @@ async def replay_local_payloads(
     await database.start()
     try:
         await upgrade_database(database)
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(
+            database,
+            store=UpstreamPayloadStore(database),
+        )
     finally:
         await database.dispose()
     return LocalReplayResult(

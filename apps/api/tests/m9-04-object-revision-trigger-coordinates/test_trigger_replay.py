@@ -17,6 +17,7 @@ from app.db.migrate import upgrade_database
 from app.db.models.domain import agent_events, agents, trajectory_payloads
 from app.service.acquisition.normalize import normalize_transcript
 from app.service.acquisition.replay import replay_pending_payloads
+from tests.support.db_seeded_store import DbSeededFakeStore
 
 ROOT_ID = "60000000-0000-4000-8000-000000000001"
 CHILD_ONE = "agent-coordinate-child-one"
@@ -207,7 +208,7 @@ async def test_replay_persists_trigger_coordinates_and_object_revisions(
             ),
         )
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
         async with database.session() as session:
             node_rows = (await session.execute(select(agents))).mappings().all()

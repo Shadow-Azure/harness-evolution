@@ -19,6 +19,7 @@ from app.db.models.domain import (
 )
 from app.service.acquisition.local_sessions import scan_local_sessions
 from app.service.acquisition.replay import replay_pending_payloads
+from tests.support.db_seeded_store import DbSeededFakeStore
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 FIXTURE_ROOT = REPOSITORY_ROOT / "fixtures" / "m9-real-shape"
@@ -58,7 +59,7 @@ async def test_replay_persists_completion_and_definition_evidence(tmp_path: Path
                     ),
                 )
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
         assert result.root_sessions == 1
         assert result.imported == 2

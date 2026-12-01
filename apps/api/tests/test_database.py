@@ -103,6 +103,7 @@ from app.service.overview.service import BadCaseListQuery, OverviewQuery, Overvi
 from app.service.problems.service import ProblemService
 from app.utils.ids import new_id
 from app.utils.time import SHANGHAI, now_shanghai
+from tests.support.db_seeded_store import DbSeededFakeStore
 
 
 class FailingHealthDatabase(SqlAlchemyDatabase):
@@ -1705,8 +1706,8 @@ async def test_mysql_replay_round_trip_is_idempotent() -> None:
                     ),
                 )
 
-        first = await replay_pending_payloads(database)
-        second = await replay_pending_payloads(database)
+        first = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
+        second = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
         async with database.session() as session:
             main_source_before = (
                 (
@@ -1747,7 +1748,7 @@ async def test_mysql_replay_round_trip_is_idempotent() -> None:
                     line_count=expanded_child.count("\n"),
                 ),
             )
-        changed = await replay_pending_payloads(database)
+        changed = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
         async with database.session() as session:
             counts = {
@@ -1961,7 +1962,7 @@ async def test_mysql_session_query_lists_and_reads_canonical_tree() -> None:
                 ),
             )
 
-        await replay_pending_payloads(database)
+        await replay_pending_payloads(database, store=DbSeededFakeStore(database))
         repository = SessionRepository(database)
         scope = WorkspaceReadScope.all_workspaces()
         records = await repository.list_sessions(

@@ -240,6 +240,7 @@ class LoadedPayload:
     content: str
     content_hash: str
     line_count: int
+    path: Path | None = None
 
     @property
     def present(self) -> bool:
@@ -363,6 +364,7 @@ def _load_payload(
         content=content,
         content_hash=hashlib.sha256(data).hexdigest(),
         line_count=len(lines),
+        path=resolved,
     )
 
 

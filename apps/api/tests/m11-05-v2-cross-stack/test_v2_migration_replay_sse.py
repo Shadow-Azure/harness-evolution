@@ -42,6 +42,7 @@ from app.service.acquisition.replay import replay_pending_payloads
 from app.utils.definition import definition_hash
 from app.utils.knowledge_paths import knowledge_document_id
 from tests.m10_02_potential_support import seed_case, seed_workspace
+from tests.support.db_seeded_store import DbSeededFakeStore
 from tests.v2_acceptance_support import (
     AcceptanceApi,
     migrated_database,
@@ -483,7 +484,7 @@ async def test_combined_replay_persists_three_trigger_kinds_and_relations(
     database = await migrated_database(tmp_path, "m11-05-replay.db")
     try:
         await _seed_replay(database)
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
         agent_rows, events = await _replay_rows(database)
         async with database.session() as session:
             sessions = _string_list(
@@ -541,9 +542,9 @@ async def test_combined_replay_is_idempotent_on_rerun(tmp_path: Path) -> None:
     database = await migrated_database(tmp_path, "m11-05-idempotent.db")
     try:
         await _seed_replay(database)
-        first = await replay_pending_payloads(database)
+        first = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
         before = await _row_counts(database)
-        second = await replay_pending_payloads(database)
+        second = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
         after = await _row_counts(database)
     finally:
         await database.dispose()

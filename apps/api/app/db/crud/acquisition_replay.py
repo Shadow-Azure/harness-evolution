@@ -11,7 +11,6 @@ from typing import Any, cast
 from sqlalchemy import and_, delete, exists, false, func, inspect, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql import Select
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Join
 
@@ -36,19 +35,17 @@ from app.utils.time import as_shanghai, now_shanghai
 
 
 @dataclass(frozen=True, slots=True)
-class PendingPayload:
-    """One raw payload whose processing cursor needs attention."""
+class PendingIndex:
+    """One pending payload's index row; raw bytes stay out of the query."""
 
     runtime_key: str
     root_session_id: str
     agent_id: str
     agent_kind: str
-    payload: str
-    agent_meta: dict[str, object] | None
     content_hash: str
     line_count: int
     source_type: str
-    updated_at: datetime
+    source_locator: dict[str, object] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,71 +106,6 @@ class WorkspaceBadCaseRoot:
     workspace_id: str
     root_session_id: str
     started_at: datetime
-
-
-def _payload_values(row: object) -> PendingPayload:
-    """Project one joined payload row into a typed immutable value."""
-    values = cast(dict[str, object], row)
-    metadata = values["agent_meta"]
-    return PendingPayload(
-        runtime_key=str(values["runtime_key"]),
-        root_session_id=str(values["root_session_id"]),
-        agent_id=str(values["agent_id"]),
-        agent_kind=str(values["agent_kind"]),
-        payload=str(values["payload"]),
-        agent_meta=cast(dict[str, object] | None, metadata),
-        content_hash=str(values["content_hash"]),
-        line_count=int(str(values["line_count"])),
-        source_type=str(values["source_type"]),
-        updated_at=as_shanghai(cast(datetime, values["updated_at"])),
-    )
-
-
-def _root_payload_values(row: object) -> RootPayload:
-    """Project one payload and its optional source cursor."""
-    values = cast(dict[str, object], row)
-    payload = _payload_values(values)
-    source_id = values.get("source_id")
-    received_at = values.get("received_at")
-    return RootPayload(
-        runtime_key=payload.runtime_key,
-        root_session_id=payload.root_session_id,
-        agent_id=payload.agent_id,
-        agent_kind=payload.agent_kind,
-        payload=payload.payload,
-        agent_meta=payload.agent_meta,
-        content_hash=payload.content_hash,
-        line_count=payload.line_count,
-        source_type=payload.source_type,
-        updated_at=payload.updated_at,
-        source_id=int(str(source_id)) if source_id is not None else None,
-        received_at=(as_shanghai(cast(datetime, received_at)) if received_at is not None else None),
-    )
-
-
-def _joined_payload_query() -> Select[tuple[object, ...]]:
-    """Select raw payload columns with optional processing cursor columns."""
-    return select(
-        trajectory_payloads.c.runtime_key,
-        trajectory_payloads.c.root_session_id,
-        trajectory_payloads.c.agent_id,
-        trajectory_payloads.c.agent_kind,
-        trajectory_payloads.c.payload,
-        trajectory_payloads.c.agent_meta,
-        trajectory_payloads.c.content_hash,
-        trajectory_payloads.c.line_count,
-        trajectory_payloads.c.source_type,
-        trajectory_payloads.c.updated_at,
-        source_records.c.id.label("source_id"),
-        source_records.c.received_at,
-    ).select_from(
-        trajectory_payloads.outerjoin(
-            source_records,
-            (source_records.c.runtime_key == trajectory_payloads.c.runtime_key)
-            & (source_records.c.root_session_id == trajectory_payloads.c.root_session_id)
-            & (source_records.c.agent_id == trajectory_payloads.c.agent_id),
-        ),
-    )
 
 
 def _cursor_join() -> Join:
@@ -238,15 +170,41 @@ def _processed_condition(parser_versions: Mapping[str, int]) -> ColumnElement[bo
     )
 
 
-async def list_pending_payloads(
+def _pending_index_row(row: object) -> PendingIndex:
+    """Project one pending index row without touching raw payload bytes."""
+    values = cast(dict[str, object], row)
+    locator = values["source_locator"]
+    return PendingIndex(
+        runtime_key=str(values["runtime_key"]),
+        root_session_id=str(values["root_session_id"]),
+        agent_id=str(values["agent_id"]),
+        agent_kind=str(values["agent_kind"]),
+        content_hash=str(values["content_hash"]),
+        line_count=int(str(values["line_count"])),
+        source_type=str(values["source_type"]),
+        source_locator=(dict(cast(Mapping[str, object], locator)) if locator is not None else None),
+    )
+
+
+async def list_pending_index(
     database: Database,
     parser_versions: Mapping[str, int],
     *,
     root_ids: Sequence[str] | None = None,
-) -> tuple[PendingPayload, ...]:
-    """Return payloads without a current hash or runtime parser cursor."""
+) -> tuple[PendingIndex, ...]:
+    """Return pending payload index rows without reading any raw payload."""
     statement = (
-        _joined_payload_query()
+        select(
+            trajectory_payloads.c.runtime_key,
+            trajectory_payloads.c.root_session_id,
+            trajectory_payloads.c.agent_id,
+            trajectory_payloads.c.agent_kind,
+            trajectory_payloads.c.content_hash,
+            trajectory_payloads.c.line_count,
+            trajectory_payloads.c.source_type,
+            trajectory_payloads.c.source_locator,
+        )
+        .select_from(_cursor_join())
         .where(_pending_condition(parser_versions))
         .order_by(
             trajectory_payloads.c.runtime_key,
@@ -263,40 +221,26 @@ async def list_pending_payloads(
         )
     async with database.session() as session:
         rows = (await session.execute(statement)).mappings().all()
-    return tuple(_payload_values(dict(row)) for row in rows)
+    return tuple(_pending_index_row(dict(row)) for row in rows)
 
 
-async def list_root_payloads(
+async def list_root_agent_ids(
     database: Database,
     runtime_key: str,
     root_session_id: str,
-    *,
-    exclude_agent_ids: frozenset[str] = frozenset(),
-) -> tuple[RootPayload, ...]:
-    """Return every persisted payload for one runtime root, regardless of cursor.
-
-    ``exclude_agent_ids`` skips caller-known agent identities so replay can
-    reuse in-memory pending payloads instead of re-reading their raw bytes.
-    """
-    conditions: list[ColumnElement[bool]] = [
-        trajectory_payloads.c.runtime_key == runtime_key,
-        trajectory_payloads.c.root_session_id == root_session_id,
-    ]
-    if exclude_agent_ids:
-        conditions.append(trajectory_payloads.c.agent_id.not_in(list(exclude_agent_ids)))
-    async with database.session() as session:
-        rows = (
-            (
-                await session.execute(
-                    _joined_payload_query()
-                    .where(*conditions)
-                    .order_by(trajectory_payloads.c.agent_id),
-                )
-            )
-            .mappings()
-            .all()
+) -> tuple[str, ...]:
+    """Return every persisted agent identity of one root, without payloads."""
+    statement = (
+        select(trajectory_payloads.c.agent_id)
+        .where(
+            trajectory_payloads.c.runtime_key == runtime_key,
+            trajectory_payloads.c.root_session_id == root_session_id,
         )
-    return tuple(_root_payload_values(dict(row)) for row in rows)
+        .order_by(trajectory_payloads.c.agent_id)
+    )
+    async with database.session() as session:
+        rows = (await session.execute(statement)).all()
+    return tuple(str(row[0]) for row in rows)
 
 
 async def list_root_payload_cursors(
