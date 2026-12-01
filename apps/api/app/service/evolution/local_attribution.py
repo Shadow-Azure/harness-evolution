@@ -25,6 +25,8 @@ from app.db.crud.evolution_targets import EvolutionTargetRecord, EvolutionTarget
 from app.db.crud.read_scope import WorkspaceReadScope
 from app.db.crud.sessions import SessionRepository, SessionTreeSnapshot
 from app.errors import AppError, ErrorCode
+from app.service.acquisition.replay import replay_roots
+from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.service.evolution.attribution import (
     AttributionCategory,
     AttributionEngine,
@@ -133,6 +135,7 @@ class LocalAttribution:
         self.sessions = SessionRepository(database)
         self.source = source
         self.agent = agent
+        self.waiver = ReplayWaiverService(database, settings)
 
     def _skill_provider(self, selector: str) -> AIAgentProvider:
         # Replay existing snapshots with the provider recorded when they were frozen.
@@ -331,6 +334,11 @@ class LocalAttribution:
     async def _session_evidence(
         self, item: AttributionInput
     ) -> tuple[SessionTreeSnapshot, str, dict[str, str]]:
+        if await self.waiver.root_waived(item.session_id):
+            # Attribution is an explicit touch: recompute a waived root with
+            # the current parser before reading its evidence.
+            await self.waiver.unwaive([item.session_id])
+            await replay_roots(self.database, [item.session_id])
         tree = await self.sessions.tree_snapshot(
             item.session_id, WorkspaceReadScope.for_workspace(item.workspace_id)
         )

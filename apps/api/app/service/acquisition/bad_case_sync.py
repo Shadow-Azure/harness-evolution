@@ -21,6 +21,7 @@ from app.errors import AppError, ErrorCode
 from app.service.acquisition.local_sessions import LocalAgentPayload
 from app.service.acquisition.parsers import UnsupportedTraceRuntime
 from app.service.acquisition.replay import replay_pending_payloads
+from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.third_party_api.bad_case_sync_source import BaseBadCaseSyncSource
 from app.third_party_api.session_source import (
     SessionInfo,
@@ -160,6 +161,7 @@ class BadCaseRootSyncService:
         max_depth: int = 10,
         lease_seconds: int = 900,
         clock: Callable[[], datetime] = now_shanghai,
+        waiver: ReplayWaiverService | None = None,
     ) -> None:
         """Bind storage, the query source, and bounded-batch policy."""
         self._database = database
@@ -172,6 +174,7 @@ class BadCaseRootSyncService:
         self._max_depth = max(0, max_depth)
         self._lease_seconds = max(1, lease_seconds)
         self._clock = clock
+        self._waiver = waiver
 
     @classmethod
     def from_settings(
@@ -181,6 +184,7 @@ class BadCaseRootSyncService:
         source: BaseBadCaseSyncSource | None,
         settings: Settings,
         session_source_fetcher: SessionSourceFetcher | None = None,
+        waiver: ReplayWaiverService | None = None,
     ) -> BadCaseRootSyncService:
         """Build the service from environment-backed bounds."""
         return cls(
@@ -193,6 +197,7 @@ class BadCaseRootSyncService:
             max_agents=settings.bad_case_sync_max_agents,
             max_depth=settings.bad_case_sync_max_depth,
             lease_seconds=settings.bad_case_sync_lease_seconds,
+            waiver=waiver,
         )
 
     async def handle(self, job: JobRunRecord) -> Mapping[str, Any]:
@@ -249,6 +254,10 @@ class BadCaseRootSyncService:
             if not claimed:
                 roots_skipped += 1
                 continue
+            if self._waiver is not None:
+                # A root the sync actually touches must not stay waived: this
+                # is the "bad-case root claim" unwaive path from the design.
+                await self._waiver.unwaive([root_session_id])
 
             progress = RootSyncProgress()
             try:

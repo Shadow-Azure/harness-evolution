@@ -60,6 +60,13 @@
             ],
             "title": "Nextrunat"
           },
+          "parserVersions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Parserversions",
+            "type": "object"
+          },
           "payloadTable": {
             "default": "trajectory_payloads",
             "title": "Payloadtable",
@@ -88,6 +95,10 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "waived": {
+            "title": "Waived",
+            "type": "integer"
           }
         },
         "required": [
@@ -95,6 +106,8 @@
           "status",
           "pending",
           "processed",
+          "waived",
+          "parserVersions",
           "imported",
           "skipped",
           "lastRunAt",
@@ -6942,6 +6955,29 @@
         "title": "RefreshResponse",
         "type": "object"
       },
+      "ReplayTriggerRequest": {
+        "additionalProperties": false,
+        "description": "Administrator-selected root sessions that must leave the waiver set.",
+        "properties": {
+          "rootIds": {
+            "description": "Root session ids to unwaive before the next replay batch.",
+            "items": {
+              "maxLength": 36,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Rootids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rootIds"
+        ],
+        "title": "ReplayTriggerRequest",
+        "type": "object"
+      },
       "RunAccepted": {
         "additionalProperties": false,
         "description": "Asynchronous acceptance returned by both launch endpoints.",
@@ -7800,6 +7836,18 @@
             },
             "title": "Badcases",
             "type": "array"
+          },
+          "parserVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Parser version of the root's main source record, if normalized.",
+            "title": "Parserversion"
           },
           "runtimeKey": {
             "title": "Runtimekey",
@@ -11762,6 +11810,83 @@
           }
         ],
         "summary": "Trigger Pull",
+        "tags": [
+          "acquisition"
+        ]
+      }
+    },
+    "/api/acquisition/replay": {
+      "post": {
+        "description": "Unwaive explicit roots and queue one bounded replay for them.\n\nThe manual sync endpoint intentionally does not unwaive anything; this\nadministrator path is the explicit escape hatch for an old root that was\nskipped by a parser version bump.",
+        "operationId": "trigger_replay_api_acquisition_replay_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayTriggerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncTriggerResponse"
+                }
+              }
+            },
+            "description": "The requested roots have no pending payloads"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncTriggerResponse"
+                }
+              }
+            },
+            "description": "A sync job was queued or an active job was reused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Admin role is required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Root id validation failed"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Trigger Replay",
         "tags": [
           "acquisition"
         ]

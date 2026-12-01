@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import cast
+from typing import Any, cast
 
-from sqlalchemy import and_, delete, false, func, inspect, or_, select
+from sqlalchemy import and_, delete, false, func, inspect, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 from sqlalchemy.sql.elements import ColumnElement
@@ -19,6 +20,7 @@ from app.db.models.domain import (
     agent_events,
     agents,
     bad_cases,
+    parser_version_state,
     session_families,
     source_records,
     sync_runs,
@@ -30,7 +32,7 @@ from app.db.models.jobs import JobRunRecord, job_runs, record_from_row
 from app.db.models.workspace import workspaces
 from app.service.acquisition.agent_tree import AssembledSessionTree
 from app.utils.knowledge_paths import decode_knowledge_roots, merge_knowledge_roots
-from app.utils.time import as_shanghai
+from app.utils.time import as_shanghai, now_shanghai
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,8 +97,18 @@ class SyncStatusSnapshot:
 
     pending: int
     processed: int
+    waived: int
     active_job: JobRunRecord | None
     batch: SyncBatchSnapshot | None
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceBadCaseRoot:
+    """One root reported by a workspace, with its family start time."""
+
+    workspace_id: str
+    root_session_id: str
+    started_at: datetime
 
 
 def _payload_values(row: object) -> PendingPayload:
@@ -175,11 +187,17 @@ def _cursor_join() -> Join:
 
 
 def _pending_condition(parser_versions: Mapping[str, int]) -> ColumnElement[bool]:
-    """Require a missing cursor, changed hash, or stale runtime parser version."""
+    """Require a missing cursor, changed hash, or stale runtime parser version.
+
+    A stale version only counts until the runtime version bump waives that row;
+    the waiver keeps ``parser_version`` at its old value so a later touch (bad
+    case, attribution, or explicit replay) can still recompute it.
+    """
     stale = [
         and_(
             trajectory_payloads.c.runtime_key == runtime_key,
             source_records.c.parser_version < parser_version,
+            func.coalesce(source_records.c.version_waived, 0) < parser_version,
         )
         for runtime_key, parser_version in parser_versions.items()
     ]
@@ -190,6 +208,19 @@ def _pending_condition(parser_versions: Mapping[str, int]) -> ColumnElement[bool
         source_records.c.parser_version.is_(None),
         *(stale or [false()]),
     )
+
+
+def _waived_condition(parser_versions: Mapping[str, int]) -> ColumnElement[bool]:
+    """Count rows whose stale parser version was waived by a bounded bump."""
+    waived = [
+        and_(
+            trajectory_payloads.c.runtime_key == runtime_key,
+            source_records.c.parser_version < parser_version,
+            func.coalesce(source_records.c.version_waived, 0) >= parser_version,
+        )
+        for runtime_key, parser_version in parser_versions.items()
+    ]
+    return or_(*(waived or [false()]))
 
 
 def _processed_condition(parser_versions: Mapping[str, int]) -> ColumnElement[bool]:
@@ -210,24 +241,28 @@ def _processed_condition(parser_versions: Mapping[str, int]) -> ColumnElement[bo
 async def list_pending_payloads(
     database: Database,
     parser_versions: Mapping[str, int],
+    *,
+    root_ids: Sequence[str] | None = None,
 ) -> tuple[PendingPayload, ...]:
     """Return payloads without a current hash or runtime parser cursor."""
-    async with database.session() as session:
-        rows = (
-            (
-                await session.execute(
-                    _joined_payload_query()
-                    .where(_pending_condition(parser_versions))
-                    .order_by(
-                        trajectory_payloads.c.runtime_key,
-                        trajectory_payloads.c.root_session_id,
-                        trajectory_payloads.c.agent_id,
-                    ),
-                )
-            )
-            .mappings()
-            .all()
+    statement = (
+        _joined_payload_query()
+        .where(_pending_condition(parser_versions))
+        .order_by(
+            trajectory_payloads.c.runtime_key,
+            trajectory_payloads.c.root_session_id,
+            trajectory_payloads.c.agent_id,
         )
+    )
+    if root_ids is not None:
+        distinct = list(dict.fromkeys(root_ids))
+        if not distinct:
+            return ()
+        statement = statement.where(
+            trajectory_payloads.c.root_session_id.in_(distinct),
+        )
+    async with database.session() as session:
+        rows = (await session.execute(statement)).mappings().all()
     return tuple(_payload_values(dict(row)) for row in rows)
 
 
@@ -257,35 +292,40 @@ async def list_root_payloads(
 
 async def list_missing_payload_sources(
     database: Database,
+    *,
+    root_ids: Sequence[str] | None = None,
 ) -> tuple[MissingPayloadSource, ...]:
     """Return source identities that have no current raw payload."""
+    statement = (
+        select(
+            source_records.c.runtime_key,
+            source_records.c.root_session_id,
+            source_records.c.agent_id,
+        )
+        .select_from(
+            source_records.outerjoin(
+                trajectory_payloads,
+                (source_records.c.runtime_key == trajectory_payloads.c.runtime_key)
+                & (source_records.c.root_session_id == trajectory_payloads.c.root_session_id)
+                & (source_records.c.agent_id == trajectory_payloads.c.agent_id),
+            ),
+        )
+        .where(trajectory_payloads.c.root_session_id.is_(None))
+        .order_by(
+            source_records.c.runtime_key,
+            source_records.c.root_session_id,
+            source_records.c.agent_id,
+        )
+    )
+    if root_ids is not None:
+        distinct = list(dict.fromkeys(root_ids))
+        if not distinct:
+            return ()
+        statement = statement.where(
+            source_records.c.root_session_id.in_(distinct),
+        )
     async with database.session() as session:
-        rows = (
-            await session.execute(
-                select(
-                    source_records.c.runtime_key,
-                    source_records.c.root_session_id,
-                    source_records.c.agent_id,
-                )
-                .select_from(
-                    source_records.outerjoin(
-                        trajectory_payloads,
-                        (source_records.c.runtime_key == trajectory_payloads.c.runtime_key)
-                        & (
-                            source_records.c.root_session_id
-                            == trajectory_payloads.c.root_session_id
-                        )
-                        & (source_records.c.agent_id == trajectory_payloads.c.agent_id),
-                    ),
-                )
-                .where(trajectory_payloads.c.root_session_id.is_(None))
-                .order_by(
-                    source_records.c.runtime_key,
-                    source_records.c.root_session_id,
-                    source_records.c.agent_id,
-                ),
-            )
-        ).all()
+        rows = (await session.execute(statement)).all()
     return tuple(
         MissingPayloadSource(
             runtime_key=str(runtime_key),
@@ -350,12 +390,20 @@ async def list_workspace_knowledge_roots(
     return merge_knowledge_roots(values)
 
 
-async def count_payloads(database: Database) -> int:
+async def count_payloads(
+    database: Database,
+    *,
+    root_ids: Sequence[str] | None = None,
+) -> int:
     """Return the number of current raw payload identities."""
+    statement = select(func.count()).select_from(trajectory_payloads)
+    if root_ids is not None:
+        distinct = list(dict.fromkeys(root_ids))
+        if not distinct:
+            return 0
+        statement = statement.where(trajectory_payloads.c.root_session_id.in_(distinct))
     async with database.session() as session:
-        value = (
-            await session.execute(select(func.count()).select_from(trajectory_payloads))
-        ).scalar_one()
+        value = (await session.execute(statement)).scalar_one()
     return int(value)
 
 
@@ -375,6 +423,22 @@ async def count_pending_payloads(
     return int(value)
 
 
+async def count_waived_payloads(
+    database: Database,
+    parser_versions: Mapping[str, int],
+) -> int:
+    """Count stale rows explicitly exempted from a bounded version replay."""
+    async with database.session() as session:
+        value = (
+            await session.execute(
+                select(func.count())
+                .select_from(_cursor_join())
+                .where(_waived_condition(parser_versions)),
+            )
+        ).scalar_one()
+    return int(value)
+
+
 async def count_processed_payloads(
     database: Database,
     parser_versions: Mapping[str, int],
@@ -389,6 +453,192 @@ async def count_processed_payloads(
             )
         ).scalar_one()
     return int(value)
+
+
+async def read_parser_version_state(database: Database) -> dict[str, int]:
+    """Return the last runtime parser version each workspace pipeline saw."""
+    async with database.session() as session:
+        rows = (
+            await session.execute(
+                select(
+                    parser_version_state.c.runtime_key,
+                    parser_version_state.c.last_version,
+                ),
+            )
+        ).all()
+    return {str(runtime_key): int(cast(int, version)) for runtime_key, version in rows}
+
+
+async def write_parser_version_state(
+    database: Database,
+    versions: Mapping[str, int],
+) -> None:
+    """Record the runtime parser versions observed by the scheduler."""
+    if not versions:
+        return
+    updated_at = now_shanghai()
+    async with database.transaction() as session:
+        for runtime_key, version in versions.items():
+            result = await session.execute(
+                update(parser_version_state)
+                .where(parser_version_state.c.runtime_key == runtime_key)
+                .values(last_version=version, updated_at=updated_at),
+            )
+            if int(cast(CursorResult[Any], result).rowcount or 0) == 0:
+                await session.execute(
+                    parser_version_state.insert().values(
+                        runtime_key=runtime_key,
+                        last_version=version,
+                        updated_at=updated_at,
+                    ),
+                )
+
+
+async def list_workspace_bad_case_roots(
+    database: Database,
+    *,
+    runtime_key: str | None = None,
+    workspace_id: str | None = None,
+) -> tuple[WorkspaceBadCaseRoot, ...]:
+    """Return reported roots with family start times for the replay frontier.
+
+    A root may be reported by several workspaces; callers deduplicate while
+    keeping the newest start time. Rows are newest-first within each workspace.
+    """
+    statement = (
+        select(
+            workspace_bad_cases.c.workspace_id,
+            session_families.c.id,
+            session_families.c.started_at,
+        )
+        .select_from(
+            session_families.join(
+                bad_cases,
+                bad_cases.c.bad_case_session_id == session_families.c.id,
+            ).join(
+                workspace_bad_cases,
+                workspace_bad_cases.c.bad_case_id == bad_cases.c.bad_case_id,
+            ),
+        )
+        .distinct()
+        .order_by(
+            workspace_bad_cases.c.workspace_id,
+            session_families.c.started_at.desc(),
+            session_families.c.id,
+        )
+    )
+    if runtime_key is not None:
+        statement = statement.where(session_families.c.runtime_key == runtime_key)
+    if workspace_id is not None:
+        statement = statement.where(workspace_bad_cases.c.workspace_id == workspace_id)
+    async with database.session() as session:
+        rows = (await session.execute(statement)).all()
+    return tuple(
+        WorkspaceBadCaseRoot(
+            workspace_id=str(row[0]),
+            root_session_id=str(row[1]),
+            started_at=as_shanghai(cast(datetime, row[2])),
+        )
+        for row in rows
+    )
+
+
+async def waive_stale_source_records(
+    database: Database,
+    *,
+    runtime_key: str,
+    version: int,
+    eligible_roots: Sequence[str],
+    restrict_roots: Sequence[str] | None = None,
+) -> int:
+    """Mark stale cursors as waived without advancing their parser version."""
+    if restrict_roots is not None and not restrict_roots:
+        return 0
+    statement = (
+        update(source_records)
+        .where(
+            source_records.c.runtime_key == runtime_key,
+            source_records.c.parser_version < version,
+            func.coalesce(source_records.c.version_waived, 0) < version,
+        )
+        .values(version_waived=version)
+    )
+    if restrict_roots is not None:
+        statement = statement.where(
+            source_records.c.root_session_id.in_(list(restrict_roots)),
+        )
+    eligible = list(dict.fromkeys(eligible_roots))
+    if eligible:
+        statement = statement.where(
+            source_records.c.root_session_id.not_in(eligible),
+        )
+    async with database.transaction() as session:
+        result = await session.execute(statement)
+    return int(cast(CursorResult[Any], result).rowcount or 0)
+
+
+async def unwaive_roots(database: Database, root_ids: Sequence[str]) -> int:
+    """Clear the waiver marker for the requested roots, if any is set."""
+    distinct = list(dict.fromkeys(root_ids))
+    if not distinct:
+        return 0
+    async with database.transaction() as session:
+        result = await session.execute(
+            update(source_records)
+            .where(
+                source_records.c.root_session_id.in_(distinct),
+                source_records.c.version_waived.is_not(None),
+            )
+            .values(version_waived=None),
+        )
+    return int(cast(CursorResult[Any], result).rowcount or 0)
+
+
+async def root_requires_unwaive(
+    database: Database,
+    root_id: str,
+    parser_versions: Mapping[str, int],
+) -> bool:
+    """Return whether one root still carries a waiver for its current runtime."""
+    conditions = [
+        and_(
+            source_records.c.runtime_key == runtime_key,
+            source_records.c.parser_version < version,
+            func.coalesce(source_records.c.version_waived, 0) >= version,
+        )
+        for runtime_key, version in parser_versions.items()
+    ]
+    if not conditions:
+        return False
+    async with database.session() as session:
+        value = (
+            await session.execute(
+                select(func.count())
+                .select_from(source_records)
+                .where(
+                    source_records.c.root_session_id == root_id,
+                    or_(*conditions),
+                ),
+            )
+        ).scalar_one()
+    return int(value) > 0
+
+
+async def clear_source_parser_versions(
+    database: Database,
+    root_ids: Sequence[str],
+) -> int:
+    """Clear parser cursors for the roots admitted to a workspace D3 replay."""
+    distinct = list(dict.fromkeys(root_ids))
+    if not distinct:
+        return 0
+    async with database.transaction() as session:
+        result = await session.execute(
+            update(source_records)
+            .where(source_records.c.root_session_id.in_(distinct))
+            .values(parser_version=None),
+        )
+    return int(cast(CursorResult[Any], result).rowcount or 0)
 
 
 async def latest_sync_batch(database: Database) -> SyncBatchSnapshot | None:
@@ -451,6 +701,15 @@ async def read_sync_status_snapshot(
                 )
             ).scalar_one(),
         )
+        waived = int(
+            (
+                await session.execute(
+                    select(func.count())
+                    .select_from(_cursor_join())
+                    .where(_waived_condition(parser_versions)),
+                )
+            ).scalar_one(),
+        )
         active_row = (
             (
                 await session.execute(
@@ -490,6 +749,7 @@ async def read_sync_status_snapshot(
     return SyncStatusSnapshot(
         pending=pending,
         processed=processed,
+        waived=waived,
         active_job=active,
         batch=_batch_snapshot(dict(batch_row)) if batch_row else None,
     )
@@ -837,6 +1097,7 @@ async def replace_normalized_root(
                     processed_at=as_shanghai(completed_at),
                     processed_hash=payload.content_hash,
                     parser_version=parser_version,
+                    version_waived=None,
                     last_sync_run_id=sync_run_id,
                 ),
             )

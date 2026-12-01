@@ -79,6 +79,7 @@ from app.service.acquisition.bad_case_sync_coordinator import (
 from app.service.acquisition.bad_case_sync_coordinator import (
     BadCaseRootSyncCoordinator,
 )
+from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.service.acquisition.sync import SyncCoordinator
 from app.service.acquisition.upstream_pull import UpstreamPullService
 from app.service.bad_cases.attribution import AttributionReadService
@@ -286,6 +287,7 @@ def create_app(
         max_retries=resolved_settings.session_query_retry_attempts,
         backoff_seconds=resolved_settings.session_query_retry_backoff_seconds,
     )
+    replay_waiver = ReplayWaiverService(resolved_database, resolved_settings)
     bad_case_sync_repository = BadCaseRootSyncRepository(resolved_database)
     bad_case_sync_service = BadCaseRootSyncService.from_settings(
         resolved_database,
@@ -293,6 +295,7 @@ def create_app(
         resolved_bad_case_sync_source,
         resolved_settings,
         session_source_fetcher=session_source_fetcher,
+        waiver=replay_waiver,
     )
     bad_case_sync = BadCaseRootSyncCoordinator(
         jobs,
@@ -306,6 +309,7 @@ def create_app(
         catalog_repository,
         resolved_bad_case_sync_source,
         resolved_settings,
+        waiver=replay_waiver,
     )
     catalog_sync = BadCaseCatalogSyncCoordinator(
         jobs,
@@ -320,6 +324,7 @@ def create_app(
         jobs,
         job_repository,
         resolved_settings,
+        waiver=replay_waiver,
     )
     jobs.set_terminal_hook(sync.release_terminal_job)
     sessions = SessionService(SessionRepository(resolved_database))
@@ -327,7 +332,10 @@ def create_app(
         OverviewRepository(resolved_database),
         bad_case_sync.source_available,
     )
-    workspaces = WorkspaceService(WorkspaceRepository(resolved_database))
+    workspaces = WorkspaceService(
+        WorkspaceRepository(resolved_database),
+        waiver=replay_waiver,
+    )
     bad_case_labels = WorkspaceBadCaseLabelService(
         WorkspaceBadCaseLabelRepository(resolved_database),
     )
@@ -336,6 +344,7 @@ def create_app(
         BadCaseIngestRepository(resolved_database),
         workspaces,
         on_write=overview_invalidator.bump,
+        waiver=replay_waiver,
     )
     bad_case_repository = BadCaseRepository(resolved_database)
     problems = ProblemService(

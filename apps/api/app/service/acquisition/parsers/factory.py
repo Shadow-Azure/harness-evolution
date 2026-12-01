@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from app.service.acquisition.parsers.base import BaseTraceParser, TracePayload
 
@@ -98,6 +98,14 @@ class TraceParserFactory:
     def versions(cls) -> dict[str, int]:
         """Return the current parser version for every registered runtime."""
         return {key: parser.parser_version for key, parser in cls._parsers.items()}
+
+    @classmethod
+    def replay_scope(cls, runtime_key: str) -> Literal["recent", "all", "none"]:
+        """Read one runtime's bounded replay policy without instantiating it."""
+        try:
+            return cls._parsers[runtime_key].replay_scope
+        except KeyError as exc:
+            raise UnsupportedTraceRuntime(runtime_key) from exc
 
     @classmethod
     def registered_keys(cls) -> tuple[str, ...]:

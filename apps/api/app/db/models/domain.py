@@ -91,6 +91,9 @@ source_records = Table(
     Column("processed_at", DateTime(timezone=True), nullable=True),
     Column("processed_hash", String(64), nullable=True),
     Column("parser_version", Integer, nullable=True),
+    # A version bump waives older roots outside the bounded replay frontier.
+    # The cursor keeps the old parser_version so a later touch can still replay.
+    Column("version_waived", Integer, nullable=True),
     Column(
         "last_sync_run_id",
         String(36),
@@ -105,6 +108,15 @@ source_records = Table(
     ),
     Index("ix_source_records_processed_at", "processed_at"),
     Index("ix_source_records_parser_version", "runtime_key", "parser_version"),
+)
+
+
+parser_version_state = Table(
+    "parser_version_state",
+    DOMAIN_METADATA,
+    Column("runtime_key", String(32), primary_key=True),
+    Column("last_version", Integer, nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
 )
 
 

@@ -244,5 +244,9 @@ class SessionTree(IdentityModel):
 
     session_id: str
     runtime_key: str
+    parser_version: int | None = Field(
+        default=None,
+        description="Parser version of the root's main source record, if normalized.",
+    )
     agents: list[SessionAgent]
     bad_cases: list[SessionBadCase]
