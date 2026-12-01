@@ -271,7 +271,12 @@ def create_app(
             backoff_seconds=resolved_settings.upstream_retry_backoff_seconds,
             max_pages=resolved_settings.upstream_max_pages,
         )
-    pull_service = UpstreamPullService(resolved_database, jobs, resolved_source)
+    pull_service = UpstreamPullService(
+        resolved_database,
+        jobs,
+        resolved_source,
+        settings=resolved_settings,
+    )
     jobs.register_handler("pull", pull_service.handle)
     resolved_bad_case_sync_source = bad_case_sync_source
     if resolved_bad_case_sync_source is None:

@@ -9,7 +9,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from app.service.acquisition.payload_store import SourceLocator
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
@@ -95,6 +98,10 @@ class LocalAgentPayload:
     source_updated_at: datetime
     discovered_at: datetime
     runtime_key: str = "claude-code"
+    # Development imports keep the originating file so the locator can be
+    # derived at write time; remote paths carry a resolved locator instead.
+    source_path: Path | None = None
+    locator: SourceLocator | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,6 +244,7 @@ def _validate_root_payload(
         agent_meta=None,
         source_updated_at=_source_updated_at(path),
         discovered_at=discovered_at,
+        source_path=path,
     )
 
 
@@ -280,6 +288,7 @@ def _validate_subagent_pair(
         agent_meta=stored_meta,
         source_updated_at=_source_updated_at(payload_path),
         discovered_at=discovered_at,
+        source_path=payload_path,
     )
 
 

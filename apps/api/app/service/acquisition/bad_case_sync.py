@@ -20,6 +20,11 @@ from app.db.models.jobs import JobRunRecord
 from app.errors import AppError, ErrorCode
 from app.service.acquisition.local_sessions import LocalAgentPayload
 from app.service.acquisition.parsers import UnsupportedTraceRuntime
+from app.service.acquisition.payload_store import (
+    ReportUrlLocator,
+    SessionQueryLocator,
+    http_origin,
+)
 from app.service.acquisition.replay import replay_pending_payloads
 from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.third_party_api.bad_case_sync_source import BaseBadCaseSyncSource
@@ -162,11 +167,13 @@ class BadCaseRootSyncService:
         lease_seconds: int = 900,
         clock: Callable[[], datetime] = now_shanghai,
         waiver: ReplayWaiverService | None = None,
+        settings: Settings | None = None,
     ) -> None:
         """Bind storage, the query source, and bounded-batch policy."""
         self._database = database
         self._repository = repository
         self._source = source
+        self._settings = settings
         self._session_source_fetcher = session_source_fetcher
         self._batch_size = max(1, batch_size)
         self._time_budget_seconds = max(0.0, time_budget_seconds)
@@ -198,6 +205,7 @@ class BadCaseRootSyncService:
             max_depth=settings.bad_case_sync_max_depth,
             lease_seconds=settings.bad_case_sync_lease_seconds,
             waiver=waiver,
+            settings=settings,
         )
 
     async def handle(self, job: JobRunRecord) -> Mapping[str, Any]:
@@ -348,6 +356,24 @@ class BadCaseRootSyncService:
             return {"kind": "global"}
         return {"kind": "global", "provider": self._source.provider}
 
+    def _locator_for(
+        self,
+        selection: SessionSourceSnapshot,
+        session_id: str,
+    ) -> ReportUrlLocator | SessionQueryLocator | None:
+        """Derive the refetch locator from the frozen per-root source."""
+        if selection.kind == "report" and selection.session_url_template is not None:
+            return ReportUrlLocator(
+                template=selection.session_url_template,
+                runtime=selection.runtime or "claude-code",
+            )
+        if self._settings is None:
+            return None
+        origin = http_origin(self._settings.session_query_base_url or "")
+        if origin is None:
+            return None
+        return SessionQueryLocator(baseUrl=origin, sessionId=session_id)
+
     @staticmethod
     def _selection(state: BadCaseRootSyncRow | None) -> SessionSourceSnapshot:
         """Read the frozen claim snapshot and reject a corrupted state row."""
@@ -411,6 +437,7 @@ class BadCaseRootSyncService:
                         session_id=session_id,
                         info=info,
                         now=now,
+                        locator=self._locator_for(selection, session_id),
                     ),
                 ),
                 source_type="http_api",
@@ -507,6 +534,7 @@ def _payload_from_info(
     session_id: str,
     info: SessionInfo,
     now: datetime,
+    locator: ReportUrlLocator | SessionQueryLocator | None = None,
 ) -> LocalAgentPayload:
     """Project one session-source envelope onto the raw payload row."""
     encoded = info.trajectory.content.encode("utf-8")
@@ -521,4 +549,5 @@ def _payload_from_info(
         source_updated_at=now,
         discovered_at=now,
         runtime_key=info.runtime_key,
+        locator=locator,
     )
