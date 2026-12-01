@@ -1815,6 +1815,31 @@
         "title": "AttributionWarning",
         "type": "object"
       },
+      "BackfillLocatorsResponse": {
+        "additionalProperties": false,
+        "description": "Counters from one idempotent source-locator backfill pass.",
+        "properties": {
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "unresolved": {
+            "title": "Unresolved",
+            "type": "integer"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updated",
+          "unresolved",
+          "skipped"
+        ],
+        "title": "BackfillLocatorsResponse",
+        "type": "object"
+      },
       "BadCase": {
         "additionalProperties": false,
         "description": "Complete public problem card used by list and detail routes.\n\n``title`` is the short display title and ``reason`` the description body;\n``reason`` maps from the ``bad_cases.bad_case_description`` column.",
@@ -3173,7 +3198,8 @@
           "WINDOW_INVALID",
           "GRAIN_INVALID",
           "OBJECT_FILTER_TOO_LARGE",
-          "KNOWLEDGE_ROOTS_INVALID"
+          "KNOWLEDGE_ROOTS_INVALID",
+          "PAYLOAD_LOCATOR_UNRESOLVED"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -11738,6 +11764,53 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/acquisition/backfill-locators": {
+      "post": {
+        "description": "Derive source locators for every legacy payload row still missing one.",
+        "operationId": "trigger_backfill_locators_api_acquisition_backfill_locators_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackfillLocatorsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Admin role is required"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Trigger Backfill Locators",
+        "tags": [
+          "acquisition"
+        ]
+      }
+    },
     "/api/acquisition/pull": {
       "post": {
         "description": "Queue one administrator pull from the configured upstream source.",

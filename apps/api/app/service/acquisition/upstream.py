@@ -6,6 +6,7 @@ import hashlib
 from datetime import datetime
 
 from app.service.acquisition.local_sessions import LocalAgentPayload
+from app.service.acquisition.payload_store import TrajectoryApiLocator, http_origin
 from app.third_party_api.trajectory.models import TrajectoryPackage, TrajectoryTranscript
 from app.utils.time import as_shanghai, now_shanghai
 
@@ -15,6 +16,7 @@ def _transcript_payload(
     transcript: TrajectoryTranscript,
     *,
     discovered_at: datetime,
+    base_url: str | None = None,
 ) -> LocalAgentPayload:
     content = "\n".join(transcript.lines)
     encoded = content.encode("utf-8")
@@ -37,6 +39,14 @@ def _transcript_payload(
             }.items()
             if value is not None
         }
+    locator: TrajectoryApiLocator | None = None
+    origin = http_origin(base_url) if base_url else None
+    if origin is not None:
+        locator = TrajectoryApiLocator(
+            baseUrl=origin,
+            sessionId=package.session_id,
+            agentId=agent_id,
+        )
     return LocalAgentPayload(
         root_session_id=package.session_id,
         agent_id=agent_id,
@@ -47,6 +57,7 @@ def _transcript_payload(
         agent_meta=metadata,
         source_updated_at=source_updated_at,
         discovered_at=discovered_at,
+        locator=locator,
     )
 
 
@@ -54,10 +65,16 @@ def package_to_payloads(
     package: TrajectoryPackage,
     *,
     discovered_at: datetime | None = None,
+    base_url: str | None = None,
 ) -> tuple[LocalAgentPayload, ...]:
     """Map main/child identities while preserving raw JSONL line order."""
     timestamp = as_shanghai(discovered_at or now_shanghai())
     return tuple(
-        _transcript_payload(package, transcript, discovered_at=timestamp)
+        _transcript_payload(
+            package,
+            transcript,
+            discovered_at=timestamp,
+            base_url=base_url,
+        )
         for transcript in package.transcripts
     )

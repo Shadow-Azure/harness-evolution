@@ -254,6 +254,9 @@ async def test_payload_projection_matches_the_removed_helper(
 
     expected = asdict(old)
     actual: dict[str, Any] = asdict(new)
+    # Locator derivation fields are new and stay unset on this legacy path.
+    actual.pop("locator", None)
+    actual.pop("source_path", None)
     assert new.agent_kind == agent_kind
     assert new.agent_meta == agent_meta
     assert actual == expected

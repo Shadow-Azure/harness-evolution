@@ -31,6 +31,7 @@ _ADMIN_ROUTE_RULES = (
     (frozenset({"POST"}), "/api/acquisition/sync"),
     (frozenset({"POST"}), "/api/acquisition/replay"),
     (frozenset({"POST"}), "/api/acquisition/pull"),
+    (frozenset({"POST"}), "/api/acquisition/backfill-locators"),
     (frozenset({"POST", "PUT", "DELETE"}), "/api/evolution/targets"),
 )
 _CREDENTIAL_INGEST_ROUTE = re.compile(r"^/api/workspaces/[^/]+/bad-cases$")

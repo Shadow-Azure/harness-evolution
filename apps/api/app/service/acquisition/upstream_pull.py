@@ -10,6 +10,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
+from app.config import Settings
 from app.db.base import Database
 from app.db.crud.local_sessions import write_local_payloads
 from app.db.crud.sync_errors import append_sync_error_records
@@ -85,11 +86,13 @@ class UpstreamPullService:
         database: Database,
         jobs: JobRunner,
         source: TrajectorySource | None,
+        settings: Settings | None = None,
     ) -> None:
-        """Bind the lifespan-owned source and durable execution services."""
+        """Bind the lifespan-owned source, settings, and durable execution services."""
         self._database = database
         self._jobs = jobs
         self._source = source
+        self._settings = settings
 
     @property
     def available(self) -> bool:
@@ -146,10 +149,15 @@ class UpstreamPullService:
             total=len(session_ids),
             stage_label="storing",
         )
+        base_url = self._settings.upstream_base_url if self._settings is not None else None
         payloads = tuple(
             raw
             for package in fetched.packages
-            for raw in package_to_payloads(package, discovered_at=now_shanghai())
+            for raw in package_to_payloads(
+                package,
+                discovered_at=now_shanghai(),
+                base_url=base_url,
+            )
         )
         written = await write_local_payloads(
             self._database,
