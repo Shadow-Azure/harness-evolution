@@ -209,8 +209,12 @@ async def test_pause_resume_is_durable_scoped_and_idempotent(scope: ScopeEnviron
     assert facts["canResume"] and not facts["canPause"]
     assert (await scope.client.post(f"{path}/pause", headers=admin)).json() == facts
     assert (await scope.client.get(path, headers=admin)).json()["controlState"] == "paused"
-    # Hold the serial worker while inspecting durable admission.
-    async with scope.app.state.jobs._worker_lock:
+    # Hold the evolution prepare lane while inspecting durable admission.
+    lane = scope.app.state.jobs._kind_lanes["evolution_prepare"]
+    permits = lane._value
+    for _ in range(permits):
+        await lane.acquire()
+    try:
         for _ in range(2):
             resumed = await scope.client.post(f"{path}/resume", headers=admin)
             assert resumed.status_code == 200
@@ -220,6 +224,9 @@ async def test_pause_resume_is_durable_scoped_and_idempotent(scope: ScopeEnviron
                 await session.execute(select(job_runs).where(job_runs.c.ref_id == run_id))
             ).all()
         assert len(jobs) == 1 and jobs[0].kind == "evolution_prepare"
+    finally:
+        for _ in range(permits):
+            lane.release()
 
 
 async def test_blocked_and_terminal_controls_refuse_both_actions(scope: ScopeEnvironment) -> None:

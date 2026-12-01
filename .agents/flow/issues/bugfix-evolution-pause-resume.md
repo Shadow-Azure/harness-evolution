@@ -59,7 +59,7 @@ github:
 
 ## 设计依据
 
-- [07 §5.11 七步与 prepare 管线](../../../plans/fullstack-design/07-backend-implementation.md#511-v2-流程重排七步与-prepare-管线) 与 [§6.1 串行执行器](../../../plans/fullstack-design/07-backend-implementation.md#61-串行执行器v1)：执行编排、持久化游标与 worker 边界。
+- [07 §5.11 七步与 prepare 管线](../../../plans/fullstack-design/07-backend-implementation.md#511-v2-流程重排七步与-prepare-管线) 与 [§6.1 串行执行器](../../../plans/fullstack-design/07-backend-implementation.md#61-执行器与车道)：执行编排、持久化游标与 worker 边界。
 - [08 §10.2 运行详情交互](../../../plans/fullstack-design/08-frontend-implementation.md#102-交互)：详情动作、事件及状态展示。
 - [05 API 设计](../../../plans/fullstack-design/05-api-design.md) 与 [06 数据库设计](../../../plans/fullstack-design/06-database-design.md)：空间鉴权、接口及迁移的宿主；现有设计没有暂停契约，实施时须在这些章节补齐，不能声称暂停已由旧设计定义。
 - 方案理由见 Agent Note 的 proposed/feature/2026-11-20-evolution-pause-resume；本文方案为待实现建议。

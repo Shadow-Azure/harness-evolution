@@ -5,7 +5,7 @@
 
 ## 1. 一句话架构
 
-**Python 3.12 + FastAPI 模块化单体（SaaS 服务）**：HTTP 层只做校验、鉴权与路由，service 层承载业务规则，DB 层通过 `Database` 接口 + crud 访问 MySQL（SQLite 仅测试）；V2 bad case 以空间凭据上报，归因由自进化 run 写入，历史外部数据通过兼容同步接入；出站调用封装在 `third_party_api`；任务由 `service/jobs.py` 串行执行，进度走 `service/events.py` 的 SSE 总线。
+**Python 3.12 + FastAPI 模块化单体（SaaS 服务）**：HTTP 层只做校验、鉴权与路由，service 层承载业务规则，DB 层通过 `Database` 接口 + crud 访问 MySQL（SQLite 仅测试）；V2 bad case 以空间凭据上报，归因由自进化 run 写入，历史外部数据通过兼容同步接入；出站调用封装在 `third_party_api`；任务由 `service/jobs.py` 执行（同步域串行、归因与自进化有界并发），进度走 `service/events.py` 的 SSE 总线。
 
 ## 2. 技术选型总表
 
@@ -99,7 +99,7 @@ apps/api/
       bad_cases/             # 问题列表/详情
       evolution/             # run、七步管线、潜在匹配、归因与缓存、candidate push、eval gateway/poller、apply、blocked retry、事件
       catalogs/              # 目标/模型清单
-      jobs.py                # 串行任务执行器（job_runs）
+      jobs.py                # 任务执行器（job_runs；同步域串行、kind 车道）
       events.py              # 进程内 SSE 事件总线
     schemas/                 # service 数据结构
     third_party_api/
@@ -285,9 +285,9 @@ git 推送的托管平台差异收敛在 `third_party_api/git/`：`GitPushProvid
 
 ### 7.1 为什么不用 Celery
 
-单实例 SaaS 下，任务是“秒级到分钟级的同步、归因、聚类与推进”，V2 仍串行执行，不需要队列。设计上**接口先行**：`JobRunner` + `job_runs` 表 + 进程内串行 worker；未来并行/CI 时新增 executor 实现，业务代码不动。
+单实例 SaaS 下，同步任务是“秒级到分钟级”，V2 的同步域仍串行执行，不需要队列；归因与自进化使用进程内有界车道。设计上**接口先行**：`JobRunner` + `job_runs` 表 + 进程内 worker；未来并行/CI 时新增 executor 实现，业务代码不动。
 
-### 7.2 `job_runs` 表 + 进程内串行 worker
+### 7.2 `job_runs` 表 + 进程内 worker
 
 ```text
 scheduler_loop()                                                # lifespan 启动；每 HE_SYNC_INTERVAL_SECONDS
@@ -305,16 +305,17 @@ blocked_sweeper_loop()                                         # lifespan 启动
   └─ 入队 evolution_retry（自动退避每次只 push 1 次）
 
 JobRunner.submit(kind, payload, ref_id, created_by) -> job_id   # 落 job_runs 行（status=queued），立刻返回
-worker_loop()                                                   # lifespan 启动的串行执行器（当前一把 asyncio.Lock）
-  └─ 同一时刻只执行一个任务：claim → running → 更新 progress → completed/failed
+worker_loop()                                                   # lifespan 启动的本地执行器：同步域串行，kind 车道有界
+  └─ 同步域同一时刻只执行一个任务；标注 concurrency_limit 的 kind 走独立车道：claim → running → 更新 progress → completed/failed
   └─ 重启时把残留 running 标为 interrupted；可重试的 kind 重新入队
 ```
 
-- **SQLite 与 MySQL 的差异**：V2 单实例串行，不依赖 `SKIP LOCKED`；未来多实例 worker 时用 MySQL `SELECT … FOR UPDATE SKIP LOCKED` 抢占，SQLite 只用于测试。
+- **SQLite 与 MySQL 的差异**：V2 单实例，同步域串行、自进化有界并发，不依赖 `SKIP LOCKED`；未来多实例 worker 时用 MySQL `SELECT … FOR UPDATE SKIP LOCKED` 抢占，SQLite 只用于测试。
 - **任务状态以 `job_runs` 表为准**：前端任何时候 `GET /api/jobs/{jobId}` 拿到的都是真值。
 - **sync 单飞**：`sync_lock` 单行表 + TTL；scheduler 与手动触发共用。已有 sync 时手动请求返回现有 `jobId`（`reused=true`），不重复入队。
 - **自进化任务**：`evolution_prepare`（V2 七段：Session 关联 → 潜在筛选 → 归因 → 聚类 → 建轮次）→ `evolution_advance` →（eval_poller）→ `evolution_apply` → 下一轮 / `evolution_finalize`；`blocked` 时由 `blocked_sweeper` 或 `POST /retry` 入队 `evolution_retry`（`blocked_stage` 含 `attribution`）。
 - 同一 run 只允许一个进行中的推进/重试任务，冲突抛 `RUN_BUSY`。
+- 自进化并发：`HE_EVOLUTION_PREPARE_CONCURRENCY` 与 `HE_EVOLUTION_CONCURRENCY` 默认 4，范围 1–8；这些车道与同步域全局锁隔离，修改后重启生效。
 - **push 是评测前置条件**：每轮 candidate 先 push 到临时 candidate ref；失败进入 `blocked`，不提交评测。
 - SSE 只是通知：run worker 推进时写 `job_runs.progress` 并 publish 事件；前端收到后失效 queryKey 重取。
 - **sync 不经过 EventBus/SSE**：scheduler/manual 只写 `job_runs`，前端轮询 `GET /acquisition/status` / `GET /jobs/{id}`。
@@ -354,7 +355,7 @@ evolution_advance ───► EventBus（内存 pub/sub，每 topic 一个 Queu
 | 身份 | 自建账号 + JWT；全局 admin/member；空间角色在成员表 | 接 Cookie/SSO：实现 `AuthProvider` + 会话桥 + callback（[07 §8.2.1](07-backend-implementation.md)），principal 来源换成 claims；业务代码不变 |
 | 空间 | 多工作空间（bad case 归属 + 成员权限） | 空间删除/归档、跨空间汇总为 V2 非目标 |
 | 存储 | MySQL 8 主库；SQLite 仅测试 | 读写分离在 `Database` 适配器层加 read replica 路由；表结构不变 |
-| 任务 | `job_runs` + 进程内串行 worker | worker 独立部署（同一 `job_runs` 表 `SKIP LOCKED` 抢占），或接 CI 平台：新增 executor 实现 |
+| 任务 | `job_runs` + 进程内 worker（同步域串行 + 有界车道） | worker 独立部署（同一 `job_runs` 表 `SKIP LOCKED` 抢占），或接 CI 平台：新增 executor 实现 |
 | SSE | 内存事件总线 | 换 Redis pub/sub：`EventBus` 接口已抽象，业务无感 |
 | 静态资源 | FastAPI `StaticFiles` | 换 nginx / CDN，无需改前端 |
 | 多实例 | 不支持（内存总线 + 内存 worker 单进程） | 上三行完成后即可水平扩容；总览 60s 缓存各实例独立（可接受） |
