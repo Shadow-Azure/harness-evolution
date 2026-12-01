@@ -10,10 +10,11 @@ No endpoint here writes; every read is pinned to the path workspace.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import time
 from collections import OrderedDict, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Literal, cast
@@ -48,6 +49,7 @@ from app.service.evolution.target_content import (
     ResolvedTargetVersion,
     TargetVersionResolver,
 )
+from app.service.overview.invalidation import TargetOverviewInvalidator
 from app.service.overview.schemas import OverviewWindow
 from app.service.overview.target_schemas import (
     TARGET_STATES,
@@ -103,19 +105,25 @@ CATEGORIES: frozenset[str] = frozenset({"model", "prompt", "error", "flow", "con
 _VERSION_PART = re.compile(r"(\d+)")
 
 OVERVIEW_RESOLVE_TIMEOUT_SECONDS = 2.0
-"""Keep one slow/unreachable target repository from blocking the overview page."""
+"""One aggregate resolution budget per target, not one timeout per version."""
 
 OVERVIEW_RESOLVE_CONCURRENCY = 4
 """Bound concurrent content reads so a wide target page cannot spawn unbounded git."""
 
-OVERVIEW_FAILURE_TTL_SECONDS = 30.0
-"""Cache a failed version briefly so repeated reads fail fast instead of retrying."""
+OVERVIEW_FAILURE_TTL_SECONDS = 60.0
+"""Cache a failed version for at least one page stay so it is not retried every 30 s."""
 
 OVERVIEW_FAILURE_CACHE_SIZE = 512
 """Bound the negative-resolution cache."""
 
 RUN_VERSION_LOOKBACK = 200
 """Newest runs read per target to recover ref/commit display evidence."""
+
+OVERVIEW_ANALYSES_TTL_SECONDS = 30.0
+"""Short result cache matching the web client stale time."""
+
+OVERVIEW_ANALYSES_CACHE_SIZE = 32
+"""Bound the process-local aggregation cache."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +138,15 @@ class TargetOverviewQuery:
     version_limit: int = DEFAULT_VERSION_LIMIT
     page: int = 1
     page_size: int = DEFAULT_TARGET_PAGE_SIZE
+
+
+@dataclass(frozen=True, slots=True)
+class _VersionScope:
+    """Narrow a detail aggregation to the versions its card actually renders."""
+
+    target_id: str
+    versions: tuple[str, ...]
+    version_limit: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -669,6 +686,8 @@ class TargetOverviewService:
         *,
         resolve_timeout_seconds: float = OVERVIEW_RESOLVE_TIMEOUT_SECONDS,
         failure_ttl_seconds: float = OVERVIEW_FAILURE_TTL_SECONDS,
+        invalidator: TargetOverviewInvalidator | None = None,
+        analyses_ttl_seconds: float = OVERVIEW_ANALYSES_TTL_SECONDS,
     ) -> None:
         """Bind target configuration, read facts, the matcher, and content resolution."""
         self._targets = targets
@@ -680,6 +699,18 @@ class TargetOverviewService:
         self._failure_ttl = failure_ttl_seconds
         self._resolve_slots = asyncio.Semaphore(OVERVIEW_RESOLVE_CONCURRENCY)
         self._failed_versions: OrderedDict[tuple[str, str, str, str], float] = OrderedDict()
+        self._invalidator = invalidator or TargetOverviewInvalidator()
+        self._cache_generation = self._invalidator.generation
+        self._analyses_ttl = analyses_ttl_seconds
+        self._analyses_cache: OrderedDict[
+            tuple[object, ...], tuple[float, tuple[TargetAnalysis, ...]]
+        ] = OrderedDict()
+        self._inflight: dict[tuple[object, ...], asyncio.Task[tuple[TargetAnalysis, ...]]] = {}
+        self._pending_full: set[tuple[str, date, date]] = set()
+        self._inflight_resolutions: dict[
+            tuple[str, str, str, str],
+            asyncio.Task[ResolvedTargetVersion | None],
+        ] = {}
 
     async def list_targets(
         self,
@@ -725,6 +756,67 @@ class TargetOverviewService:
             page=query.page,
             page_size=query.page_size,
         )
+
+    async def _cached_analyses(
+        self,
+        key: tuple[object, ...],
+        compute: Callable[[], Coroutine[object, object, tuple[TargetAnalysis, ...]]],
+    ) -> tuple[TargetAnalysis, ...]:
+        """Return one cached aggregation or single-flight a new computation."""
+        self._expire_cache()
+        entry = self._analyses_cache.get(key)
+        if entry is not None and entry[0] > time.monotonic():
+            self._analyses_cache.move_to_end(key)
+            return entry[1]
+        task = self._inflight.get(key)
+        if task is None:
+            generation = self._cache_generation
+
+            def finish(completed: asyncio.Task[tuple[TargetAnalysis, ...]]) -> None:
+                if self._inflight.get(key) is completed:
+                    self._inflight.pop(key, None)
+                if completed.cancelled():
+                    return
+                error = completed.exception()
+                if error is not None:
+                    return
+                if (
+                    generation == self._cache_generation
+                    and self._invalidator.generation == generation
+                ):
+                    self._analyses_cache[key] = (
+                        time.monotonic() + self._analyses_ttl,
+                        completed.result(),
+                    )
+                    while len(self._analyses_cache) > OVERVIEW_ANALYSES_CACHE_SIZE:
+                        self._analyses_cache.popitem(last=False)
+
+            task = asyncio.create_task(compute())
+            self._inflight[key] = task
+            task.add_done_callback(finish)
+        return await asyncio.shield(task)
+
+    def _expire_cache(self) -> None:
+        """Drop entries after a writer bump or once their short TTL elapsed."""
+        if self._invalidator.generation != self._cache_generation:
+            self._analyses_cache.clear()
+            self._cache_generation = self._invalidator.generation
+        now = time.monotonic()
+        for key in tuple(self._analyses_cache):
+            if self._analyses_cache[key][0] <= now:
+                del self._analyses_cache[key]
+
+    def _cache_valid(self, key: tuple[object, ...]) -> bool:
+        """Return whether one full-aggregation key is currently reusable."""
+        self._expire_cache()
+        entry = self._analyses_cache.get(key)
+        return entry is not None and entry[0] > time.monotonic()
+
+    def invalidate(self) -> None:
+        """Drop cached aggregations after a writer changed an input."""
+        self._invalidator.bump()
+        self._analyses_cache.clear()
+        self._cache_generation = self._invalidator.generation
 
     async def _disabled_targets(
         self,
@@ -841,7 +933,12 @@ class TargetOverviewService:
         query: TargetOverviewQuery,
     ) -> TargetDetailResponse:
         """Return one target's selected-version analysis; unknown targets are 404."""
-        analyses = await self._analyses(workspace_id, query.window, (target_id,))
+        scope = _VersionScope(
+            target_id=target_id,
+            versions=query.versions,
+            version_limit=query.version_limit,
+        )
+        analyses = await self._detail_analyses(workspace_id, query.window, target_id, scope)
         analysis = next(
             (item for item in analyses if item.target.id == target_id),
             None,
@@ -903,6 +1000,32 @@ class TargetOverviewService:
             by_source=by_source,
         )
 
+    async def _detail_analyses(
+        self,
+        workspace_id: str,
+        window: Window,
+        target_id: str,
+        scope: _VersionScope,
+    ) -> tuple[TargetAnalysis, ...]:
+        """Share the list aggregation when present, otherwise evaluate only selected versions."""
+        pending_key = (workspace_id, window.start, window.end)
+        if pending_key in self._pending_full:
+            return await self._analyses(workspace_id, window, (target_id,))
+        targets = tuple(await self._targets.list(enabled_only=True, workspace_ids=(workspace_id,)))
+        narrow = tuple(target for target in targets if target.id == target_id)
+        if not narrow:
+            return ()
+        if pending_key in self._pending_full:
+            return await self._analyses(workspace_id, window, (target_id,))
+        full_key = _analyses_key(workspace_id, window, targets)
+        if self._cache_valid(full_key) or full_key in self._inflight:
+            return await self._analyses(workspace_id, window, (target_id,))
+        key = _analyses_key(workspace_id, window, narrow, scope)
+        return await self._cached_analyses(
+            key,
+            lambda: self._compute_analyses(workspace_id, window, narrow, version_scope=scope),
+        )
+
     async def _analyses(
         self,
         workspace_id: str,
@@ -910,15 +1033,35 @@ class TargetOverviewService:
         target_ids: tuple[str, ...],
     ) -> tuple[TargetAnalysis, ...]:
         """Evaluate every enabled in-scope target against the shared matcher."""
-        targets = await self._targets.list(
-            enabled_only=True,
-            workspace_ids=(workspace_id,),
-        )
-        if target_ids:
-            wanted = frozenset(target_ids)
-            targets = tuple(target for target in targets if target.id in wanted)
-        if not targets:
-            return ()
+        pending_key = (workspace_id, window.start, window.end)
+        self._pending_full.add(pending_key)
+        try:
+            targets = tuple(
+                await self._targets.list(enabled_only=True, workspace_ids=(workspace_id,))
+            )
+            if not targets:
+                return ()
+            key = _analyses_key(workspace_id, window, targets)
+            analyses = await self._cached_analyses(
+                key,
+                lambda: self._compute_analyses(workspace_id, window, targets),
+            )
+        finally:
+            self._pending_full.discard(pending_key)
+        if not target_ids:
+            return analyses
+        wanted = frozenset(target_ids)
+        return tuple(analysis for analysis in analyses if analysis.target.id in wanted)
+
+    async def _compute_analyses(
+        self,
+        workspace_id: str,
+        window: Window,
+        targets: tuple[EvolutionTargetRecord, ...],
+        *,
+        version_scope: _VersionScope | None = None,
+    ) -> tuple[TargetAnalysis, ...]:
+        """Load the window facts once and fold every member into one analysis."""
         window_start, window_end = window_day_boundaries(window.start, window.end)
         facts = await self._repository.list_window_cases(
             workspace_id=workspace_id,
@@ -954,6 +1097,7 @@ class TargetOverviewService:
                     facts_by_id=facts_by_id,
                     window_start=window_start,
                     window_end=window_end,
+                    version_scope=version_scope,
                 )
                 for target in targets
             ),
@@ -969,6 +1113,7 @@ class TargetOverviewService:
         facts_by_id: dict[str, WindowCaseFact],
         window_start: datetime,
         window_end: datetime,
+        version_scope: _VersionScope | None = None,
     ) -> TargetAnalysis:
         """Evaluate every member of one configuration and merge their rows.
 
@@ -986,6 +1131,7 @@ class TargetOverviewService:
                     facts_by_id=facts_by_id,
                     window_start=window_start,
                     window_end=window_end,
+                    version_scope=version_scope,
                 )
                 for member in members
             ),
@@ -1001,8 +1147,9 @@ class TargetOverviewService:
         facts_by_id: dict[str, WindowCaseFact],
         window_start: datetime,
         window_end: datetime,
+        version_scope: _VersionScope | None = None,
     ) -> TargetAnalysis:
-        """Call the matcher per canonical version and project the included rows."""
+        """Load one member's matcher inputs once, then evaluate its selected versions."""
         observed = await self._repository.list_object_versions(
             session_ids,
             object_type=target.object_type,
@@ -1028,12 +1175,16 @@ class TargetOverviewService:
             if link.report_schema_version == REPORT_SCHEMA_VERSION and link.object_version
         }
         name_matched = target.match_by_name
+        deadline = asyncio.get_running_loop().time() + self._resolve_timeout
         if name_matched:
-            versions, labels, resolved = await self._name_matched_version(
+            versions, labels, name_resolved = await self._name_matched_version(
                 target,
                 runs=runs,
                 links=links,
+                deadline=deadline,
             )
+            selected = _select_versions(versions, labels, version_scope)
+            resolved: list[ResolvedTargetVersion | None] = [name_resolved[0]] if selected else []
         else:
             observed = (
                 *observed,
@@ -1045,14 +1196,40 @@ class TargetOverviewService:
                 runs,
                 bound_revision=target.definition["revision"] if target.definition else None,
             )
-            resolved = await asyncio.gather(
-                *(self._resolve_label(target, labels[version]) for version in versions),
+            selected = _select_versions(versions, labels, version_scope)
+            resolved = list(
+                await asyncio.gather(
+                    *(
+                        self._resolve_label(target, labels[version], deadline=deadline)
+                        for version in selected
+                    ),
+                ),
             )
+        if not selected:
+            return TargetAnalysis(
+                target=target,
+                versions=versions,
+                session_ids=frozenset(),
+                entries=(),
+                version_sessions={},
+                unresolved_versions=frozenset(),
+                version_labels=labels,
+            )
+        basis = next((item for item in resolved if item is not None), None)
+        snapshot = await self._matcher.load_snapshot(
+            _match_condition(
+                target,
+                basis or ResolvedTargetVersion(target.default_ref, target.default_ref),
+                workspace_id=workspace_id,
+                window_start=window_start,
+                window_end=window_end,
+            ),
+        )
         associated_sessions: set[str] = set()
         version_sessions: dict[str, frozenset[str]] = {}
         entries: list[TargetCaseEntry] = []
         unresolved_versions: set[str] = set()
-        for version, resolution in zip(versions, resolved, strict=True):
+        for version, resolution in zip(selected, resolved, strict=True):
             label = labels[version]
             newest = _newest_link_by_case(links, label.aliases)
             case_ids = {
@@ -1072,13 +1249,23 @@ class TargetOverviewService:
                         target_version=target.default_ref,
                         target_revision=target.default_ref,
                     )
-                association, match = await self._evaluate_resolved(
+                condition = _match_condition(
                     target,
-                    version,
                     effective,
                     workspace_id=workspace_id,
                     window_start=window_start,
                     window_end=window_end,
+                )
+                association = self._matcher.associated_sessions_from(
+                    condition,
+                    snapshot,
+                    observed_revisions=condition.revision_candidates,
+                )
+                match = self._matcher.potential_cases_from(
+                    condition,
+                    association,
+                    self._policy,
+                    snapshot,
                 )
                 sessions.update(item.session_id for item in association.sessions)
                 case_ids.update(item.bad_case_id for item in match.included)
@@ -1110,10 +1297,11 @@ class TargetOverviewService:
         *,
         runs: Sequence[TargetRunVersionRecord],
         links: Sequence[AttributionLinkRecord],
+        deadline: float | None = None,
     ) -> tuple[tuple[str, ...], dict[str, TargetVersionLabel], list[ResolvedTargetVersion | None]]:
         """Build the single configured-ref row used for a name-matched member."""
         version = _known_version(target.default_ref) or target.default_ref
-        resolved = await self._resolve_version(target, version)
+        resolved = await self._resolve_version(target, version, deadline=deadline)
         revision = resolved.target_revision if resolved is not None else None
         digest = revision if revision is not None and revision.startswith("digest:") else None
         label = TargetVersionLabel(
@@ -1129,6 +1317,8 @@ class TargetOverviewService:
         self,
         target: EvolutionTargetRecord,
         label: TargetVersionLabel,
+        *,
+        deadline: float | None = None,
     ) -> ResolvedTargetVersion | None:
         """Resolve one label, trusting a merged run's ref/revision pair.
 
@@ -1140,14 +1330,20 @@ class TargetOverviewService:
                 target_version=label.ref,
                 target_revision=label.digest,
             )
-        return await self._resolve_version(target, label.version)
+        return await self._resolve_version(target, label.version, deadline=deadline)
 
     async def _resolve_version(
         self,
         target: EvolutionTargetRecord,
         version: str,
+        *,
+        deadline: float | None = None,
     ) -> ResolvedTargetVersion | None:
-        """Resolve one version with a short timeout and a cached failure result."""
+        """Resolve one version once per key under an optional shared object deadline."""
+        if version.startswith(("digest:", "tag:", "provider:")):
+            # The content resolver returns a prefixed identity unchanged; skip
+            # the git seam entirely so hash identity costs no network read.
+            return ResolvedTargetVersion(version, version)
         key = (target.object_type, target.repo_url, target.sub_dir, version)
         now = time.monotonic()
         failed_at = self._failed_versions.get(key)
@@ -1155,17 +1351,27 @@ class TargetOverviewService:
             if now - failed_at < self._failure_ttl:
                 return None
             self._failed_versions.pop(key, None)
+        task = self._inflight_resolutions.get(key)
+        if task is None:
+            task = asyncio.create_task(self._read_version(target, version))
+            self._inflight_resolutions[key] = task
+
+            def finish(completed: asyncio.Task[ResolvedTargetVersion | None]) -> None:
+                if self._inflight_resolutions.get(key) is completed:
+                    self._inflight_resolutions.pop(key, None)
+                if not completed.cancelled() and completed.exception() is None:
+                    # A slow read that succeeds after the page budget expired
+                    # must clear the negative entry it could not prevent.
+                    self._failed_versions.pop(key, None)
+
+            task.add_done_callback(finish)
         try:
-            async with self._resolve_slots:
-                return await asyncio.wait_for(
-                    self._resolver.resolve(
-                        object_type=target.object_type,
-                        repo_url=target.repo_url,
-                        sub_dir=target.sub_dir,
-                        version=version,
-                    ),
-                    timeout=self._resolve_timeout,
-                )
+            if deadline is None:
+                return await asyncio.shield(task)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            return await asyncio.wait_for(asyncio.shield(task), timeout=remaining)
         except TimeoutError:
             self._remember_failure(key, now)
             return None
@@ -1174,6 +1380,20 @@ class TargetOverviewService:
                 raise
             self._remember_failure(key, now)
             return None
+
+    async def _read_version(
+        self,
+        target: EvolutionTargetRecord,
+        version: str,
+    ) -> ResolvedTargetVersion:
+        """Read one version through the bounded resolver seam."""
+        async with self._resolve_slots:
+            return await self._resolver.resolve(
+                object_type=target.object_type,
+                repo_url=target.repo_url,
+                sub_dir=target.sub_dir,
+                version=version,
+            )
 
     def _remember_failure(self, key: tuple[str, str, str, str], now: float) -> None:
         """Keep one failed resolution for a bounded TTL so retries fail fast."""
@@ -1192,7 +1412,8 @@ class TargetOverviewService:
         window_end: datetime,
     ) -> tuple[SessionAssociation, PotentialMatch] | None:
         """Resolve one version then run the shared matcher, or skip it."""
-        resolved = await self._resolve_version(target, version)
+        deadline = asyncio.get_running_loop().time() + self._resolve_timeout
+        resolved = await self._resolve_version(target, version, deadline=deadline)
         if resolved is None:
             return None
         return await self._evaluate_resolved(
@@ -1271,6 +1492,102 @@ def _selected_versions(
     if version_limit == 0:
         return analysis.versions
     return analysis.versions[:version_limit]
+
+
+def _match_condition(
+    target: EvolutionTargetRecord,
+    resolved: ResolvedTargetVersion,
+    *,
+    workspace_id: str,
+    window_start: datetime,
+    window_end: datetime,
+) -> MatchCondition:
+    """Return the shared matcher condition for one already-resolved member version."""
+    return MatchCondition(
+        workspace_id=workspace_id,
+        candidate_policy=CandidatePolicy.model_validate(target.candidate_policy or {}),
+        target_type=target.object_type,
+        target_name=target.object_name,
+        target_version=resolved.target_version,
+        target_revision=resolved.target_revision,
+        window_start=window_start,
+        window_end=window_end,
+        targets=(
+            MatchTarget(
+                object_type=target.object_type,
+                object_name=target.object_name,
+                target_version=resolved.target_version,
+                target_revision=resolved.target_revision,
+                match_by_name=target.match_by_name,
+            ),
+        ),
+    )
+
+
+def _target_fingerprint(target: EvolutionTargetRecord) -> tuple[object, ...]:
+    """Return the analysis-relevant identity of one target configuration."""
+    return (
+        target.id,
+        target.object_type,
+        target.object_name,
+        target.repo_url,
+        target.sub_dir,
+        target.default_ref,
+        target.enabled,
+        target.match_by_name,
+        json.dumps(target.candidate_policy or {}, sort_keys=True, default=str),
+        json.dumps(target.attribution_snapshot or {}, sort_keys=True, default=str),
+        tuple(
+            (
+                member.object_type,
+                member.object_name,
+                member.sub_dir,
+                member.match_by_name,
+                json.dumps(member.definition or {}, sort_keys=True, default=str),
+            )
+            for member in target.members
+        ),
+    )
+
+
+def _analyses_key(
+    workspace_id: str,
+    window: Window,
+    targets: Sequence[EvolutionTargetRecord],
+    scope: _VersionScope | None = None,
+) -> tuple[object, ...]:
+    """Return the cache key of one aggregation input set."""
+    return (
+        workspace_id,
+        window.start,
+        window.end,
+        tuple(sorted(_target_fingerprint(target) for target in targets)),
+        None if scope is None else (scope.target_id, scope.versions, scope.version_limit),
+    )
+
+
+def _select_versions(
+    versions: tuple[str, ...],
+    labels: Mapping[str, TargetVersionLabel],
+    scope: _VersionScope | None,
+) -> tuple[str, ...]:
+    """Resolve a detail scope against canonical versions and their aliases."""
+    if scope is None:
+        return versions
+    if scope.versions:
+        matches: list[str] = []
+        for value in scope.versions:
+            for version in versions:
+                if version in matches:
+                    continue
+                label = labels.get(version)
+                aliases = label.aliases if label is not None else frozenset()
+                if value == version or value in aliases:
+                    matches.append(version)
+        return tuple(matches)
+    if scope.version_limit == 0:
+        return versions
+    return versions[: scope.version_limit]
 
 
 def _member_target(

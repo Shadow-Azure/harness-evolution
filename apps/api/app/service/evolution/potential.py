@@ -26,6 +26,7 @@ from app.db.crud.potential import (
     ObjectEventRecord,
     ObjectType,
     PotentialRepository,
+    SessionMetaRecord,
     WindowCaseRecord,
     window_day_boundaries,
 )
@@ -726,6 +727,23 @@ def _preview_cache_key(
     ).content_hash
 
 
+@dataclass(frozen=True, slots=True)
+class MatcherSnapshot:
+    """Matcher inputs loaded once for one object identity and window.
+
+    The window cases, Session metadata, object events, Agent nodes, and anchor
+    events do not depend on the observed revision. Version filtering therefore
+    happens in memory against one snapshot instead of reloading these inputs
+    once per version row.
+    """
+
+    cases: tuple[WindowCaseRecord, ...]
+    sessions: Mapping[str, SessionMetaRecord]
+    events: tuple[ObjectEventRecord, ...]
+    agents: tuple[AgentNodeRecord, ...] = ()
+    anchor_events: tuple[AnchorEventRecord, ...] = ()
+
+
 class PotentialMatcher:
     """Single implementation of session association, potential, and cache preview."""
 
@@ -748,11 +766,31 @@ class PotentialMatcher:
         Returns:
             The non-overlapping Session partition plus the window case snapshot.
         """
-        cases = await self._repository.list_window_cases(
-            workspace_id=condition.workspace_id,
-            window_start=condition.window_start,
-            window_end=condition.window_end,
+        snapshot = await self.load_snapshot(condition, include_potential=False)
+        return self.associated_sessions_from(
+            condition,
+            snapshot,
+            observed_revisions=observed_revisions,
         )
+
+    def associated_sessions_from(
+        self,
+        condition: MatchCondition,
+        snapshot: MatcherSnapshot,
+        *,
+        observed_revisions: frozenset[str] | None = None,
+    ) -> SessionAssociation:
+        """Return the Session partition for one already-loaded snapshot.
+
+        Args:
+            condition: Normalized workspace, object, version, revision, and window.
+            snapshot: Window cases, Session metadata, and object events loaded once.
+            observed_revisions: Restrict historical overview statistics to one observed version.
+
+        Returns:
+            The non-overlapping Session partition plus the window case snapshot.
+        """
+        cases = snapshot.cases
         session_ids = tuple(sorted({case.session_id for case in cases}))
         if not session_ids:
             return SessionAssociation(
@@ -764,17 +802,13 @@ class PotentialMatcher:
                 sessions=(),
                 cases=(),
             )
-        metas = await self._repository.list_sessions(session_ids)
+        metas = snapshot.sessions
         traced = tuple(session_id for session_id in session_ids if session_id in metas)
         objects = condition.objects
-        events = await self._repository.list_object_events(
-            traced,
-            targets=tuple((item.object_type, item.object_name) for item in objects),
-        )
         name_switch = {item.key for item in objects if item.match_by_name}
         object_keys = {item.key for item in objects}
         events_by_session: dict[str, list[ObjectEventRecord]] = {}
-        for event in events:
+        for event in snapshot.events:
             object_key = (
                 event.object_type or condition.target_type,
                 event.object_name or condition.target_name,
@@ -843,6 +877,62 @@ class PotentialMatcher:
             cases=cases,
         )
 
+    async def load_snapshot(
+        self,
+        condition: MatchCondition,
+        *,
+        include_potential: bool = True,
+    ) -> MatcherSnapshot:
+        """Load the matcher inputs once for every version of one object scope.
+
+        Args:
+            condition: Normalized workspace, window, and object identities.
+            include_potential: Also load Agent nodes and anchor events used by
+                :meth:`potential_cases_from`; association-only callers skip them.
+
+        Returns:
+            The immutable input snapshot. Version filtering happens afterwards
+            in memory, so one load serves every observed revision of a member.
+        """
+        cases = await self._repository.list_window_cases(
+            workspace_id=condition.workspace_id,
+            window_start=condition.window_start,
+            window_end=condition.window_end,
+        )
+        session_ids = tuple(sorted({case.session_id for case in cases}))
+        metas = await self._repository.list_sessions(session_ids) if session_ids else {}
+        traced = tuple(session_id for session_id in session_ids if session_id in metas)
+        objects = condition.objects
+        events = (
+            await self._repository.list_object_events(
+                traced,
+                targets=tuple((item.object_type, item.object_name) for item in objects),
+            )
+            if traced
+            else ()
+        )
+        if not include_potential:
+            return MatcherSnapshot(cases=cases, sessions=metas, events=events)
+        # Only sessions with an object event can be associated, so their Agent
+        # trees are the only ones an evaluation can read.
+        agent_sessions = tuple(sorted({event.session_id for event in events}))
+        agents = (
+            await self._repository.list_agents(agent_sessions) if agent_sessions else ()
+        )
+        involved, skill_names, lines = _anchor_query_inputs(condition, cases, agents)
+        anchors = await self._repository.list_anchor_events(
+            tuple(sorted(involved)),
+            tuple(sorted(skill_names)),
+            **({"trigger_lines": lines} if lines else {}),
+        )
+        return MatcherSnapshot(
+            cases=cases,
+            sessions=metas,
+            events=events,
+            agents=agents,
+            anchor_events=anchors,
+        )
+
     async def potential_cases(
         self,
         condition: MatchCondition,
@@ -861,48 +951,61 @@ class PotentialMatcher:
         """
         associated_ids = {session.session_id for session in association.sessions}
         cases = tuple(case for case in association.cases if case.session_id in associated_ids)
-        if not cases:
-            return PotentialMatch(cases=(), included=(), by_reason=_empty_reasons())
-
         session_ids = tuple(sorted(associated_ids))
-        agents = await self._repository.list_agents(session_ids)
-        agents_by_id = {agent.id: agent for agent in agents}
-        mains: dict[str, AgentNodeRecord] = {}
-        for agent in agents:
-            if agent.kind == "main":
-                mains.setdefault(agent.root_session_id, agent)
-
-        involved: set[str] = set()
-        skill_names: set[str] = set()
-        reporters: dict[str, AgentNodeRecord | None] = {}
-        for case in cases:
-            reporter = _reporter_for(case, agents_by_id, mains)
-            reporters[case.bad_case_id] = reporter
-            if reporter is None:
-                continue
-            involved.add(reporter.id)
-            if case.object_type == "skill":
-                skill_names.add(case.object_name)
-            if reporter.parent_agent_id is not None:
-                involved.add(reporter.parent_agent_id)
-
-        source_policy = condition.candidate_policy
-        if source_policy is not None:
-            policy = resolve_policy(None)
-        lines = sorted(
-            {
-                c.trigger_line
-                for c in cases
-                if c.trigger_line and source_policy and source_policy.rules
-            }
-        )
-        anchor_events = await self._repository.list_anchor_events(
+        agents = await self._repository.list_agents(session_ids) if session_ids else ()
+        involved, skill_names, lines = _anchor_query_inputs(condition, cases, agents)
+        anchors = await self._repository.list_anchor_events(
             tuple(sorted(involved)),
             tuple(sorted(skill_names)),
             **({"trigger_lines": lines} if lines else {}),
         )
+        snapshot = MatcherSnapshot(
+            cases=association.cases,
+            sessions={},
+            events=(),
+            agents=agents,
+            anchor_events=anchors,
+        )
+        return self.potential_cases_from(condition, association, policy, snapshot)
+
+    def potential_cases_from(
+        self,
+        condition: MatchCondition,
+        association: SessionAssociation,
+        policy: ResolvedPolicy,
+        snapshot: MatcherSnapshot,
+    ) -> PotentialMatch:
+        """Evaluate one association using preloaded Agent and anchor inputs.
+
+        Args:
+            condition: Normalized workspace, object, version, and window.
+            association: Output of :meth:`associated_sessions_from`.
+            policy: Validated policy switches.
+            snapshot: Snapshot that supplied the association's Session inputs.
+
+        Returns:
+            Every evaluated case, the included subset, and closed reason counts.
+        """
+        associated_ids = {session.session_id for session in association.sessions}
+        cases = tuple(case for case in association.cases if case.session_id in associated_ids)
+        if not cases:
+            return PotentialMatch(cases=(), included=(), by_reason=_empty_reasons())
+
+        agents_by_id = {agent.id: agent for agent in snapshot.agents}
+        mains: dict[str, AgentNodeRecord] = {}
+        for agent in snapshot.agents:
+            if agent.kind == "main":
+                mains.setdefault(agent.root_session_id, agent)
+
+        reporters: dict[str, AgentNodeRecord | None] = {}
+        for case in cases:
+            reporters[case.bad_case_id] = _reporter_for(case, agents_by_id, mains)
+
+        source_policy = condition.candidate_policy
+        if source_policy is not None:
+            policy = resolve_policy(None)
         events_by_agent: dict[str, list[AnchorEventRecord]] = {}
-        for event in anchor_events:
+        for event in snapshot.anchor_events:
             events_by_agent.setdefault(event.agent_id, []).append(event)
         entries = {session.session_id: session for session in association.sessions}
         objects = condition.objects
@@ -1313,6 +1416,39 @@ def _potential_item(item: PotentialCase) -> PotentialPreviewItem:
         order_state=item.order_state,
         anchor_source=item.anchor_source,
     )
+
+
+def _anchor_query_inputs(
+    condition: MatchCondition,
+    cases: Sequence[WindowCaseRecord],
+    agents: Sequence[AgentNodeRecord],
+) -> tuple[set[str], set[str], list[int]]:
+    """Return the Agent ids, skill names, and trigger lines one anchor query needs."""
+    agents_by_id = {agent.id: agent for agent in agents}
+    mains: dict[str, AgentNodeRecord] = {}
+    for agent in agents:
+        if agent.kind == "main":
+            mains.setdefault(agent.root_session_id, agent)
+    involved: set[str] = set()
+    skill_names: set[str] = set()
+    for case in cases:
+        reporter = _reporter_for(case, agents_by_id, mains)
+        if reporter is None:
+            continue
+        involved.add(reporter.id)
+        if case.object_type == "skill":
+            skill_names.add(case.object_name)
+        if reporter.parent_agent_id is not None:
+            involved.add(reporter.parent_agent_id)
+    source_policy = condition.candidate_policy
+    lines = sorted(
+        {
+            case.trigger_line
+            for case in cases
+            if case.trigger_line and source_policy and source_policy.rules
+        }
+    )
+    return involved, skill_names, lines
 
 
 def _reporter_for(

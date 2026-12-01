@@ -1,6 +1,7 @@
 """Workspace-credential bad-case ingest request, response, and orchestration."""
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -119,10 +120,13 @@ class BadCaseIngestService:
         self,
         repository: BadCaseIngestRepository,
         workspaces: WorkspaceService,
+        *,
+        on_write: Callable[[], None] | None = None,
     ) -> None:
-        """Bind ingest writes to their transaction and credential boundary."""
+        """Bind ingest writes to their transaction, credential boundary, and change hook."""
         self._repository = repository
         self._workspaces = workspaces
+        self._on_write = on_write
 
     async def authorize(
         self,
@@ -168,6 +172,8 @@ class BadCaseIngestService:
                 details={"quota": exc.quota, "used": exc.used},
             ) from exc
         await self._workspaces.touch_credential(access.credential_id)
+        if self._on_write is not None:
+            self._on_write()
         return BadCaseIngestOutcome(
             response=BadCaseIngestResponse(
                 bad_case_id=write.bad_case_id,

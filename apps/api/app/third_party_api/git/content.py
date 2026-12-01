@@ -17,6 +17,7 @@ import re
 import shutil
 import signal
 import sys
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -102,11 +103,13 @@ class SubprocessGitContent:
         cache_root: Path,
         runner: GitContentRunner | None = None,
         timeout_seconds: float = 20.0,
+        refresh_interval_seconds: float = 0.0,
     ) -> None:
-        """Bind the cache root, process seam, and one bounded timeout."""
+        """Bind the cache root, process seam, timeouts, and reusable-cache freshness."""
         self.cache_root = cache_root
         self._runner = runner or _run_process
         self._timeout_seconds = timeout_seconds
+        self._refresh_interval_seconds = max(0.0, refresh_interval_seconds)
         self._cache_locks: dict[str, asyncio.Lock] = {}
 
     async def read_file(
@@ -169,6 +172,17 @@ class SubprocessGitContent:
         state = read_state(repo_path)
         if self._reusable(repo_path, repo_url, ref, state):
             previous = await self._current_commit(repo_path, ref, full_commit)
+            if (
+                previous is not None
+                and state is not None
+                and state.is_complete
+                and self._refresh_interval_seconds > 0
+                and time.time() - state.started_at <= self._refresh_interval_seconds
+            ):
+                # A just-completed cache is fresh enough for one page stay;
+                # skipping the fetch avoids paying a network round trip (and
+                # its timeout) for an unchanged ref on every overview read.
+                return previous
             # The kernel flock proves no other service git process owns a lock
             # inside this cache, so leftovers from a killed fetch are stale.
             clean_git_locks(repo_path)
