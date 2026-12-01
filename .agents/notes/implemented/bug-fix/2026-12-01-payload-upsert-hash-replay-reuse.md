@@ -22,6 +22,7 @@ upsert 的行存在性查询改为显式列 `content_hash / agent_kind / line_co
 ## Consequences
 
 - upsert 路径不再产生任何 `payload` 字节读取；重放路径每个 payload 至多读一次（仅非 pending sibling 从库读，本批 pending 全部复用内存）。
-- 任何绕过标准派生路径直接改 `payload` 列而不改 `content_hash` 的手工写库，upsert 将不再察觉内容变化——本仓库所有写入路径都同步维护两者，此前逐字节比对也不感知这类行。
+- 任何绕过标准派生路径的手工写库都会产生双向偏移：改 `payload` 不改 `content_hash` 的行，upsert 将把坏原文判为未变并静默留存（此前逐字节比对能察觉并修复，改后这类行也不会被判 pending）；改 `content_hash` 不改 `payload` 的行则会触发一次带 payload 的 UPDATE（计数从 unchanged 变为 updated，但结果反而与声明一致）。仓库所有写入路径都同步维护两者，实际风险趋零，但该边界是单向收窄：坏原文的自动修复能力被移除。
+- 与规格措辞的一处偏差：实现为"无条件调用 `list_root_payloads` + `exclude_agent_ids` 排除集合"，而非规格的"只有存在非 pending sibling 才调用"——全 pending 时该查询返回 0 行空结果，行为与读取量完全等价，只是调用形态不同。
 - `list_root_payloads` 的新参数默认为空，既有调用方与契约不受影响；`test:db`、`contract:check`、m2-02 / m2-05 / m2-07 / m2-08 / m6-15 全绿。
 - 原文出库（惰性取、按 root 流式）仍属后续阶段，本改动是它的 Phase 0。
