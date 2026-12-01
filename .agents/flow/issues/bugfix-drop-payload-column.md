@@ -14,6 +14,7 @@ status: in-progress
 scope:
   - apps/api/**
   - packages/contracts/**
+  - scripts/**
   - .agents/**
   - plans/**
   - docs/**

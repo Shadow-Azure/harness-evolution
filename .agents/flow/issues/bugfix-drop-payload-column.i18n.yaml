@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-drop-payload-column.md
-bugfix-drop-payload-column.md: 45a01eefe6e0c46c36e533d2659859a2d5dab42e
-bugfix-drop-payload-column.en.md: be23ad4c5271abd3e9cebcd60f2c648baa3ce25b
+bugfix-drop-payload-column.md: ca427ce8b460279f05dec3c33114be5458927a1b
+bugfix-drop-payload-column.en.md: eef4afa0fa6c1c20ae0b2527828a12f778230ce9
