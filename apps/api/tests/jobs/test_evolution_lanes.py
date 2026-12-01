@@ -15,6 +15,8 @@ from app.service.events import EventBus
 from app.service.jobs import JobRunner
 
 JobEnvironment = tuple[Database, JobRepository, EventBus, JobRunner]
+# Shared CI runners are heavily loaded; give lane scheduling generous headroom.
+LANE_TIMEOUT_SECONDS = 10.0
 EVOLUTION_EXECUTION_KINDS = (
     "evolution_advance",
     "evolution_apply",
@@ -125,12 +127,12 @@ async def test_four_different_runs_advance_in_parallel(job_environment: JobEnvir
         for index in range(6)
     ]
 
-    await asyncio.wait_for(first_four.wait(), timeout=2)
+    await asyncio.wait_for(first_four.wait(), timeout=LANE_TIMEOUT_SECONDS)
     assert max_active == 4
 
     release.set()
     for job in submitted:
-        await asyncio.wait_for(runner.wait(job.id), timeout=2)
+        await asyncio.wait_for(runner.wait(job.id), timeout=LANE_TIMEOUT_SECONDS)
     assert max_active == 4
 
 
@@ -164,12 +166,12 @@ async def test_four_different_runs_prepare_in_parallel(job_environment: JobEnvir
         for index in range(6)
     ]
 
-    await asyncio.wait_for(first_four.wait(), timeout=2)
+    await asyncio.wait_for(first_four.wait(), timeout=LANE_TIMEOUT_SECONDS)
     assert max_active == 4
 
     release.set()
     for job in submitted:
-        await asyncio.wait_for(runner.wait(job.id), timeout=2)
+        await asyncio.wait_for(runner.wait(job.id), timeout=LANE_TIMEOUT_SECONDS)
     assert max_active == 4
 
 
@@ -212,13 +214,13 @@ async def test_limit_one_serializes_the_lane(
         created_by=None,
     )
 
-    await asyncio.wait_for(first_started.wait(), timeout=2)
+    await asyncio.wait_for(first_started.wait(), timeout=LANE_TIMEOUT_SECONDS)
     with pytest.raises(asyncio.TimeoutError):
-        await asyncio.wait_for(second_started.wait(), timeout=0.2)
+        await asyncio.wait_for(second_started.wait(), timeout=0.5)
 
     release.set()
-    await asyncio.wait_for(runner.wait(first.id), timeout=2)
-    await asyncio.wait_for(runner.wait(second.id), timeout=2)
+    await asyncio.wait_for(runner.wait(first.id), timeout=LANE_TIMEOUT_SECONDS)
+    await asyncio.wait_for(runner.wait(second.id), timeout=LANE_TIMEOUT_SECONDS)
     assert max_active == 1
 
 
@@ -244,7 +246,7 @@ async def test_slow_sync_does_not_block_evolution_advance(
     runner.register_handler("evolution_advance", advance, concurrency_limit=4)
     await runner.start()
     sync_job = await runner.submit(kind="sync", payload={}, ref_id="sync-slow", created_by=None)
-    await asyncio.wait_for(sync_started.wait(), timeout=2)
+    await asyncio.wait_for(sync_started.wait(), timeout=LANE_TIMEOUT_SECONDS)
     advance_job = await runner.submit(
         kind="evolution_advance",
         payload={},
@@ -252,9 +254,9 @@ async def test_slow_sync_does_not_block_evolution_advance(
         created_by=None,
     )
 
-    await asyncio.wait_for(advance_started.wait(), timeout=2)
+    await asyncio.wait_for(advance_started.wait(), timeout=LANE_TIMEOUT_SECONDS)
     assert (await runner.get(sync_job.id)).status == "running"
 
     sync_release.set()
-    await asyncio.wait_for(runner.wait(sync_job.id), timeout=2)
-    await asyncio.wait_for(runner.wait(advance_job.id), timeout=2)
+    await asyncio.wait_for(runner.wait(sync_job.id), timeout=LANE_TIMEOUT_SECONDS)
+    await asyncio.wait_for(runner.wait(advance_job.id), timeout=LANE_TIMEOUT_SECONDS)
