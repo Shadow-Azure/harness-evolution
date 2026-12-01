@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-evolution-concurrency-lanes.md
-bugfix-evolution-concurrency-lanes.md: cb29926da5b89634b860532fdb86c7019c2588c8
-bugfix-evolution-concurrency-lanes.en.md: 89998ca5a83863986674f0601e69ccc9e2259f84
+bugfix-evolution-concurrency-lanes.md: ccd5a8f2091fbc5531ad85b308611a855c7a4525
+bugfix-evolution-concurrency-lanes.en.md: 5ec765b7679fe6386c696488956ca125d14d6fec

@@ -23,6 +23,7 @@ scope:
   - plans/fullstack-design/07-backend-implementation.md
   - scripts/doc-budgets.manifest.json
   - .agents/flow/issues/bugfix-evolution-pause-resume*
+  - plans/2026-12-01-pr698-review.md
 adr:
   - ../../notes/implemented/architecture/2026-12-01-evolution-concurrency-lanes.md
 github:

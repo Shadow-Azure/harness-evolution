@@ -173,12 +173,18 @@ async def test_four_different_runs_prepare_in_parallel(job_environment: JobEnvir
     assert max_active == 4
 
 
-async def test_limit_one_serializes_the_execution_lane(job_environment: JobEnvironment) -> None:
-    """Setting the execution lane to 1 restores strict serial execution."""
+@pytest.mark.parametrize("kind", ["evolution_prepare", "evolution_advance"])
+async def test_limit_one_serializes_the_lane(
+    job_environment: JobEnvironment,
+    kind: str,
+) -> None:
+    """Setting either evolution lane to 1 restores strict serial execution."""
     _, _, _, runner = job_environment
     release = asyncio.Event()
     first_started = asyncio.Event()
     second_started = asyncio.Event()
+    first_ref = f"{kind}-serial-0"
+    second_ref = f"{kind}-serial-1"
     active = 0
     max_active = 0
 
@@ -186,23 +192,23 @@ async def test_limit_one_serializes_the_execution_lane(job_environment: JobEnvir
         nonlocal active, max_active
         active += 1
         max_active = max(max_active, active)
-        (first_started if job.ref_id == "run-serial-0" else second_started).set()
+        (first_started if job.ref_id == first_ref else second_started).set()
         await release.wait()
         active -= 1
         return {"ok": True}
 
-    runner.register_handler("evolution_advance", hold, concurrency_limit=1)
+    runner.register_handler(kind, hold, concurrency_limit=1)
     await runner.start()
     first = await runner.submit(
-        kind="evolution_advance",
+        kind=kind,
         payload={},
-        ref_id="run-serial-0",
+        ref_id=first_ref,
         created_by=None,
     )
     second = await runner.submit(
-        kind="evolution_advance",
+        kind=kind,
         payload={},
-        ref_id="run-serial-1",
+        ref_id=second_ref,
         created_by=None,
     )
 
