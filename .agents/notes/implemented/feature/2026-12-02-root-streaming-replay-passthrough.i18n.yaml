@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/notes/implemented/feature/2026-12-02-root-streaming-replay-passthrough.md
-2026-12-02-root-streaming-replay-passthrough.md: 094b2bb985cc0e4d2b9901cdd5c39750104f4639
-2026-12-02-root-streaming-replay-passthrough.en.md: 9a79bdc6dbb33f34562c45916b5bb785cc3ea49e
+2026-12-02-root-streaming-replay-passthrough.md: ea5a6fdac43cc3110034d2dc0847e7cc5dc5eac5
+2026-12-02-root-streaming-replay-passthrough.en.md: 4716faa6aa440564bca90c14b0cb157b3fc2ac58

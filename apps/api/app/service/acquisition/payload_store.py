@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Annotated, Literal, Protocol, cast
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import or_
+from sqlalchemy import or_, select
 
 from app.db.models.domain import bad_case_root_sync, trajectory_payloads
 from app.errors import AppError, ErrorCode
@@ -209,7 +209,11 @@ class PayloadStore(Protocol):
         """Return one payload's bytes, refetching and updating drifted rows."""
 
     async def get_root(self, root: RootIdentity) -> tuple[RootPayload, ...]:
-        """Return every payload of one root session, refetched by locator."""
+        """Return every payload of one root session, refetched by locator.
+
+        Single-agent refetch failures degrade to a skip; only an all-agent
+        failure raises.
+        """
 
 
 class SessionFetcher(Protocol):
@@ -273,13 +277,28 @@ class UpstreamPayloadStore:
         return content
 
     async def get_root(self, root: RootIdentity) -> tuple[RootPayload, ...]:
-        """Refetch every agent transcript of one root session."""
+        """Refetch every agent transcript of one root session.
+
+        A single agent whose refetch fails is skipped with a
+        ``payload.refetch_skip`` warning so one vanished upstream session does
+        not sink the whole root; the error is raised only when every agent
+        fails.
+        """
         self.get_root_calls.append(root)
         async with self._database.session() as session:
             rows = (
                 (
                     await session.execute(
-                        trajectory_payloads.select().where(
+                        select(
+                            trajectory_payloads.c.runtime_key,
+                            trajectory_payloads.c.root_session_id,
+                            trajectory_payloads.c.agent_id,
+                            trajectory_payloads.c.agent_kind,
+                            trajectory_payloads.c.agent_meta,
+                            trajectory_payloads.c.content_hash,
+                            trajectory_payloads.c.source_locator,
+                            trajectory_payloads.c.updated_at,
+                        ).where(
                             trajectory_payloads.c.runtime_key == root.runtime_key,
                             trajectory_payloads.c.root_session_id == root.root_session_id,
                         ),
@@ -289,6 +308,7 @@ class UpstreamPayloadStore:
                 .all()
             )
         payloads: list[RootPayload] = []
+        last_error: AppError | None = None
         for row in rows:
             identity = PayloadIdentity(
                 runtime_key=str(row["runtime_key"]),
@@ -296,7 +316,20 @@ class UpstreamPayloadStore:
                 agent_id=str(row["agent_id"]),
             )
             locator = self._row_locator(row["source_locator"])
-            content = await self._refetch(locator, identity)
+            try:
+                content = await self._refetch(locator, identity)
+            except AppError as exc:
+                last_error = exc
+                logger.warning(
+                    "skipping one agent whose payload refetch failed",
+                    extra={
+                        "event": "payload.refetch_skip",
+                        "runtime": identity.runtime_key,
+                        "agent": identity.agent_id,
+                        "reason": exc.code.value,
+                    },
+                )
+                continue
             content_hash = _sha256(content.encode("utf-8"))
             if str(row["content_hash"]) != content_hash:
                 await self._update_row(
@@ -318,6 +351,8 @@ class UpstreamPayloadStore:
                     runtime_key=identity.runtime_key,
                 ),
             )
+        if rows and not payloads and last_error is not None:
+            raise last_error
         payloads.sort(
             key=lambda payload: (
                 payload.root_session_id,
@@ -333,7 +368,10 @@ class UpstreamPayloadStore:
             row = (
                 (
                     await session.execute(
-                        trajectory_payloads.select().where(
+                        select(
+                            trajectory_payloads.c.source_locator,
+                            trajectory_payloads.c.content_hash,
+                        ).where(
                             trajectory_payloads.c.runtime_key == identity.runtime_key,
                             trajectory_payloads.c.root_session_id == identity.root_session_id,
                             trajectory_payloads.c.agent_id == identity.agent_id,
@@ -540,7 +578,13 @@ async def backfill_source_locators(
         rows = (
             (
                 await session.execute(
-                    trajectory_payloads.select().where(
+                    select(
+                        trajectory_payloads.c.runtime_key,
+                        trajectory_payloads.c.root_session_id,
+                        trajectory_payloads.c.agent_id,
+                        trajectory_payloads.c.source_type,
+                        trajectory_payloads.c.source_locator,
+                    ).where(
                         or_(
                             trajectory_payloads.c.source_locator.is_(None),
                             trajectory_payloads.c.source_type == "http_api",
