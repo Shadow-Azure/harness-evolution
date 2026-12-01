@@ -98,7 +98,9 @@ def test_rejects_credential_fields_and_query_strings() -> None:
 
 
 def test_rejects_unknown_kind_and_extra_fields() -> None:
-    with pytest.raises(ValidationError):
+    # Unknown kinds are rejected before model dispatch, so they raise the
+    # ValueError base class rather than a pydantic ValidationError.
+    with pytest.raises(ValueError):
         parse_source_locator({"kind": "carrier_pigeon"})
     with pytest.raises(ValidationError):
         parse_source_locator(

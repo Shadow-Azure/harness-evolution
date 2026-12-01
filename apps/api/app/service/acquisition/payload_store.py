@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, Protocol, cast
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import or_
 
 from app.db.models.domain import bad_case_root_sync, trajectory_payloads
@@ -150,12 +150,23 @@ SourceLocator = Annotated[
     | UnresolvedLocator,
     Field(discriminator="kind"),
 ]
-_SOURCE_LOCATOR_ADAPTER = TypeAdapter(SourceLocator)  # type: ignore[arg-type,var-annotated]
+_LOCATOR_MODELS: Mapping[str, type[BaseModel]] = {
+    "local_file": LocalFileLocator,
+    "trajectory_api": TrajectoryApiLocator,
+    "session_query": SessionQueryLocator,
+    "report_url": ReportUrlLocator,
+    "unresolved": UnresolvedLocator,
+}
 
 
 def parse_source_locator(value: object) -> SourceLocator:
     """Validate one persisted locator document strictly."""
-    return cast(SourceLocator, _SOURCE_LOCATOR_ADAPTER.validate_python(value))
+    if not isinstance(value, dict) or "kind" not in value:
+        raise ValueError("source locator must be an object with a kind discriminator")
+    model = _LOCATOR_MODELS.get(value["kind"])
+    if model is None:
+        raise ValueError(f"unknown source locator kind: {value['kind']!r}")
+    return cast(SourceLocator, model.model_validate(value))
 
 
 @dataclass(frozen=True, slots=True)
