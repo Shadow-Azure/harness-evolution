@@ -183,8 +183,8 @@ async def test_limit_one_serializes_the_lane(
     """Setting either evolution lane to 1 restores strict serial execution."""
     _, _, _, runner = job_environment
     release = asyncio.Event()
-    first_started = asyncio.Event()
-    second_started = asyncio.Event()
+    started = asyncio.Event()
+    started_refs: list[str] = []
     first_ref = f"{kind}-serial-0"
     second_ref = f"{kind}-serial-1"
     active = 0
@@ -194,7 +194,8 @@ async def test_limit_one_serializes_the_lane(
         nonlocal active, max_active
         active += 1
         max_active = max(max_active, active)
-        (first_started if job.ref_id == first_ref else second_started).set()
+        started_refs.append(job.ref_id or "")
+        started.set()
         await release.wait()
         active -= 1
         return {"ok": True}
@@ -214,14 +215,17 @@ async def test_limit_one_serializes_the_lane(
         created_by=None,
     )
 
-    await asyncio.wait_for(first_started.wait(), timeout=LANE_TIMEOUT_SECONDS)
-    with pytest.raises(asyncio.TimeoutError):
-        await asyncio.wait_for(second_started.wait(), timeout=0.5)
+    # Either queued job may win the single permit; only one may enter at a time.
+    await asyncio.wait_for(started.wait(), timeout=LANE_TIMEOUT_SECONDS)
+    assert len(started_refs) == 1
+    await asyncio.sleep(0.5)
+    assert len(started_refs) == 1
 
     release.set()
     await asyncio.wait_for(runner.wait(first.id), timeout=LANE_TIMEOUT_SECONDS)
     await asyncio.wait_for(runner.wait(second.id), timeout=LANE_TIMEOUT_SECONDS)
     assert max_active == 1
+    assert set(started_refs) == {first_ref, second_ref}
 
 
 async def test_slow_sync_does_not_block_evolution_advance(
