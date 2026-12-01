@@ -15,6 +15,7 @@ priority: P2
 status: in-progress
 scope:
   - apps/api/**
+  - .github/workflows/ci.yml
   - .agents/**
   - plans/**
   - docs/**
