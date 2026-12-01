@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-payload-source-locator-store.md
-bugfix-payload-source-locator-store.md: ce59c88008e1124e610d233c45d98c744a747a99
-bugfix-payload-source-locator-store.en.md: 572bfa91b432bc3747a9cfd7e3dcf321ac86cfd1
+bugfix-payload-source-locator-store.md: 72e7736ed56c3d4ec12b3932c782e4f3da7b7289
+bugfix-payload-source-locator-store.en.md: 8003acb9084fac90610f27d90308b214c942f81f
