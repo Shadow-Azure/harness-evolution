@@ -13,6 +13,7 @@ priority: P2
 status: in-progress
 scope:
   - apps/api/**
+  - packages/contracts/**
   - .agents/**
   - plans/**
   - docs/**
