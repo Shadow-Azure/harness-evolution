@@ -32,7 +32,7 @@ The current V2 prototype does not contain this entry: the prototype comparison f
 ## Goals
 
 - Add the candidate-rule entry to the prototype so the overview's right column matches the current implementation.
-- Keep the information architecture and candidate-rule dialog unchanged while redesigning the entry: states are recognisable at a glance, the action is explicitly "调整", and the whole row is clickable.
+- Keep the information architecture and candidate-rule dialog unchanged while redesigning the entry: it sits directly with the target title, states are recognisable at a glance, the action is explicitly "调整", and the whole row is clickable.
 - Record the change with before/after captures at the same viewport, theme and data state, as design input for a later implementation issue.
 
 ## Prototype comparison
@@ -58,7 +58,7 @@ The current V2 prototype does not contain this entry: the prototype comparison f
 ## Implementation
 
 - Prototype `plans/ui-prototype-v2/harness-evolution.html`:
-  - Both enabled and disabled target cards render the candidate-rule entry as a full-row button: slider icon, "候选规则" label and state chip on the left, "调整 →" on the right.
+  - Both enabled and disabled target cards render the candidate-rule entry directly below the target title and before the members and stats, as a full-row button: slider icon, "候选规则" label and state chip on the left, "调整 →" on the right.
   - The state chip distinguishes three modes: default (neutral), default plus custom · N sources (purple), custom only · N sources (blue).
   - The entry carries a `title` (current policy description) and an `aria-label` (adjust the candidate rules of the named target); hover, keyboard focus and click all give feedback.
   - Clicking opens the candidate-rule dialog; in the prototype it only demonstrates mode switching, while source-level editing keeps the existing implementation and stays out of this redesign.

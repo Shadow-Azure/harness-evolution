@@ -1387,8 +1387,8 @@
 .v2-page .tg-side-evolvable { margin-top: 3px; font-size: 10px; color: var(--text-dim); }
 .v2-page .tg-side-evolvable b { font-family: var(--mono); font-size: 12px; color: var(--text); }
 .v2-page .tg-side-evolvable span { color: var(--text-faint); }
-/* 候选规则入口（重设计：状态 chip + 动词动作，整行可点） */
-.v2-page .rule-entry { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin: 8px 0 0; padding: 7px 6px 5px; border: 1px solid transparent; border-top-color: var(--border); border-radius: 0 0 6px 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background .12s, border-color .12s; }
+/* 候选规则入口（重设计：紧贴对象标题与成员，状态 chip + 动词动作，整行可点） */
+.v2-page .rule-entry { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; margin: 5px 0 2px; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background .12s, border-color .12s; }
 .v2-page .rule-entry:hover { border-color: color-mix(in srgb, var(--blue) 22%, var(--border)); background: color-mix(in srgb, var(--blue) 4%, transparent); }
 .v2-page .rule-entry:focus-visible { outline: 2px solid var(--blue); outline-offset: -1px; }
 .v2-page .rule-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
@@ -1397,7 +1397,7 @@
 .v2-page .rule-state { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-panel); color: var(--text-dim); font-size: 9.5px; white-space: nowrap; }
 .v2-page .rule-state.combined { border-color: color-mix(in srgb, var(--purple) 32%, var(--border)); background: color-mix(in srgb, var(--purple) 7%, var(--bg-card)); color: var(--purple); }
 .v2-page .rule-state.custom { border-color: color-mix(in srgb, var(--blue) 32%, var(--border)); background: color-mix(in srgb, var(--blue) 7%, var(--bg-card)); color: var(--blue); }
-.v2-page .rule-action { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--blue); font-size: 10.5px; font-weight: 600; }
+.v2-page .rule-action { flex: none; display: inline-flex; align-items: center; gap: 3px; margin-left: 2px; color: var(--blue); font-size: 10.5px; font-weight: 600; }
 .v2-page .rule-entry:hover .rule-action { text-decoration: underline; }
 .v2-page .tg-side-item.is-disabled .rule-entry:hover { background: color-mix(in srgb, var(--text-faint) 6%, transparent); border-color: var(--border); }
 .v2-page .tg-side-item.is-disabled .rule-state { opacity: .8; }
@@ -7363,21 +7363,21 @@ function v2RenderTargetsOverview() {
       const skillName = v2Esc(t.attributionSkill || (t.attributionInline ? '历史内联提示词' : 'attribute-badcases'));
       return `${divider}<div class="tg-side-item is-disabled" title="${v2Esc(evGroupName(t))} · 已停用 · 不参与统计">
         <div class="tg-side-top"><div class="tg-target-title"><b>${v2Esc(evGroupName(t))}</b><span class="mono">@${v2Esc(v2TargetVersion(t))}</span><span class="v2-badge">${evGroupMembers(t).length} 个对象</span><span class="v2-badge off">已停用</span></div><div class="tg-target-actions"><button class="btn sm enable" data-v2-tg-enable="${t.id}">启用</button><button class="btn sm" data-v2-tg-edit="${t.id}">编辑</button><button class="btn sm danger" data-v2-tg-remove="${t.id}">移除</button></div></div>
+        ${v2CandidateRuleEntry(t)}
         <div class="tg-side-members">${v2TargetMemberChips(t)}</div>
         <div class="tg-side-meta">归因 Skill · ${skillName}</div>
         <div class="tg-side-note">保留配置；重新启用后才进入筛选、图表与其它统计。</div>
-        ${v2CandidateRuleEntry(t)}
       </div>`;
     }
     const d = row.data;
     const t = d.target, c = d.counts;
     return `<div class="tg-side-item ${selected.has(t.id) ? 'selected' : ''}" title="${v2Esc(evGroupName(t))} · 潜在 ${d.potential} · 是 ${c.isTarget} / 非 ${c.notTarget} / 未 ${c.unanalyzed}">
       <div class="tg-side-top"><div class="tg-target-title"><b>${v2Esc(evGroupName(t))}</b><span class="mono">@${v2Esc(d.version)}</span><span class="v2-badge">${evGroupMembers(t).length} 个对象</span></div><div class="tg-target-actions"><button class="btn sm" data-v2-tg-edit="${t.id}">编辑</button><button class="btn sm danger" data-v2-tg-remove="${t.id}">移除</button></div></div>
+      ${v2CandidateRuleEntry(t)}
       <div class="tg-side-members">${v2TargetMemberChips(t)}</div>
       <div class="tg-side-meta"><span><b>${d.assoc}</b> 关联 Session</span><span><b>${d.potential}</b> 潜在 bad case</span></div>
       <div class="tg-side-meta">归因 Skill · ${v2Esc(t.attributionSkill || (t.attributionInline ? "历史内联提示词" : "attribute-badcases"))}</div>
       <div class="tg-side-evolvable">可进化潜在 bad case 数量 <b>${evolvableOf(d)}</b><span>（是问题 ${c.isTarget}；未分析 ${c.unanalyzed}）</span></div>
-      ${v2CandidateRuleEntry(t)}
     </div>`;
   }).join('');
   const maxTargetPotential = Math.max(1, ...activeSets.map(d => d.potential));

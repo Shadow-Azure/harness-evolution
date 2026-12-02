@@ -10,11 +10,11 @@ Target cards in the evolution-target overview use a footer row for the per-targe
 
 ## Decision
 
-Turn the entry into a full-row clickable control: a slider icon, a "候选规则" label and a state chip on the left, and the verb action "调整 →" on the right. The chip covers three modes: default (neutral), default plus custom · N sources (purple) and custom only · N sources (blue). A `title` describes the mode and an `aria-label` names the target to adjust. Disabled targets keep the same entry with a lower-contrast chip. The prototype adds examples of all three policies plus a minimal mode-switch dialog so the entry can be clicked; source-level editing inside the dialog keeps the existing implementation and stays out of scope.
+Turn the entry into a full-row clickable control that sits directly with the target title, before the members and stats, and no longer reads as a footer behind a divider: a slider icon, a "候选规则" label and a state chip on the left, and the verb action "调整 →" on the right. The chip covers three modes: default (neutral), default plus custom · N sources (purple) and custom only · N sources (blue). A `title` describes the mode and an `aria-label` names the target to adjust. Disabled targets keep the same entry with a lower-contrast chip. The prototype adds examples of all three policies plus a minimal mode-switch dialog so the entry can be clicked; source-level editing inside the dialog keeps the existing implementation and stays out of scope.
 
 ## Alternatives considered
 
-Rename the button to "调整规则" only: cheapest, but the state stays faint text and the footer stays unclickable, so scanability and hit area remain unsolved. Fold the entry into the "编辑 / 移除" action group and show the policy as a badge beside the title: three actions crowd the card head, the state separates from its action, and the disabled card's action group is already full. Add an explanatory line under every card: the same sentence repeats five times, grows the right column and adds no operability.
+Rename the button to "调整规则" only: cheapest, but the state stays faint text and the footer stays unclickable, so scanability and hit area remain unsolved. Remove only the divider and keep the entry in the card footer: a group of stats and attribution still sits between it and the object title, so it still reads as a footer action. Fold the entry into the "编辑 / 移除" action group and show the policy as a badge beside the title: three actions crowd the card head, the state separates from its action, and the disabled card's action group is already full. Add an explanatory line under every card: the same sentence repeats five times, grows the right column and adds no operability.
 
 ## Consequences
 
