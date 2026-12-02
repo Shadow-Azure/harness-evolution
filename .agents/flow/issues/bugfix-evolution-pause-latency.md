@@ -112,7 +112,7 @@ github:
 
 ## 设计依据
 
-- [07 §5.1.1 协作式暂停](../../../plans/fullstack-design/07-backend-implementation.md#511-协作式暂停)：现行契约明确「当前不可分的模型调用、Git 操作或提交操作可结束；worker 在阶段及批次边界保存产物并退出」。本 issue 要修订这句话的后半段：只有已经提交、无法撤回的外部副作用（远端评测）可以继续；其余在跑的等待应能被取消，而不是等它自然结束。
+- [07 §5.1.1 可取消暂停](../../../plans/fullstack-design/07-backend-implementation.md#511-可取消暂停)：实现前契约明确「当前不可分的模型调用、Git 操作或提交操作可结束；worker 在阶段及批次边界保存产物并退出」。本 issue 要修订这句话的后半段：只有已经提交、无法撤回的外部副作用（远端评测）可以继续；其余在跑的等待应能被取消，而不是等它自然结束。
 - [05 §4.10 用户暂停与继续](../../../plans/fullstack-design/05-api-design.md#用户暂停与继续)：pause/resume 端点、`pause_requested`/`paused` 状态和「当前不可分操作结束并释放 worker 后确认」的现状；实现时同步改为取消语义，并保持重复请求幂等。
 - [07 §6.1 执行器与车道](../../../plans/fullstack-design/07-backend-implementation.md#61-执行器与车道)：单进程 `JobRunner`、lease/heartbeat、停机 drain 与 `interrupted` 恢复；本 issue 复用同一 task 生命周期，不新增队列或 worker 类型。
 - [06 §5.2 evolution_runs](../../../plans/fullstack-design/06-database-design.md#52-evolution_runs)：`control_state`、`pause_requested_at/paused_at/resumed_at` 与 `eval_paused_seconds` 的现有字段；本 issue 不新增 schema，只改变确认时机。
