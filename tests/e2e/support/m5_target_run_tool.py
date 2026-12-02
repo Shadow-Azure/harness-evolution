@@ -34,7 +34,7 @@ async def main() -> None:
                         mode="full",
                         engine_key="full",
                         eval_config={},
-                        target_config_id=args.value,
+                        evolution_object_id=args.value,
                         target_type="skill",
                         target_name="m5-e2e-target",
                         target_version="v2.0.0",
