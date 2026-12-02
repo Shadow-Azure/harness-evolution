@@ -1698,7 +1698,7 @@ export interface paths {
         put?: never;
         /**
          * Pause Run
-         * @description Request a cooperative pause at the next durable checkpoint.
+         * @description Cancel the in-flight job and acknowledge pause after its cleanup.
          */
         post: operations["pause_run_api_workspaces__wid__evolution_runs__run_id__pause_post"];
         delete?: never;

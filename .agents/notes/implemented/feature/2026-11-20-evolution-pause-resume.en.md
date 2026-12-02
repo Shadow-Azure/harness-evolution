@@ -22,4 +22,6 @@ All schedulers, conditional writes, restart recovery, evaluation timeouts and wo
 
 Pause acknowledgement relies on in-process `asyncio` task cancellation; a future multi-process or CI executor must carry cancellation as a durable cross-process signal with a polling fallback. If shutdown cancels terminal bookkeeping, startup recovery's `pending_acknowledgements` confirms `paused`.
 
+Awaiting `asyncio.to_thread` is cancellable, but the Python thread itself cannot be stopped, and its output must not be treated as a committed business fact. Attribution evidence-prefetch tasks created with `create_task` are not cancelled with the case; they only read/cache and do not write run facts. The UI operation label comes from the existing progress stage label, so it identifies the step/turn rather than a push/eval sub-call, and falls back to `当前操作` when absent.
+
 Browser regression protocol requests and HTTP waits require deadlines. Disconnection must settle pending requests and release resources so acceptance cannot wait indefinitely. Stage logs locate timeout boundaries without replacing business assertions. Normal stage images are collected only when retaining artifacts; failure diagnosis remains bounded. Behavioral acceptance does not depend on discarded screenshots that have no image assertions.

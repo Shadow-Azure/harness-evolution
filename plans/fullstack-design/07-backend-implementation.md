@@ -518,7 +518,7 @@ stateDiagram-v2
 
 `status` 映射与前端不推算的约定不变（[05 §3.6](05-api-design.md)）：`range / sessions / potential / attribution / clusters / iteration / final`，进度公式 `5 + M + 1`。历史 V1 run 只由 `build_step_payload` 的兼容分支映射为同样的七步 DTO。
 
-### 5.1.1 协作式暂停
+### 5.1.1 可取消暂停
 
 用户控制状态独立于执行状态：`running → pause_requested → paused → running`。控制服务统一暂停请求、检查点确认及继续入队。暂停事务先持久化意图，同时选出该 run 正在执行的 stage job 与 `attribution_batch` 子 job；事务提交后由进程内 runner 取消这些 task。取消沿当前 await 展开，`claude_cli`、git 子进程与 httpx 请求按各自清理路径收尾，handler 以 `yielded` 完成，`acknowledge` 随即确认 `paused`，不再等待 1800 秒级模型调用或 Git 推送自然结束。已提交、不可撤回的远端评测不取消，只继续观测。检查点保留为协作兜底；`complete`、`interrupt`、`acknowledge` 等终态收尾不被暂停取消吞掉，停机、lease 丢失与显式取消仍走 `interrupted`。确认暂停后不得开始新的外部副作用；其他 run 可以使用 worker。
 

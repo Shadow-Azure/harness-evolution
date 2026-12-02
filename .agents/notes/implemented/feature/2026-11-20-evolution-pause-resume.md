@@ -22,4 +22,6 @@ Status: implemented
 
 暂停确认依赖单进程内的 `asyncio` task 取消；若未来改为多进程或 CI executor，必须把取消改成可跨进程传递的持久信号并保留轮询兜底。终态收尾若被停机取消，启动恢复的 `pending_acknowledgements` 补确认 `paused`。
 
+`asyncio.to_thread` 的 await 可立即取消，但 Python 线程本身不能停，其输出不得当作已提交业务事实；归因 case 内用 `create_task` 起的证据预取 task 也不随 case 取消，只读/缓存、不写 run 事实。UI 的操作名取自既有 progress stage label，粒度是步/轮而不是 push/eval 子调用，不可用时回退「当前操作」。
+
 浏览器回归的协议请求和HTTP等待必须有截止时间；断连应结束待处理请求并释放资源，避免验收无限等待。阶段日志用于定位超时边界，不替代业务断言。正常过程截图仅在显式保留产物时采集，失败诊断仍有界执行；业务验收不依赖生成后即删除、没有图像断言的截图副作用。

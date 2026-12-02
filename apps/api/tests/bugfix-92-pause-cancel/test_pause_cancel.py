@@ -167,6 +167,37 @@ async def test_pause_cancels_a_forever_handler_and_acknowledges_quickly(state: S
         await runner.close()
 
 
+@pytest.mark.parametrize(
+    "kind",
+    ["evolution_prepare", "evolution_advance", "evolution_apply", "evolution_finalize"],
+)
+@pytest.mark.asyncio
+async def test_pause_cancels_each_stage_job_kind(state: State, kind: str) -> None:
+    """Every evolution stage kind shares the same in-flight cancellation path."""
+    run = await _create_run(state.repository, f"run-pause-{kind}")
+    runner, control = _build_runner(state)
+    entered = asyncio.Event()
+
+    async def forever(_job: JobRunRecord) -> Mapping[str, Any]:
+        entered.set()
+        await asyncio.Event().wait()
+        return {}
+
+    runner.register_handler(kind, forever)
+    try:
+        job = await runner.submit(kind=kind, ref_id=run.id, payload={}, created_by=None)
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        requested = await control.pause(run.id, run.workspace_id, "operator")
+        assert requested.control_state == "pause_requested"
+        await _eventually(lambda: _paused_run(state.repository, run.id))
+        terminal = await JobRepository(state.database).get(job.id)
+        assert terminal is not None
+        assert terminal.status == "completed"
+        assert terminal.result == {"runId": run.id, "yielded": True}
+    finally:
+        await runner.close()
+
+
 @pytest.mark.asyncio
 async def test_pause_cancels_prepare_and_its_attribution_child(state: State) -> None:
     """The pause transaction selects both the stage job and its attribution child."""
@@ -321,4 +352,77 @@ async def test_pause_during_terminal_bookkeeping_keeps_the_real_blocked_outcome(
         assert terminal.status == "failed"
     finally:
         release.set()
+        await runner.close()
+
+
+class SlowAckControl(EvolutionControlService):
+    """Hold the pause acknowledgement open so a late cancel can hit it."""
+
+    def __init__(
+        self,
+        repository: EvolutionControlRepository,
+        events: EvolutionRunEventService,
+        schedule: Any,
+        *,
+        entered: asyncio.Event,
+        release: asyncio.Event,
+    ) -> None:
+        super().__init__(repository, events, schedule)
+        self._entered = entered
+        self._release = release
+
+    async def acknowledge(self, run_id: str) -> None:
+        """Signal that the terminal acknowledgement is in flight."""
+        self._entered.set()
+        await self._release.wait()
+        await super().acknowledge(run_id)
+
+
+@pytest.mark.asyncio
+async def test_late_pause_cancel_does_not_interrupt_terminal_acknowledgement(
+    state: State,
+) -> None:
+    """A pause that races a completed job must not strand its acknowledgement."""
+    run = await _create_run(state.repository, "run-pause-ack")
+    started = asyncio.Event()
+    finish = asyncio.Event()
+    ack_entered = asyncio.Event()
+    ack_release = asyncio.Event()
+    runner = JobRunner(JobRepository(state.database), state.bus, run_events=state.events)
+    control = SlowAckControl(
+        EvolutionControlRepository(state.database),
+        state.events,
+        runner.schedule,
+        entered=ack_entered,
+        release=ack_release,
+    )
+    runner.set_evolution_control(control, state.repository)
+
+    async def quickly(_job: JobRunRecord) -> Mapping[str, Any]:
+        started.set()
+        await finish.wait()
+        return {}
+
+    runner.register_handler("evolution_advance", quickly)
+    try:
+        job = await runner.submit(
+            kind="evolution_advance",
+            ref_id=run.id,
+            payload={},
+            created_by=None,
+        )
+        await asyncio.wait_for(started.wait(), timeout=5)
+        # Pause through the repository only, so this test controls exactly when
+        # the late cancel arrives relative to the job's terminal write.
+        requested = await EvolutionControlRepository(state.database).pause(
+            run.id, run.workspace_id, "operator"
+        )
+        assert requested.run.control_state == "pause_requested"
+        finish.set()
+        await asyncio.wait_for(ack_entered.wait(), timeout=5)
+        assert runner.request_pause(run.id, (job.id,)) == 0
+        ack_release.set()
+        await _eventually(lambda: _paused_run(state.repository, run.id))
+    finally:
+        ack_release.set()
         await runner.close()

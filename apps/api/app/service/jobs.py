@@ -706,12 +706,18 @@ class JobRunner:
                 with suppress(asyncio.CancelledError):
                     await heartbeat
                 self._task_meta.pop(job.id, None)
-                self._finalizing.discard(job.id)
                 if current is not None:
                     self._active_tasks.discard(current)
-                terminal = await self.repository.get(job.id)
-                if terminal is not None:
-                    await self._notify_terminal(terminal)
+                try:
+                    terminal = await self.repository.get(job.id)
+                    if terminal is not None:
+                        await self._notify_terminal(terminal)
+                finally:
+                    # Keep the pause cancel off a terminal job until its
+                    # acknowledgement and terminal hook have finished; a
+                    # shutdown cancel in this window falls back to startup
+                    # recovery instead of stranding ``pause_requested``.
+                    self._finalizing.discard(job.id)
 
     async def _paused(self, job: JobRunRecord) -> bool:
         """Report whether the owning run is paused or waiting for this cancel."""
