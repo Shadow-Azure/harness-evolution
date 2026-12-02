@@ -127,12 +127,16 @@ class ReportUrlLocator(_StrictLocator):
 
     @model_validator(mode="after")
     def _require_template(self) -> ReportUrlLocator:
-        """Keep the template a single-placeholder credential-free http(s) URL."""
+        """Keep the template a single-placeholder http(s) URL without userinfo.
+
+        The report's signed query (run/exp/sig) is its authorization, not an
+        injected credential; it stays in the template so refetch can reuse it.
+        """
         if self.template.count("{sessionId}") != 1:
             raise ValueError("template must contain {sessionId} exactly once")
         rendered = self.template.replace("{sessionId}", "x")
-        if http_origin(rendered) is None or urlsplit(rendered).query:
-            raise ValueError("template must be a credential-free http(s) URL")
+        if http_origin(rendered) is None:
+            raise ValueError("template must be an http(s) URL without userinfo")
         return self
 
 

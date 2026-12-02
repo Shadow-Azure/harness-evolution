@@ -312,6 +312,44 @@ async def test_report_source_is_selected_and_frozen(database: Database) -> None:
 
 
 @pytest.mark.asyncio
+async def test_report_source_with_signed_query_persists_report_locator(
+    database: Database,
+) -> None:
+    """A signed report template survives locator construction and payload write."""
+    signed = (
+        "https://trace-a.test/api/sessions/{sessionId}?run=run-1&exp=1796225000&sig=" + "a" * 64
+    )
+    await insert_case(
+        database,
+        bad_case_id="case-signed",
+        session_source={"runtime": "fake-runtime", "sessionUrlTemplate": signed},
+    )
+    fetcher = FakeFetcher(tree={ROOT: ()})
+
+    result = await service(
+        database,
+        global_source=FakeGlobalSource(),
+        fetcher=fetcher,
+    ).run(owner="job-signed", now=now_shanghai())
+
+    assert result.roots_synced == 1
+    assert result.roots_failed == 0
+    assert [call["template"] for call in fetcher.calls] == [signed]
+
+    rows = await payload_rows(database)
+    assert len(rows) == 1
+    assert rows[0]["source_locator"] == {
+        "kind": "report_url",
+        "template": signed,
+        "runtime": "fake-runtime",
+    }
+
+    state = await BadCaseRootSyncRepository(database).get(ROOT)
+    assert state is not None
+    assert state.status == "synced"
+
+
+@pytest.mark.asyncio
 async def test_global_fallback_keeps_the_existing_claude_path(database: Database) -> None:
     """A root without a report source falls back to the global two-endpoint path."""
     await insert_case(database, bad_case_id="case-1")
