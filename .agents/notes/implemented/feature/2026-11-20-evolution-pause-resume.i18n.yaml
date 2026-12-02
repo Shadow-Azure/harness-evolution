@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/notes/implemented/feature/2026-11-20-evolution-pause-resume.md
-2026-11-20-evolution-pause-resume.md: 47e3e62633da64764ae0dd468cdb3a3c6198e5b8
-2026-11-20-evolution-pause-resume.en.md: b0f89b069e6195ab6d3b64d37dac6bf962e009a8
+2026-11-20-evolution-pause-resume.md: ef65bf2e53a35802de32c6f07d3a4a2bbc698956
+2026-11-20-evolution-pause-resume.en.md: 1e9a0005ec6d276549eb29464a10958e09a6f6b4

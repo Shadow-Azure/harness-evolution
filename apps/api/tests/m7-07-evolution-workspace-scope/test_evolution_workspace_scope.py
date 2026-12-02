@@ -597,7 +597,13 @@ async def test_local_writer_holds_target_until_thread_exits(
         values["target_config_id"] = target
         await session.execute(insert(evolution_runs).values(**values))
     service = LocalAttribution(
-        Mock(attribution_package_dir=tmp_path), Mock(), Mock(), scope.database, Mock(), Mock()
+        Mock(attribution_package_dir=tmp_path),
+        Mock(),
+        Mock(),
+        scope.database,
+        Mock(),
+        Mock(),
+        scope.app.state.payload_store,
     )
     item = replace(
         case_input(),
