@@ -46,13 +46,13 @@ github:
 
 | 修改前 · 当前实现（来源单选 + 预览标签筛选） | 修改后 · 选定来源后多选该对象标签（默认全选） |
 | --- | --- |
-| ![修改前 · 候选规则](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/before-candidate-rules.png) | ![修改后 · 候选规则](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/after-candidate-rules.png) |
+| ![修改前 · 候选规则](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence/plans/ui-prototype-v2/evidence/candidate-source-labels/before-candidate-rules.png) | ![修改后 · 候选规则](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence/plans/ui-prototype-v2/evidence/candidate-source-labels/after-candidate-rules.png) |
 
 | 修改前 · 来源卡片与预览标签 | 修改后 · 来源卡片标签多选与预览摘要 |
 | --- | --- |
-| ![修改前 · 来源卡片](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/before-source-field.png) ![修改前 · 预览标签](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/before-tag-filter.png) | ![修改后 · 来源卡片](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/after-source-field.png) ![修改后 · 预览摘要](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/after-tag-filter.png) |
+| ![修改前 · 来源卡片](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence/plans/ui-prototype-v2/evidence/candidate-source-labels/before-source-field.png) ![修改前 · 预览标签](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence/plans/ui-prototype-v2/evidence/candidate-source-labels/before-tag-filter.png) | ![修改后 · 来源卡片](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence/plans/ui-prototype-v2/evidence/candidate-source-labels/after-source-field.png) ![修改后 · 预览摘要](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence/plans/ui-prototype-v2/evidence/candidate-source-labels/after-tag-filter.png) |
 
-[下载单文件交互原型](https://github.com/Shadow-Azure/harness-evolution/blob/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/harness-evolution.html?raw=true)。在浏览器打开后追加 `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`；把 `variant` 改成 `before` 可对照当前实现的基线。修改前截图是按当前实现回填的原型基线，不是生产截图；生产页面在后续实现 issue 合入前保持现状。
+[下载单文件交互原型](https://github.com/Shadow-Azure/harness-evolution/blob/candidate-source-labels-evidence/plans/ui-prototype-v2/harness-evolution.html?raw=true)。在浏览器打开后追加 `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`；把 `variant` 改成 `before` 可对照当前实现的基线。修改前截图是按当前实现回填的原型基线，不是生产截图；生产页面在后续实现 issue 合入前保持现状。
 
 ## 设计依据
 
