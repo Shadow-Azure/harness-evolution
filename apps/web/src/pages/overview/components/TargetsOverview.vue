@@ -321,8 +321,7 @@ function openRules(item: TargetOverviewItem | TargetOverviewDisabledItem) {
 const rulesInvalid = computed(() => {
   const draft = ruleDraft.value;
   if (draft.mode === "default") return false;
-  return !draft.rules?.length || draft.rules.some((rule) =>
-    !rule.name || !rule.types.length || rule.labels?.length === 0);
+  return draft.rules?.some((rule) => rule.labels?.length === 0) ?? false;
 });
 async function saveRules() {
   if (!ruleTarget.value || ruleSaving.value) return;
