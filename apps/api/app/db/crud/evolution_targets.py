@@ -120,7 +120,7 @@ class EvolutionTargetConflict(Exception):
 
 
 class EvolutionTargetMemberConflict(Exception):
-    """One member already belongs to another configuration in this workspace."""
+    """One member is duplicated inside one evolution object."""
 
 
 class EvolutionTargetInUse(Exception):

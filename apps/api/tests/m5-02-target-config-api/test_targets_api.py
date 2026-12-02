@@ -20,7 +20,6 @@ from sqlalchemy import insert, select
 from app.config import DatabaseDialect, Settings
 from app.db.base import Database
 from app.db.crud.evolution_targets import (
-    EvolutionTargetConflict,
     EvolutionTargetInUse,
     EvolutionTargetRecord,
     EvolutionTargetRepository,
@@ -121,9 +120,7 @@ class FakeRepository:
         return tuple(sorted(rows, key=lambda row: (row.workspace_id, row.id)))
 
     async def insert(self, values: Mapping[str, object]) -> EvolutionTargetRecord:
-        """Insert or raise the production conflict type."""
-        if await self.find(str(values["object_type"]), str(values["object_name"])):
-            raise EvolutionTargetConflict
+        """Insert one row; cross-object object pairs may repeat."""
         target_id = f"target-{self.next_id}"
         self.next_id += 1
         row = _record(target_id, values)
@@ -137,17 +134,10 @@ class FakeRepository:
         *,
         workspace_ids: Sequence[str] | None = None,
     ) -> EvolutionTargetRecord:
-        """Replace editable fields or raise the production missing/conflict errors."""
+        """Replace editable fields or raise the production missing error."""
         row = self.rows.get(target_id)
         if row is None or (workspace_ids is not None and row.workspace_id not in workspace_ids):
             raise LookupError("missing")
-        existing = await self.find(
-            str(values["object_type"]),
-            str(values["object_name"]),
-            workspace_ids=(row.workspace_id,),
-        )
-        if existing is not None and existing.id != target_id:
-            raise EvolutionTargetConflict
         row = _record(target_id, values)
         self.rows[target_id] = row
         return row
@@ -709,8 +699,9 @@ async def test_target_routes_preserve_admin_and_error_envelopes(
         json=_write().model_dump(by_alias=True),
     )
     assert created.status_code == 201
-    assert duplicate.status_code == 409
-    assert duplicate.json()["error"]["code"] == "MEMBER_ALREADY_CONFIGURED"
+    assert duplicate.status_code == 201
+    assert duplicate.json()["id"] != created.json()["id"]
+    assert duplicate.json()["objectName"] == created.json()["objectName"]
 
     repository = EvolutionTargetRepository(target_http.database)
     target = await repository.find("skill", "deep-research")
@@ -978,7 +969,7 @@ async def test_invalid_local_target_input_returns_field_and_reason(
 
 
 async def test_create_duplicate_and_update_are_mapped_stably() -> None:
-    """Duplicate create/rename and missing update use the public target errors."""
+    """Cross-object duplicates succeed and a missing update uses the public error."""
     repository = FakeRepository()
     remote = FakeGitRemote()
     service = EvolutionTargetService(repository, remote)
@@ -993,21 +984,21 @@ async def test_create_duplicate_and_update_are_mapped_stably() -> None:
         created_by=None,
     )
 
-    with pytest.raises(AppError) as duplicate:
-        await service.create(_write(), created_by=None)
-    assert duplicate.value.code == ErrorCode.MEMBER_ALREADY_CONFIGURED
+    duplicate = await service.create(_write(), created_by=None)
+    assert duplicate.id != first.id
+    assert duplicate.object_name == first.object_name
 
-    with pytest.raises(AppError) as rename:
-        await service.update(
-            second.id,
-            _write(
-                object_type="skill",
-                object_name=first.object_name,
-                repo_url="ssh://git@git.example.com/agents.git",
-                sub_dir="agents/renamed",
-            ),
-        )
-    assert rename.value.code == ErrorCode.MEMBER_ALREADY_CONFIGURED
+    renamed = await service.update(
+        second.id,
+        _write(
+            object_type="skill",
+            object_name=first.object_name,
+            repo_url="ssh://git@git.example.com/agents.git",
+            sub_dir="agents/renamed",
+        ),
+    )
+    assert renamed.id == second.id
+    assert renamed.object_name == first.object_name
 
     with pytest.raises(AppError) as missing:
         await service.update("missing", _write())
@@ -1392,6 +1383,22 @@ async def test_multi_member_payload_round_trips_and_reports_member_conflicts(
     ]
     assert [member["matchByName"] for member in body["members"]] == [True, False]
 
+    reused = _project_payload()
+    reused.pop("objectType")
+    reused.pop("objectName")
+    reused.pop("subDir")
+    reused["members"] = [
+        {
+            "objectType": "skill",
+            "objectName": "code-review",
+            "subDir": "skills/code-review",
+        },
+    ]
+    accepted = await target_http.admin.post("/api/evolution/targets", json=reused)
+    assert accepted.status_code == 201
+    assert accepted.json()["id"] != body["id"]
+    assert [member["objectName"] for member in accepted.json()["members"]] == ["code-review"]
+
     duplicate = _project_payload()
     duplicate["members"] = [
         {
@@ -1399,11 +1406,16 @@ async def test_multi_member_payload_round_trips_and_reports_member_conflicts(
             "objectName": "code-review",
             "subDir": "skills/code-review",
         },
+        {
+            "objectType": "skill",
+            "objectName": "code-review",
+            "subDir": "skills/code-review-v2",
+        },
     ]
     conflict = await target_http.admin.post("/api/evolution/targets", json=duplicate)
-    assert conflict.status_code == 409
-    assert conflict.json()["error"]["code"] == "MEMBER_ALREADY_CONFIGURED"
-    assert conflict.json()["error"]["details"]["field"] == "members[0].objectName"
+    assert conflict.status_code == 422
+    assert conflict.json()["error"]["code"] == "REPO_INVALID"
+    assert conflict.json()["error"]["details"]["reason"] == "member_duplicated"
 
     one_member = _project_payload()
     one_member.pop("objectType")

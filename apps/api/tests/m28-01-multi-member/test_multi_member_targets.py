@@ -14,6 +14,7 @@ from app.config import DatabaseDialect, Settings
 from app.db.base import Database
 from app.db.crud.evolution import EvolutionRepository
 from app.db.crud.evolution_targets import (
+    EvolutionTargetMemberConflict,
     EvolutionTargetMemberRecord,
     EvolutionTargetRepository,
 )
@@ -95,7 +96,7 @@ def _write(*names: str) -> EvolutionTargetWrite:
 
 
 @pytest.mark.asyncio
-async def test_repository_round_trips_members_and_allows_cross_object_reuse(
+async def test_repository_allows_cross_object_member_reuse_and_keeps_per_object_uniqueness(
     tmp_path: Path,
 ) -> None:
     """One object stores N members and a member may belong to several objects."""
@@ -154,6 +155,11 @@ async def test_repository_round_trips_members_and_allows_cross_object_reuse(
                         "object_name": "code-review",
                         "sub_dir": "skills/code-review",
                     },
+                    {
+                        "object_type": "skill",
+                        "object_name": "deep-research",
+                        "sub_dir": "skills/deep-research",
+                    },
                 ],
             },
         )
@@ -162,6 +168,37 @@ async def test_repository_round_trips_members_and_allows_cross_object_reuse(
             created.id,
             reused.id,
         }
+        assert {row.id for row in await repository.find_all("skill", "deep-research")} == {
+            created.id,
+            reused.id,
+        }
+
+        with pytest.raises(EvolutionTargetMemberConflict):
+            await repository.insert(
+                {
+                    "repo_url": "https://git.example.com/duplicate.git",
+                    "default_ref": "main",
+                    "validation_project_id": "val",
+                    "test_project_id": "test",
+                    "primary_metric_key": "resolved_rate",
+                    "enabled": True,
+                    "object_type": "skill",
+                    "object_name": "writer",
+                    "sub_dir": "skills/writer",
+                    "members": [
+                        {
+                            "object_type": "skill",
+                            "object_name": "writer",
+                            "sub_dir": "skills/writer",
+                        },
+                        {
+                            "object_type": "skill",
+                            "object_name": "writer",
+                            "sub_dir": "skills/writer-v2",
+                        },
+                    ],
+                },
+            )
 
         updated = await repository.update(
             created.id,
@@ -202,7 +239,7 @@ async def test_repository_round_trips_members_and_allows_cross_object_reuse(
                 .scalars()
                 .all(),
             )
-        assert remaining == [reused.id]
+        assert set(remaining) == {reused.id}
         assert await repository.delete(reused.id) is True
         async with database.session() as session:
             count = (
@@ -216,10 +253,10 @@ async def test_repository_round_trips_members_and_allows_cross_object_reuse(
 
 
 @pytest.mark.asyncio
-async def test_target_service_rejects_duplicate_members_and_reports_member_fields(
+async def test_target_service_allows_cross_object_reuse_and_rejects_duplicate_members(
     tmp_path: Path,
 ) -> None:
-    """The service deduplicates members and anchors global conflicts to one row."""
+    """The service allows member reuse and anchors same-object duplicates."""
     database = create_database(_settings(tmp_path))
     await database.start()
     await upgrade_database(database)
@@ -232,10 +269,9 @@ async def test_target_service_rejects_duplicate_members_and_reports_member_field
             "code-review",
         ]
 
-        with pytest.raises(Exception) as duplicate:
-            await service.create(_write("code-review"), created_by=None)
-        assert getattr(duplicate.value, "code", None) == "MEMBER_ALREADY_CONFIGURED"
-        assert getattr(duplicate.value, "details", {}).get("field") == ("members[0].objectName")
+        reused = await service.create(_write("code-review"), created_by=None)
+        assert reused.id != first.id
+        assert [member.object_name for member in reused.members] == ["code-review"]
 
         with pytest.raises(Exception) as local_duplicate:
             await service.create(_write("writer", "writer"), created_by=None)
@@ -623,9 +659,9 @@ async def test_service_freezes_every_member_and_exposes_previews(tmp_path: Path)
         assert created.members[1].definition is not None
         assert created.members[1].definition.path == "skills/writer/SKILL.md"
 
-        with pytest.raises(Exception) as blank:
-            await service.create(_write("deep-research"), created_by=None)
-        assert getattr(blank.value, "details", {}).get("field") == "members[0].objectName"
+        reused = await service.create(_write("deep-research"), created_by=None)
+        assert reused.id != created.id
+        assert [member.object_name for member in reused.members] == ["deep-research"]
 
         updated = await service.update(
             created.id,
@@ -653,7 +689,7 @@ async def test_service_freezes_every_member_and_exposes_previews(tmp_path: Path)
         assert getattr(missing.value, "status_code", None) == 404
 
         with pytest.raises(Exception) as disabled:
-            await service.enabled_config_by_id(created.id)
+            await service.enabled_object_by_id(created.id)
         assert getattr(disabled.value, "code", None) == "TARGET_NOT_CONFIGURED"
 
         versions = await service.versions(created.id)

@@ -190,9 +190,9 @@ async def create_run(
     scope = await visible_workspace_ids(request)
     targets = targets_from(request)
     if body.target_id is not None:
-        config = await targets.enabled_config_by_id(body.target_id, workspace_ids=scope)
+        config = await targets.enabled_object_by_id(body.target_id, workspace_ids=scope)
     elif body.target_type is not None and body.target_name is not None:
-        config = await targets.enabled_config(
+        config = await targets.enabled_object(
             body.target_type,
             body.target_name,
             workspace_ids=scope,

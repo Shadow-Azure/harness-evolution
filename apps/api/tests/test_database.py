@@ -58,7 +58,6 @@ from app.db.crud.bad_case_sync import BadCaseRootSyncRepository
 from app.db.crud.bad_cases import BadCaseRepository
 from app.db.crud.evolution import EvolutionRepository
 from app.db.crud.evolution_targets import (
-    EvolutionTargetConflict,
     EvolutionTargetRepository,
     ModelUsageRecord,
 )
@@ -2603,19 +2602,24 @@ async def test_mysql_evolution_target_repository_contract() -> None:
         ]
         assert await repository.find("skill", "a-skill") == skill_target
 
-        with pytest.raises(EvolutionTargetConflict):
-            await repository.insert(
-                {
-                    "object_type": "skill",
-                    "object_name": "a-skill",
-                    "repo_url": "https://git.example.com/duplicate.git",
-                    "sub_dir": "skills/duplicate",
-                    "default_ref": "main",
-                    "validation_project_id": "val-default",
-                    "test_project_id": "test-default",
-                    "enabled": True,
-                },
-            )
+        duplicate = await repository.insert(
+            {
+                "object_type": "skill",
+                "object_name": "a-skill",
+                "repo_url": "https://git.example.com/duplicate.git",
+                "sub_dir": "skills/duplicate",
+                "default_ref": "main",
+                "validation_project_id": "val-default",
+                "test_project_id": "test-default",
+                "enabled": True,
+            },
+        )
+        assert duplicate.id != skill_target.id
+        assert {row.id for row in await repository.find_all("skill", "a-skill")} == {
+            skill_target.id,
+            duplicate.id,
+        }
+        assert await repository.delete(duplicate.id) is True
 
         updated = await repository.update(
             skill_target.id,

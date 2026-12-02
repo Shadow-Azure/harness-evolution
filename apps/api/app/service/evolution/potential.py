@@ -1345,12 +1345,12 @@ class PotentialPreviewService:
     ) -> tuple[MatchCondition, EvolutionTargetRecord]:
         """Validate the target/window and resolve the version and day bounds."""
         if body.target_id is not None:
-            config = await self._targets.enabled_config_by_id(
+            config = await self._targets.enabled_object_by_id(
                 body.target_id,
                 workspace_ids=(workspace_id,),
             )
         elif body.target_type is not None and body.target_name is not None:
-            config = await self._targets.enabled_config(
+            config = await self._targets.enabled_object(
                 body.target_type,
                 body.target_name,
                 workspace_ids=(workspace_id,),
