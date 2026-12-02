@@ -14,15 +14,13 @@ priority: P2
 status: ready
 scope:
   - apps/api/alembic/**
-  - apps/api/app/db/**
-  - apps/api/app/service/**
-  - apps/api/app/api/**
-  - apps/api/app/errors.py
+  - apps/api/app/**
   - apps/api/tests/**
   - apps/web/src/**
   - packages/contracts/**
   - tests/**
-  - plans/fullstack-design/18-multi-member-evolution-target.md
+  - plans/fullstack-design/**
+  - plans/ui-prototype-v2/**
   - .agents/**
 adr: []
 github:
