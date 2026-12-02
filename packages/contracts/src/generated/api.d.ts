@@ -2506,6 +2506,22 @@ export interface components {
              * @default 0
              */
             evidenceCoverageRate: number;
+            /** Evidenceskipreasons */
+            evidenceSkipReasons?: {
+                [key: string]: number;
+            };
+            /**
+             * Evidenceskipped
+             * @default 0
+             */
+            evidenceSkipped: number;
+            /** Evidenceskips */
+            evidenceSkips?: components["schemas"]["AttributionSkippedCaseView"][];
+            /**
+             * Evidenceskipstruncated
+             * @default 0
+             */
+            evidenceSkipsTruncated: number;
             /** Executor */
             executor: string;
             /**
@@ -2887,6 +2903,18 @@ export interface components {
         AttributionSkillStateWrite: {
             /** Enabled */
             enabled: boolean;
+        };
+        /**
+         * AttributionSkippedCaseView
+         * @description One bounded reason why a case's evidence could not be fetched.
+         */
+        AttributionSkippedCaseView: {
+            /** Badcaseid */
+            badCaseId: string;
+            /** Detail */
+            detail: string;
+            /** Reason */
+            reason: string;
         };
         /**
          * AttributionTargetRef
@@ -3776,7 +3804,7 @@ export interface components {
              * Eventtype
              * @enum {string}
              */
-            eventType: "run_created" | "prepare_started" | "sessions_linked" | "potential_computed" | "attribution_created" | "attribution_reused" | "workspace_prepared" | "clusters_created" | "ai_agent_call" | "degraded" | "step_advanced" | "run_pause_requested" | "run_paused" | "run_continued" | "run_blocked" | "run_resumed" | "final_completed" | "run_failed" | "run_interrupted" | "job_recovered" | "candidate_committed" | "candidate_pushed" | "eval_submitted" | "eval_polled" | "eval_completed" | "eval_failed" | "eval_timeout" | "cluster_accepted" | "cluster_rejected" | "push_started" | "push_retry_scheduled" | "push_succeeded" | "push_failed";
+            eventType: "run_created" | "prepare_started" | "sessions_linked" | "potential_computed" | "attribution_created" | "attribution_reused" | "attribution_skipped" | "workspace_prepared" | "clusters_created" | "ai_agent_call" | "degraded" | "step_advanced" | "run_pause_requested" | "run_paused" | "run_continued" | "run_blocked" | "run_resumed" | "final_completed" | "run_failed" | "run_interrupted" | "job_recovered" | "candidate_committed" | "candidate_pushed" | "eval_submitted" | "eval_polled" | "eval_completed" | "eval_failed" | "eval_timeout" | "cluster_accepted" | "cluster_rejected" | "push_started" | "push_retry_scheduled" | "push_succeeded" | "push_failed";
             /** Jobid */
             jobId: string | null;
             /**
