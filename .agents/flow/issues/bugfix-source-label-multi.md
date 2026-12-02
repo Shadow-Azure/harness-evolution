@@ -1,4 +1,4 @@
-# 潜在 bad case 候选规则的来源支持多选 label（默认全选）
+# 潜在 bad case 候选规则的来源支持按对象标签多选（默认全选）
 
 [English](bugfix-source-label-multi.en.md) | 中文
 
@@ -22,83 +22,80 @@ github:
 
 ## 背景
 
-进化对象总览的「潜在 bad case 候选规则」弹窗里，每条来源规则只能选一个「来源名称」（Skill 或 Agent），要覆盖多个来源就得重复添加规则。用户希望在配置来源时改用 label 多选，默认全选，再逐项取消；这样一条规则可以先覆盖全部来源，再缩小范围。
+进化对象总览的「潜在 bad case 候选规则」弹窗里，每条来源规则现在只能按来源对象（Skill/Agent）、上报类型和轨迹顺序筛选。弹窗右侧的「标签」筛选虽然已经多选并默认全部，但只影响预览，不写入规则。用户希望选中来源对象后，可以多选该对象相关的上报标签，默认全选，让候选范围按标签收窄。
 
-这里的「来源 label」指当前工作区已有上报记录的对象名称（`bad_cases.object_name`，Skill/Agent），不是 bad case 的上报标签（`catalog_label` / `metaData.label`）。两者在弹窗右侧的「来源已上报的 bad case」面板里同时出现，容易混淆，本 issue 在现状核实里分开说明。
+这里的「标签」是 bad case 的上报标签（`catalog_label` / `metaData.label`，含无标签），不是来源对象名称。截图里的「标签：全部 / 无标签」就是这一维度；当前它只过滤右侧列表，不影响保存后的候选规则。
 
 ## 目标
 
-- 把候选规则中的「来源名称」单选改为 label 多选；新增来源默认勾选当前类型下全部可用 label。
-- 多选结果与上报类型、轨迹顺序组合后仍按现有单来源规则语义执行；保存时不改变匹配口径。
-- 保留逐来源查看上报记录；多选后默认展示全部所选来源的并集，并可切到单个来源。
-- 右侧「上报标签」筛选保持多选语义，并把「默认全部」显式表达为全部标签选中 + 全选/清空。
+- 在来源规则中，选定来源对象后增加该对象关联标签的多选；选项来自该对象在当前时间窗、当前上报类型下的上报。
+- 新增规则默认全选这些标签（含无标签）；可逐项取消、全选、清空；至少保留一个。
+- 标签写入候选规则并参与候选匹配；未设置标签时等同于全部，兼容已有策略。
+- 右侧「来源已上报的 bad case」按规则标签过滤；不再保留独立的第二个标签筛选，避免两处状态不一致。
 - 只交付原型、设计说明、issue 与 Agent Note；生产前端与后端实现由后续 issue 承接。
 
 ## 现状核实
 
-- 代码：`SourceRule` 的 `name` 是单个字符串（`apps/api/app/service/evolution/candidate_policy.py`），候选规则弹窗的「来源名称」是单选 `ElSelect`（`apps/web/src/pages/evolution/targets/components/CandidateRules.vue`），保存时每条规则只对应一个来源。
-- 代码：同一弹窗右侧的「标签」筛选已经把选中项放在数组里，点击多个标签取并集，默认空数组等于全部标签（`CandidateRules.vue` 的 `labels` / `toggleTag`）。它只影响上报列表的显示，不写入候选规则。
-- 代码：工作空间总览的「bad case 上报来源」已有多选控件 `SourceMultiSelect.vue`，带搜索、全选、清空，空选等于全部来源；这是本次要复用的交互参照。
-- 生产：用户提供的截图里「来源名称」仍是「Agent · claude-code」单选；右侧「标签」只有「全部 / 无标签」，因为该来源在该时段的上报都没有标签。截图不能证明多标签时是否可多选，代码确认可以。
-- 结论：来源 label 多选与默认全选尚未支持；上报标签多选已经支持，但只是预览筛选，不是规则范围。本 issue 设计前者，并把后者的默认全部状态做显式化。
+- 代码：`SourceRule` 目前只有 `kind`、`name`、`types`、`relation`，没有标签字段（`apps/api/app/service/evolution/candidate_policy.py`）。
+- 代码：候选规则弹窗的右侧「标签」筛选把选中项放在数组里，点击多个标签取并集，默认空数组等于全部标签（`CandidateRules.vue` 的 `labels` / `toggleTag`）。它只过滤预览列表，不写入规则，也不影响候选匹配。
+- 代码：预览端点 `candidate-source-reports` 已经支持 `labels` 与 `unlabelled` 参数，`_report_label` 统一读取 `catalog_label` 与直接上报的 `metaData.label`（`apps/api/app/db/crud/candidate_sources.py`）；标签词表可以直接复用。
+- 生产：用户提供的截图里来源名称仍是「Agent · claude-code」单选，右侧「标签」为「全部 / 无标签」；这证明标签筛选已经存在，但它只是预览筛选，规则本身没有标签范围。
+- 结论：规则级的对象标签多选尚未支持；预览级标签多选已经支持。本 issue 把标签从预览筛选提升为来源规则字段，并让预览跟随规则。
 
 ## 前端原型对比
 
-| 修改前 · 按当前实现回填的原型基线（来源单选） | 修改后 · 来源 label 多选，默认全选 |
+| 修改前 · 当前实现（来源单选 + 预览标签筛选） | 修改后 · 选定来源后多选该对象标签（默认全选） |
 | --- | --- |
-| ![修改前 · 来源单选](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da54bf7d25f1f146e64a6e9c1556c7460c1a1ed4/plans/ui-prototype-v2/evidence/candidate-source-labels/before-candidate-rules.png) | ![修改后 · 来源 label 多选](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da54bf7d25f1f146e64a6e9c1556c7460c1a1ed4/plans/ui-prototype-v2/evidence/candidate-source-labels/after-candidate-rules.png) |
+| ![修改前 · 候选规则](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/before-candidate-rules.png) | ![修改后 · 候选规则](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/after-candidate-rules.png) |
 
-| 修改前 · 来源字段与上报标签 | 修改后 · 来源字段与上报标签 |
+| 修改前 · 来源卡片与预览标签 | 修改后 · 来源卡片标签多选与预览摘要 |
 | --- | --- |
-| ![修改前 · 来源字段](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da54bf7d25f1f146e64a6e9c1556c7460c1a1ed4/plans/ui-prototype-v2/evidence/candidate-source-labels/before-source-field.png) ![修改前 · 上报标签](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da54bf7d25f1f146e64a6e9c1556c7460c1a1ed4/plans/ui-prototype-v2/evidence/candidate-source-labels/before-tag-filter.png) | ![修改后 · 来源字段](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da54bf7d25f1f146e64a6e9c1556c7460c1a1ed4/plans/ui-prototype-v2/evidence/candidate-source-labels/after-source-field.png) ![修改后 · 上报标签](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da54bf7d25f1f146e64a6e9c1556c7460c1a1ed4/plans/ui-prototype-v2/evidence/candidate-source-labels/after-tag-filter.png) |
+| ![修改前 · 来源卡片](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/before-source-field.png) ![修改前 · 预览标签](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/before-tag-filter.png) | ![修改后 · 来源卡片](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/after-source-field.png) ![修改后 · 预览摘要](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/after-tag-filter.png) |
 
-[下载单文件交互原型](https://github.com/Shadow-Azure/harness-evolution/blob/da54bf7d25f1f146e64a6e9c1556c7460c1a1ed4/plans/ui-prototype-v2/harness-evolution.html?raw=true)。在浏览器打开后追加 `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`；把 `variant` 改成 `before` 可对照当前实现的基线。修改前截图是按当前实现回填的原型基线，不是生产截图；生产页面在后续实现 issue 合入前保持单选。
+[下载单文件交互原型](https://github.com/Shadow-Azure/harness-evolution/blob/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/harness-evolution.html?raw=true)。在浏览器打开后追加 `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`；把 `variant` 改成 `before` 可对照当前实现的基线。修改前截图是按当前实现回填的原型基线，不是生产截图；生产页面在后续实现 issue 合入前保持现状。
 
 ## 设计依据
 
 - [接口设计 §4.20](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/05-api-design.md#420-自进化预览与启动v2)：自进化预览与启动的候选策略入口。
 - [数据库设计 §7.5](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/06-database-design.md#75-v2-口径空间--触发点--潜在--归因三态)：空间、触发点与潜在 bad case 的判定口径。
 - [V2 设计说明 §5.3](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/design-v2.md#53-双视角bad-case--进化对象)：进化对象总览与候选规则的交互边界。
-- [候选来源 Agent Note](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/implemented/feature/2026-11-26-target-candidate-sources.md)：对象级候选来源的数据与交互边界。
-- [#625](https://github.com/Shadow-Azure/harness-evolution/issues/625)：候选来源规则的既有能力、逐来源查看与标签多选语义。
+- [候选来源 Agent Note](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/implemented/feature/2026-11-26-target-candidate-sources.md)：对象级候选来源、逐来源上报与标签读取的既有边界。
+- [#625](https://github.com/Shadow-Azure/harness-evolution/issues/625)：候选来源规则与预览标签筛选的既有能力。
 
 ## 设计方案
 
-**推荐方案：界面多选，保存时展开为多条单来源规则；接口与存储不变。**
+**推荐方案：把标签变成 `SourceRule` 的持久字段，预览复用同一组标签。**
 
-- 来源 label 列表来自现有 `candidate-sources` 返回：按 `kind` 过滤当前工作区、当前时间窗内有上报的 Skill/Agent 名称，并显示 self/discovery 计数。新增规则默认勾选该 `kind` 下全部 label；切换 `kind` 时重置为新类型的全部 label。
-- 每个来源规则卡片展示「来源 label」多选、已选数量、全选/清空和逐项计数。至少保留一个 label；清空后禁用保存并提示。已保存规则里的名称若在当前时间窗没有上报，仍显示为已选并标注「当前时段无上报」，避免静默丢失配置。
-- 保存时把一张卡片的 N 个 label 展开为 N 条现有 `SourceRule`（`name` 各取一个 label，`types` 与 `relation` 相同），按 `(kind, name, types, relation)` 去重。这样匹配器、`policy_version`、历史快照与权限校验都不需要改；同一组 label 保存两次得到同一组规则。
-- 读取时按 `(kind, types, relation)` 把已保存的多条单来源规则聚合成一张卡片；只有一条时退化为单 label 选中。类型或轨迹顺序不同的规则不会被强行合并。
-- 「查看 badcase」对多选卡片默认展示全部所选来源的并集：前端并行调用现有 `candidate-source-reports`（每个 label 一次），按创建时间合并并保留 `sourceTotal`/`labels` 的并集；也可切到单个来源查看分页。单条规则 label 数设上限（建议 20），超出时提示拆分为多条规则。
-- 右侧「上报标签」筛选保持现有数组语义；默认全部时所有标签 chip 显示为选中态，并提供全选/清空。它仍只影响预览显示，不进入规则。
-- 兼容：现有单来源策略无需迁移；`name` 字段继续存在；`policy_version` 对同一组展开规则保持稳定。若未来需要一条规则级的来源集合，再评估 `names: string[]` 契约，不在本次范围。
-
-**放弃的方案：** 直接把 `SourceRule.name` 改成 `names: string[]`。它表达更直接，但要同时改契约、生成类型、匹配、校验、版本哈希和历史策略读取，收益只是省掉读取时的聚合；本次先用界面层展开，等出现跨来源规则级语义（例如组级顺序约束）再升级。
+- 数据：`SourceRule` 增加 `labels: list[str | None] | None = None`。`None` 表示全部标签（含无标签，默认，兼容旧策略）；`[]` 表示未选择（保存时拒绝）；显式列表保存 `catalog_label` / `metaData.label` 值，`None` 元素代表无标签。标签精确匹配，大小写敏感，与预览端点现有语义一致。
+- 契约：候选策略 JSON 增加 `labels`，不需要数据库迁移（策略保存在 JSON 列）；更新 Pydantic 模型、OpenAPI 与生成类型。`policy_version` 序列化时排除为 `None` 的 `labels`，使旧策略的版本哈希保持稳定；显式标签改变版本，历史 run 仍读自己的策略快照。
+- 匹配：复用 `_report_label` 表达式；`labels is None` 不加条件；否则按 `label.in_(非空标签)` 或 `label.is_(None)`（列表含 `None` 时）过滤。`types`、`relation` 与来源对象身份不变。
+- 界面：来源对象仍是单选；选定对象后，在来源卡片内展示该对象在当前时间窗、当前上报类型下的标签（含无标签）及条数，默认全选。支持全选/清空/逐项取消；切换来源对象或上报类型时重置为新集合的全选。右侧预览按规则标签过滤，只保留类型筛选；原来的标签筛选行改为只读摘要，避免两处状态。
+- 兼容：旧策略没有 `labels` 读取为 `None`，行为与现在一致；显式子集不会自动包含以后新增的标签，想始终包含全部时保留「全选」（`None`）。
+- 放弃的方案：把来源名称做多选。它改变的是来源对象集合，不是标签维度，和用户要的「选定对象后选该对象的标签」不符；前端只做预览筛选也不行，因为候选匹配不会变；单独新增标签词表端点没有必要，预览端点已经返回标签。
 
 ## 实现内容
 
 - 原型 `plans/ui-prototype-v2/harness-evolution.html`：
-  - 新增 `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after` 演示；`variant=before` 按当前实现回填单选基线。
-  - 修改前：来源名称单选，右侧标签筛选为「全部 / 无标签」。
-  - 修改后：来源 label 复选列表默认全选，带已选计数、全选/清空、self/discovery 计数和至少一项校验；右侧来源标题聚合为「3 个来源」，标签筛选全部选中并带全选/清空；上报列表展示来源名。
-  - 保存演示把多选展开为多条单来源规则，并提示展开条数；不连接后端。
-- 设计说明 `plans/ui-prototype-v2/design-v2.md`：在进化对象总览小节记录来源 label 多选、默认全选、保存展开与标签筛选的默认全部状态。
+  - 新增 `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after` 演示；`variant=before` 按当前实现回填基线。
+  - 修改前：来源名称单选，右侧「标签」筛选为多选预览（全部 / review / tool-use / 无标签）。
+  - 修改后：来源名称单选；来源卡片内新增「标签」多选，默认全选，带已选计数、全选/清空、每个标签的条数和至少一项校验；切换来源或上报类型时重置为全选。右侧预览按规则标签过滤，标签行改为「标签：全部 / 子集」的只读摘要，并提示「在来源规则中调整」。
+  - 保存演示提示保存的标签范围；不连接后端。
+- 设计说明 `plans/ui-prototype-v2/design-v2.md`：记录来源卡片的标签多选、默认全选、预览跟随规则与只读摘要。
 - 新增 issue 三件套与 proposed Agent Note；截图证据放 `plans/ui-prototype-v2/evidence/candidate-source-labels/`，附可复跑的 `capture.mjs`。
 - 不改 `apps/**`、`packages/contracts/**`、数据库或匹配实现。
 
 ## 实施步骤
 
-1. 先按当前实现补齐来源单选与右侧标签筛选，截取修改前基线。
-2. 实现来源 label 多选、默认全选、全选/清空、类型切换重置与校验；补齐右侧并集与标签全选状态。
+1. 先按当前实现补齐来源单选与右侧标签预览筛选，截取修改前基线。
+2. 实现来源卡片内的标签多选、默认全选、全选/清空、对象/类型切换重置与校验；右侧预览改为按规则标签过滤并显示只读摘要。
 3. 用同一视口、主题与数据状态截取修改后对照，检查 1280px 与 1440px 不溢出。
 4. 补设计说明、Agent Note、issue 正文与截图，运行文档、流程与门禁自测试。
 
 ## 依赖与交付边界
 
-- 依赖：[#625](https://github.com/Shadow-Azure/harness-evolution/issues/625) 已提供对象级候选来源、逐来源上报与标签筛选。与 #720 的入口重设计互不阻塞；本次弹窗内容可嵌入任一入口。
+- 依赖：[#625](https://github.com/Shadow-Azure/harness-evolution/issues/625) 已提供对象级候选来源、逐来源上报与标签读取；预览端点已有 `labels`/`unlabelled` 参数。
 - 交付边界：只交付原型、设计说明、issue 与 Agent Note；不实现生产前端/后端，不改接口、迁移、匹配器或历史数据。
-- 非目标：不改变来源 label 的精确匹配口径，不引入模糊搜索或跨空间来源，不重做上报类型/轨迹顺序，不把上报标签筛选变成规则范围。
+- 非目标：不改变来源对象单选、上报类型、轨迹顺序与标签精确匹配口径；不重做入口、图表或运行详情。
 
 ## 独立验证
 
@@ -111,17 +108,18 @@ pnpm verify:docs
 pnpm test:gates
 ```
 
-- `capture.mjs` 生成同视口、同主题、同数据状态的修改前/修改后 PNG；修改前是原型按实现回填的基线，修改后是多选设计。
-- 打开 `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`：来源 label 默认勾选 3/3；取消一个后计数变为 2/3、右侧标题与列表同步收窄；清空后保存禁用并提示至少选一个；切换来源类型后重置为新类型的全部 label。
-- 右侧「标签」在修改后默认全部选中；全选/清空可切换；上报列表的来源名与所选 label 一致。
-- 1280px 与 1440px 视口下弹窗不横向溢出，来源列表与上报卡片可滚动，键盘可聚焦复选框与全选/清空按钮。
+- `capture.mjs` 生成同视口、同主题、同数据状态的修改前/修改后 PNG；修改前是原型按实现回填的基线，修改后是标签多选设计。
+- 打开 `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`：来源为 claude-code 时标签默认全选 3/3（review 2 条、tool-use 1 条、无标签 2 条），右侧显示 5 条；取消 review 后变 2/3、右侧变 3 条；清空后保存禁用并提示至少选一个；全选恢复 5 条。
+- 切换来源到 Explore 后标签重置为 review / tool-use / 无标签全选，右侧显示 3 条；取消 discovery 后标签集合与右侧同步收窄。
+- 修改前：右侧「标签」可多选过滤预览，但来源卡片没有标签字段，保存不会带上标签。
+- 1280px 与 1440px 视口下弹窗不横向溢出，来源卡片与上报列表可滚动，键盘可聚焦标签复选框与全选/清空按钮。
 
 ## 验收标准
 
-- 新增来源默认勾选当前类型下全部可用 label，可逐项取消、全选、清空；至少一个 label 才能保存。
-- 多选保存后展开为多条单来源规则，匹配语义、`types`、`relation` 与现有规则一致；同一组 label 重复保存不产生重复规则。
-- 已有单来源规则读取为单 label 选中；当前时段无上报的历史 label 仍保留并标注，不静默丢失。
-- 右侧来源标题与上报列表反映所选 label 的并集；上报标签筛选保持多选，默认全部时所有标签选中，全选/清空可用。
+- 选定来源对象后，来源卡片展示该对象相关的标签（含无标签）与条数，默认全选；可逐项取消、全选、清空；至少一个标签才能保存。
+- 标签写入规则；未设置等同于全部，旧策略无需迁移；显式标签子集参与候选匹配并在预览中生效。
+- 切换来源对象或上报类型时标签重置为新集合的全选，不保留上一个对象的标签。
+- 右侧预览按规则标签过滤，只保留类型筛选；标签行是只读摘要，不再出现第二个可保存的标签状态。
 - 修改前后截图为同一视口、主题与数据状态，明确标注基线；生产实现未改动。
 - `pnpm lint:docs`、`pnpm verify:flow`、`pnpm verify:docs`、`pnpm test:gates` 通过，原型控制台无错误。
 

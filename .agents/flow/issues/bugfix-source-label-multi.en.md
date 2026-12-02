@@ -1,4 +1,4 @@
-# Multi-select source labels in potential bad-case candidate rules (all selected by default)
+# Multi-select an object's report labels in potential bad-case candidate rules (all selected by default)
 
 English | [中文](bugfix-source-label-multi.md)
 
@@ -22,83 +22,80 @@ github:
 
 ## Background
 
-In the evolution-target overview's "potential bad-case candidate rules" dialog, each source rule selects a single "source name" (Skill or Agent). Covering several sources requires adding a rule per source. The user wants the source field to be a multi-select label set, all selected by default, then narrowed by deselecting; one rule can start from all sources and shrink.
+In the evolution-target overview's "potential bad-case candidate rules" dialog, each source rule currently filters only by source object (Skill/Agent), report types and trace relation. The dialog's right-hand "label" filter is already multi-select and defaults to all, but it only affects the preview and is never saved into the rule. The user wants to select a source object, then multi-select the report labels related to that object, all selected by default, so the candidate scope narrows by label.
 
-Here "source label" means the name of an object that already has reports in the current workspace (`bad_cases.object_name`, Skill/Agent), not the bad case's report label (`catalog_label` / `metaData.label`). Both appear in the dialog's right-hand "bad cases already reported by this source" panel, so the current-state section separates them.
+Here "label" means the bad case's report label (`catalog_label` / `metaData.label`, including unlabelled), not the source object name. The "label: all / unlabelled" row in the screenshot is this dimension; today it only filters the right-hand list and does not affect the saved candidate rule.
 
 ## Goals
 
-- Replace the single-select "source name" in candidate rules with multi-select labels; a new source rule selects every available label of the current kind by default.
-- Keep the existing single-source rule semantics for the selected labels combined with report types and trace relation; saving must not change matching criteria.
-- Keep per-source report inspection; a multi-label rule shows the union of its sources by default and can switch to one source.
-- Keep the right-hand report-label filter multi-select and make "all by default" explicit with every label selected plus select-all/clear.
+- After a source object is selected in a source rule, add a multi-select of the labels related to that object; options come from that object's reports in the current window and selected report types.
+- A new rule selects all these labels (including unlabelled) by default; users can deselect, select all, clear, and must keep at least one.
+- Save labels into the candidate rule and apply them to candidate matching; no label setting means all, compatible with existing policies.
+- Filter the right-hand "bad cases already reported by this source" preview by the rule labels; remove the separate second label filter so two states cannot diverge.
 - Deliver only the prototype, design note, issue and Agent Note; production frontend and backend implementation follows in a later issue.
 
 ## Current state
 
-- Code: `SourceRule.name` is a single string (`apps/api/app/service/evolution/candidate_policy.py`), and the candidate-rules dialog's "source name" is a single `ElSelect` (`apps/web/src/pages/evolution/targets/components/CandidateRules.vue`); each saved rule maps to one source.
-- Code: the dialog's right-hand "label" filter already holds selected labels in an array and unions multiple clicks; an empty array means all labels (`labels` / `toggleTag` in `CandidateRules.vue`). It only filters the report list and never enters the candidate rule.
-- Code: the workspace overview's "bad case report source" already uses the multi-select `SourceMultiSelect.vue` with search, select all, clear, and empty meaning all sources; it is the interaction precedent reused here.
-- Production: in the supplied screenshot the source name is still a single "Agent · claude-code"; the right-hand "label" row only shows "all / unlabelled" because that source's reports in the window have no labels. The screenshot cannot prove multi-label selection, but the code confirms it works.
-- Conclusion: source-label multi-select and default-all are not supported; report-label multi-select exists but is a preview filter, not rule scope. This issue designs the former and makes the latter's all-selected default explicit.
+- Code: `SourceRule` currently has only `kind`, `name`, `types` and `relation`, with no label field (`apps/api/app/service/evolution/candidate_policy.py`).
+- Code: the candidate-rules dialog's right-hand "label" filter holds selected labels in an array and unions multiple clicks; an empty array means all labels (`labels` / `toggleTag` in `CandidateRules.vue`). It only filters the preview list and never enters the rule or candidate matching.
+- Code: the preview endpoint `candidate-source-reports` already accepts `labels` and `unlabelled`; `_report_label` reads both `catalog_label` and direct-report `metaData.label` (`apps/api/app/db/crud/candidate_sources.py`); the label vocabulary can be reused.
+- Production: in the supplied screenshot the source name is still a single "Agent · claude-code" and the right-hand "label" row is "all / unlabelled"; the label filter exists, but only as a preview filter, and the rule has no label scope.
+- Conclusion: rule-level object-label multi-select is not supported; preview-level label multi-select already is. This issue promotes labels from a preview filter to a source-rule field and makes the preview follow the rule.
 
 ## Prototype comparison
 
-| Before · prototype baseline backfilled from the current implementation (single source) | After · source labels multi-select, all selected |
+| Before · current implementation (single source + preview label filter) | After · multi-select the selected object's labels (all selected) |
 | --- | --- |
-| ![Before · single source](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da54bf7d25f1f146e64a6e9c1556c7460c1a1ed4/plans/ui-prototype-v2/evidence/candidate-source-labels/before-candidate-rules.png) | ![After · source labels](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da54bf7d25f1f146e64a6e9c1556c7460c1a1ed4/plans/ui-prototype-v2/evidence/candidate-source-labels/after-candidate-rules.png) |
+| ![Before · candidate rules](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/before-candidate-rules.png) | ![After · candidate rules](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/after-candidate-rules.png) |
 
-| Before · source field and report labels | After · source field and report labels |
+| Before · source card and preview labels | After · source-card labels and preview summary |
 | --- | --- |
-| ![Before · source field](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da54bf7d25f1f146e64a6e9c1556c7460c1a1ed4/plans/ui-prototype-v2/evidence/candidate-source-labels/before-source-field.png) ![Before · report labels](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da54bf7d25f1f146e64a6e9c1556c7460c1a1ed4/plans/ui-prototype-v2/evidence/candidate-source-labels/before-tag-filter.png) | ![After · source field](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da54bf7d25f1f146e64a6e9c1556c7460c1a1ed4/plans/ui-prototype-v2/evidence/candidate-source-labels/after-source-field.png) ![After · report labels](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da54bf7d25f1f146e64a6e9c1556c7460c1a1ed4/plans/ui-prototype-v2/evidence/candidate-source-labels/after-tag-filter.png) |
+| ![Before · source card](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/before-source-field.png) ![Before · preview labels](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/before-tag-filter.png) | ![After · source card](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/after-source-field.png) ![After · preview summary](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/evidence/candidate-source-labels/after-tag-filter.png) |
 
-[Download the single-file interactive prototype](https://github.com/Shadow-Azure/harness-evolution/blob/da54bf7d25f1f146e64a6e9c1556c7460c1a1ed4/plans/ui-prototype-v2/harness-evolution.html?raw=true). Open it with `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`; switch `variant` to `before` for the current-implementation baseline. The before capture is a prototype baseline backfilled from the current implementation, not a production screenshot; the production page keeps the single select until the follow-up implementation issue lands.
+[Download the single-file interactive prototype](https://github.com/Shadow-Azure/harness-evolution/blob/12368ae3fa186c146267672418b39a07773ef00b/plans/ui-prototype-v2/harness-evolution.html?raw=true). Open it with `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`; switch `variant` to `before` for the current-implementation baseline. The before capture is a prototype baseline backfilled from the current implementation, not a production screenshot; the production page keeps the status quo until the follow-up implementation issue lands.
 
 ## Design authority
 
 - [API design §4.20](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/05-api-design.md#420-自进化预览与启动v2): the preview and launch entry for candidate policies.
 - [Database design §7.5](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/06-database-design.md#75-v2-口径空间--触发点--潜在--归因三态): workspace, trigger point and potential bad-case criteria.
 - [V2 design §5.3](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/design-v2.md#53-双视角bad-case--进化对象): the evolution-target overview and candidate-rule interaction boundary.
-- [Candidate-source Agent Note](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/implemented/feature/2026-11-26-target-candidate-sources.md): data and interaction boundary of per-target candidate sources.
-- [#625](https://github.com/Shadow-Azure/harness-evolution/issues/625): the existing candidate-source capability, per-source reports and report-label multi-select.
+- [Candidate-source Agent Note](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/implemented/feature/2026-11-26-target-candidate-sources.md): the existing boundary of per-target candidate sources, per-source reports and label reads.
+- [#625](https://github.com/Shadow-Azure/harness-evolution/issues/625): the existing candidate-source rules and preview label filter.
 
 ## Design proposal
 
-**Recommended: multi-select in the UI, expand to several single-source rules on save; no API or storage change.**
+**Recommended: make labels a persisted `SourceRule` field and let the preview reuse the same label set.**
 
-- Source labels come from the existing `candidate-sources` response: filter by `kind` to the Skill/Agent names with reports in the current workspace and window, showing self/discovery counts. A new rule selects every label of that `kind`; switching `kind` resets to all labels of the new kind.
-- Each source-rule card shows the multi-select source labels, the selected count, select-all/clear and per-label counts. At least one label is required; clearing disables save with a message. A saved name with no reports in the current window stays selected and is marked "no reports in this window" so configuration is not lost silently.
-- On save, a card's N labels expand into N existing `SourceRule` entries (one `name` each, same `types` and `relation`), deduplicated by `(kind, name, types, relation)`. The matcher, `policy_version`, historical snapshots and permission checks stay unchanged; saving the same label set twice yields the same rules.
-- On read, saved single-source rules group into one card by `(kind, types, relation)`; a single rule degrades to one selected label. Rules with different types or relation are never merged.
-- "View badcases" on a multi-label card shows the union of selected sources by default: the frontend calls the existing `candidate-source-reports` once per label in parallel, merges by creation time and unions `sourceTotal`/`labels`; a single-source view keeps the existing pagination. Cap labels per rule (20 suggested) and ask users to split beyond it.
-- The right-hand report-label filter keeps its array semantics; when all labels are selected every chip renders selected, with select-all/clear. It still only filters the preview and never enters the rule.
-- Compatibility: existing single-source policies need no migration; `name` remains; `policy_version` stays stable for the same expanded rules. A rule-level source set (`names: string[]`) is a later contract decision, out of scope here.
-
-**Rejected: change `SourceRule.name` to `names: string[]` directly.** It expresses the intent more directly, but it also changes the contract, generated types, matching, validation, version hash and historical policy reads; the only benefit is skipping the read-time grouping. The UI-level expansion ships the behavior first; upgrade when rule-level cross-source semantics (such as group-level ordering) appear.
+- Data: add `labels: list[str | None] | None = None` to `SourceRule`. `None` means all labels (including unlabelled; the default and backward-compatible value); `[]` means none selected (rejected on save); an explicit list stores `catalog_label` / `metaData.label` values, with `None` representing unlabelled. Labels match exactly and case-sensitively, consistent with the preview endpoint.
+- Contract: the candidate-policy JSON gains `labels`; no database migration is needed (the policy lives in a JSON column). Update the Pydantic model, OpenAPI and generated types. `policy_version` serializes with `None` labels excluded so existing policies keep their version hash; explicit labels change the version and historical runs keep their own policy snapshot.
+- Matching: reuse the `_report_label` expression; `labels is None` adds no condition; otherwise filter by `label.in_(non-null labels)` or `label.is_(None)` when the list contains `None`. `types`, `relation` and source-object identity stay unchanged.
+- UI: the source object remains single-select. After it is selected, the source card shows that object's labels (including unlabelled) with counts for the current window and report types, all selected by default. Support select-all, clear and per-label toggling; switching the source object or report types resets to all for the new set. The right-hand preview filters by the rule labels and keeps only the type filter; the old label filter row becomes a read-only summary to avoid two sources of truth.
+- Compatibility: policies without `labels` read as `None` and behave as today. An explicit subset does not automatically include labels added later; keep "select all" (`None`) to include everything dynamically.
+- Rejected: multi-select the source names. That changes the source-object set, not the label dimension, and does not match "select an object, then select that object's labels"; a frontend-only preview filter also fails because candidate matching would not change; a separate label-vocabulary endpoint is unnecessary because the preview endpoint already returns labels.
 
 ## Implementation
 
 - Prototype `plans/ui-prototype-v2/harness-evolution.html`:
-  - Add a `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after` demo; `variant=before` backfills the current single-select baseline.
-  - Before: a single source-name select and a "all / unlabelled" report-label filter.
-  - After: source labels as a checked list with all selected by default, selected count, select-all/clear, self/discovery counts and at-least-one validation; the report header aggregates "3 sources", the label filter has every label selected plus select-all/clear, and rows show their source.
-  - The save demo expands the multi-selection into several single-source rules and reports the expanded count; it does not call the backend.
-- Design note `plans/ui-prototype-v2/design-v2.md`: record source-label multi-select, default-all, save-time expansion and the all-selected report-label default in the evolution-target overview section.
+  - Add a `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after` demo; `variant=before` backfills the current-implementation baseline.
+  - Before: single source name and a multi-select preview label filter (all / review / tool-use / unlabelled).
+  - After: single source name; the source card gains a "label" multi-select with all selected by default, a selected count, select-all/clear, per-label counts and at-least-one validation; switching the source or report types resets to all. The right-hand preview filters by the rule labels, and the label row becomes a read-only "label: all / subset" summary with "adjust in the source rule".
+  - The save demo reports the saved label scope; it does not call the backend.
+- Design note `plans/ui-prototype-v2/design-v2.md`: record the source-card label multi-select, all-selected default, preview following the rule and the read-only summary.
 - Add the issue triple and a proposed Agent Note; place capture evidence and a re-runnable `capture.mjs` under `plans/ui-prototype-v2/evidence/candidate-source-labels/`.
 - Do not change `apps/**`, `packages/contracts/**`, the database or matching.
 
 ## Implementation steps
 
-1. Backfill the single-source dialog and right-hand label filter from the current implementation and capture the before baseline.
-2. Implement source-label multi-select, default-all, select-all/clear, kind-switch reset and validation; add the right-hand union and all-selected label state.
+1. Backfill the single source and right-hand preview label filter from the current implementation and capture the before baseline.
+2. Implement the source-card label multi-select, all-selected default, select-all/clear, source/type reset and validation; make the preview filter by the rule labels with a read-only summary.
 3. Capture the after state at the same viewport, theme and data state; check 1280px and 1440px for overflow.
 4. Add the design note, Agent Note, issue body and screenshots; run the documentation, flow and gate self-tests.
 
 ## Dependencies and boundary
 
-- Depends on [#625](https://github.com/Shadow-Azure/harness-evolution/issues/625), which already provides per-target candidate sources, per-source reports and report-label filtering. It does not block or depend on the #720 entry redesign; this dialog content fits either entry.
+- Depends on [#625](https://github.com/Shadow-Azure/harness-evolution/issues/625), which already provides per-target candidate sources, per-source reports and label reads; the preview endpoint already has `labels`/`unlabelled`.
 - Boundary: only the prototype, design note, issue and Agent Note; no production frontend/backend, API, migration, matcher or historical-data change.
-- Non-goals: do not change exact source-label matching, add fuzzy search or cross-workspace sources, redo report types/relation, or turn the report-label filter into rule scope.
+- Non-goals: do not change single-source selection, report types, trace relation or exact label matching; do not redesign the entry, charts or run detail.
 
 ## Verification
 
@@ -111,17 +108,18 @@ pnpm verify:docs
 pnpm test:gates
 ```
 
-- `capture.mjs` writes same-viewport, same-theme, same-data before/after PNGs; before is the prototype baseline backfilled from the implementation, after is the multi-select design.
-- Open `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`: source labels start at 3/3; deselecting one changes the count to 2/3 and narrows the right-hand header and list; clearing disables save with an at-least-one message; switching the source kind resets to all labels of the new kind.
-- The right-hand "label" filter is all-selected after the change; select-all/clear toggles it; report rows match the selected source labels.
-- At 1280px and 1440px the dialog does not overflow horizontally; the source list and report cards scroll; checkboxes and select-all/clear are keyboard focusable.
+- `capture.mjs` writes same-viewport, same-theme, same-data before/after PNGs; before is the prototype baseline backfilled from the implementation, after is the label multi-select design.
+- Open `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`: with claude-code the labels start at 3/3 (review 2, tool-use 1, unlabelled 2) and the right side shows 5 reports; deselecting review changes the count to 2/3 and the right side to 3 reports; clearing disables save with an at-least-one message; select-all restores 5.
+- Switching the source to Explore resets labels to review / tool-use / unlabelled, all selected, and the right side shows 3 reports; deselecting discovery narrows the label set and the right side together.
+- Before: the right-hand "label" filter can multi-select the preview, but the source card has no label field, so saving carries no labels.
+- At 1280px and 1440px the dialog does not overflow horizontally; the source card and report list scroll; label checkboxes and select-all/clear are keyboard focusable.
 
 ## Acceptance
 
-- A new source rule selects every available label of the current kind by default and supports deselect, select-all and clear; saving requires at least one label.
-- Saving expands the multi-selection into several single-source rules with the same matching semantics, `types` and `relation`; saving the same set twice does not duplicate rules.
-- Existing single-source rules read as one selected label; a historical label with no reports in the current window stays selected and marked instead of disappearing.
-- The right-hand header and report list reflect the union of selected labels; the report-label filter stays multi-select, all-selected by default, with working select-all/clear.
+- After selecting a source object, the source card shows that object's labels (including unlabelled) with counts, all selected by default; deselect, select-all and clear work; at least one label is required to save.
+- Labels are saved into the rule; no setting equals all, existing policies need no migration; an explicit subset applies to candidate matching and the preview.
+- Switching the source object or report types resets labels to all for the new set instead of keeping the previous object's labels.
+- The right-hand preview filters by the rule labels and keeps only the type filter; the label row is a read-only summary, with no second savable label state.
 - Before/after captures share viewport, theme and data state and label the baseline; production implementation is untouched.
 - `pnpm lint:docs`, `pnpm verify:flow`, `pnpm verify:docs` and `pnpm test:gates` pass, and the prototype has no console errors.
 
