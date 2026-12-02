@@ -3478,6 +3478,8 @@ async def test_mysql_attribution_repository_upsert_is_atomic() -> None:
             "object_trigger_at",
             "object_type",
             "object_name",
+            "evolution_object_id",
+            "member_id",
             "object_revision",
             "case_trigger_agent_id",
             "case_trigger_event_index",
