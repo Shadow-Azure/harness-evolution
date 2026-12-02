@@ -12,6 +12,7 @@ status: in-progress
 scope:
   - plans/ui-prototype-v2/**
   - .agents/flow/issues/bugfix-source-label-multi*
+  - .agents/flow/issues/bugfix-candidate-rule-entry*
   - .agents/notes/proposed/feature/2026-12-02-candidate-source-label-multi*
 adr:
   - ../../notes/proposed/feature/2026-12-02-candidate-source-label-multi.md
