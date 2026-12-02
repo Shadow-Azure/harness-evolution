@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/notes/implemented/testing/2026-12-02-e2e-cdp-navigation-flake-hardening.md
+2026-12-02-e2e-cdp-navigation-flake-hardening.md: d92b9af263db823829f1bbc992b9477563fb6951
+2026-12-02-e2e-cdp-navigation-flake-hardening.en.md: 1e40ae59a47f46f9872735d1a4e6fb715eefcdb6

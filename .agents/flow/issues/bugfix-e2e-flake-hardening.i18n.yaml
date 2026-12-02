@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/flow/issues/bugfix-e2e-flake-hardening.md
+bugfix-e2e-flake-hardening.md: 52c96e455c65eb04e25a4a980ead56f85f5c6e59
+bugfix-e2e-flake-hardening.en.md: 7e45163b180072cba6f0b47b5cdc9a987b0a8c57
