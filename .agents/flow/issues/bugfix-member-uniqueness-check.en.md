@@ -6,7 +6,7 @@ English | [中文](bugfix-member-uniqueness-check.md)
 
 ```yaml flow
 kind: issue
-id: bugfix-94
+id: bugfix-96
 milestone: bugfix
 depends:
   - bugfix-68
