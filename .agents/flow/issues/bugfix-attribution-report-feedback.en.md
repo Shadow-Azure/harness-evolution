@@ -14,6 +14,7 @@ scope:
   - apps/web/src/**
   - packages/contracts/**
   - tests/**
+  - plans/ui-prototype-v2/harness-evolution.html
   - plans/ui-prototype-v2/attribution-feedback.html
   - plans/ui-prototype-v2/evidence/attribution-feedback/**
   - .agents/flow/issues/bugfix-attribution-report-feedback*
