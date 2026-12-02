@@ -19,12 +19,18 @@ scope:
   - apps/api/app/service/jobs.py
   - apps/api/app/service/evolution/**
   - apps/api/app/db/crud/evolution_control.py
+  - apps/api/app/api/evolution_workspace.py
   - apps/api/app/third_party_api/ai_agent/**
   - apps/api/app/third_party_api/git/**
   - apps/api/tests/**
   - apps/web/src/pages/evolution/**
+  - packages/contracts/openapi.json
+  - packages/contracts/src/generated/api.d.ts
   - plans/fullstack-design/05-api-design.md
   - plans/fullstack-design/07-backend-implementation.md
+  - plans/fullstack-design/08-frontend-implementation.md
+  - plans/ui-prototype-v2/harness-evolution.html
+  - plans/2026-12-*-pr*-review.md
 adr: []
 github:
   number: 727
@@ -106,7 +112,7 @@ github:
 
 ## 设计依据
 
-- [07 §5.1.1 协作式暂停](../../../plans/fullstack-design/07-backend-implementation.md#511-协作式暂停)：现行契约明确「当前不可分的模型调用、Git 操作或提交操作可结束；worker 在阶段及批次边界保存产物并退出」。本 issue 要修订这句话的后半段：只有已经提交、无法撤回的外部副作用（远端评测）可以继续；其余在跑的等待应能被取消，而不是等它自然结束。
+- [07 §5.1.1 可取消暂停](../../../plans/fullstack-design/07-backend-implementation.md#511-可取消暂停)：实现前契约明确「当前不可分的模型调用、Git 操作或提交操作可结束；worker 在阶段及批次边界保存产物并退出」。本 issue 要修订这句话的后半段：只有已经提交、无法撤回的外部副作用（远端评测）可以继续；其余在跑的等待应能被取消，而不是等它自然结束。
 - [05 §4.10 用户暂停与继续](../../../plans/fullstack-design/05-api-design.md#用户暂停与继续)：pause/resume 端点、`pause_requested`/`paused` 状态和「当前不可分操作结束并释放 worker 后确认」的现状；实现时同步改为取消语义，并保持重复请求幂等。
 - [07 §6.1 执行器与车道](../../../plans/fullstack-design/07-backend-implementation.md#61-执行器与车道)：单进程 `JobRunner`、lease/heartbeat、停机 drain 与 `interrupted` 恢复；本 issue 复用同一 task 生命周期，不新增队列或 worker 类型。
 - [06 §5.2 evolution_runs](../../../plans/fullstack-design/06-database-design.md#52-evolution_runs)：`control_state`、`pause_requested_at/paused_at/resumed_at` 与 `eval_paused_seconds` 的现有字段；本 issue 不新增 schema，只改变确认时机。
@@ -171,7 +177,7 @@ github:
 
 - 依赖：bugfix-02（暂停/继续与检查点）、bugfix-11（lease/heartbeat/drain）；bugfix-49 的启动恢复路径是取消后兜底的依据。三者均已 done。
 - 关联但不依赖：#583（部署侧子进程被杀的分类）与 #691（run 级取消入口）；本 issue 只改暂停确认时机，不实现取消功能，也不改部署 unit。
-- 交付边界：`service/jobs.py`、`service/evolution/**`、`db/crud/evolution_control.py`、`third_party_api/ai_agent/**`、`third_party_api/git/**`、对应测试、`apps/web/src/pages/evolution/**` 的暂停文案，以及 05/07 设计与 Agent Note。
+- 交付边界：`service/jobs.py`、`service/evolution/**`、`db/crud/evolution_control.py`、`third_party_api/ai_agent/**`、`third_party_api/git/**`、对应测试、`apps/web/src/pages/evolution/**` 的暂停文案，05/07/08 设计、pause 端点描述与重生成的契约、UI 原型中的暂停文案与 Agent Note；检视文档按 [docs/review.md](../../../docs/review.md) 落 `plans/`。
 - 不改数据库 schema、冻结输入、评测平台、部署流水线或外部评测的暂停能力；不引入 anyio/trio 等新依赖，使用标准库 `asyncio`。
 - 当前执行器是单进程本地 worker，暂停取消通过进程内 task 通知即可；若未来改为多进程/CI executor，需要把「取消」改为可跨进程传递的持久信号并增加轮询兜底，不在本次范围。
 

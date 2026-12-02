@@ -666,7 +666,7 @@ async def cancel_attribution_job(
 async def pause_run(
     request: Request, wid: WorkspaceId, run_id: RunId, access: AdminAccess
 ) -> EvolutionRunControl:
-    """Request a cooperative pause at the next durable checkpoint."""
+    """Cancel the in-flight job and acknowledge pause after its cleanup."""
     service = cast(EvolutionControlService, request.app.state.evolution_control)
     return await service.pause(run_id, wid, _principal_id(request))
 

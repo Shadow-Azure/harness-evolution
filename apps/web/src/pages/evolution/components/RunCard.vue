@@ -185,6 +185,7 @@ function closeError(): void {
         :wid="wid"
         :run="run"
         :can-manage="canManage ?? false"
+        :operation-label="run.progress.stageLabel"
       />
     </div>
 

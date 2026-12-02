@@ -19,12 +19,18 @@ scope:
   - apps/api/app/service/jobs.py
   - apps/api/app/service/evolution/**
   - apps/api/app/db/crud/evolution_control.py
+  - apps/api/app/api/evolution_workspace.py
   - apps/api/app/third_party_api/ai_agent/**
   - apps/api/app/third_party_api/git/**
   - apps/api/tests/**
   - apps/web/src/pages/evolution/**
+  - packages/contracts/openapi.json
+  - packages/contracts/src/generated/api.d.ts
   - plans/fullstack-design/05-api-design.md
   - plans/fullstack-design/07-backend-implementation.md
+  - plans/fullstack-design/08-frontend-implementation.md
+  - plans/ui-prototype-v2/harness-evolution.html
+  - plans/2026-12-*-pr*-review.md
 adr: []
 github:
   number: 727
@@ -106,7 +112,7 @@ Mature systems do not make a long operation poll a pause flag on its own; they *
 
 ## Design authority
 
-- [07 §5.1.1 cooperative pause](../../../plans/fullstack-design/07-backend-implementation.md#511-协作式暂停): the current contract explicitly allows "the current indivisible model call, Git operation or submission to finish; the worker saves artifacts at stage and batch boundaries and exits". This issue revises the second half: only an external side effect that has already been submitted and cannot be withdrawn (a remote evaluation) may continue; every other in-flight wait should be cancellable rather than allowed to finish.
+- [07 §5.1.1 cancellable pause](../../../plans/fullstack-design/07-backend-implementation.md#511-可取消暂停): the pre-implementation contract explicitly allowed "the current indivisible model call, Git operation or submission to finish; the worker saves artifacts at stage and batch boundaries and exits". This issue revises the second half: only an external side effect that has already been submitted and cannot be withdrawn (a remote evaluation) may continue; every other in-flight wait should be cancellable rather than allowed to finish.
 - [05 §4.10 user pause and resume](../../../plans/fullstack-design/05-api-design.md#用户暂停与继续): the pause/resume endpoints, the `pause_requested`/`paused` states and the current "confirm after the current indivisible operation ends and the worker is released" wording; the implementation updates this to the cancellation semantics while keeping duplicate requests idempotent.
 - [07 §6.1 executor and lanes](../../../plans/fullstack-design/07-backend-implementation.md#61-执行器与车道): the single-process `JobRunner`, lease/heartbeat, shutdown drain and `interrupted` recovery; this issue reuses the same task lifecycle and adds no queue or worker type.
 - [06 §5.2 evolution_runs](../../../plans/fullstack-design/06-database-design.md#52-evolution_runs): the existing `control_state`, `pause_requested_at/paused_at/resumed_at` and `eval_paused_seconds` fields; this issue adds no schema and only changes when confirmation happens.
@@ -171,7 +177,7 @@ Mature systems do not make a long operation poll a pause flag on its own; they *
 
 - Dependencies: bugfix-02 (pause/resume and `checkpoint`s) and bugfix-11 (lease/heartbeat/drain); the startup recovery path from bugfix-49 is the fallback after cancellation. All three are done.
 - Related but not dependencies: #583 (classification of a child process killed by deploy) and #691 (run-level cancel entry). This issue changes only when pause is confirmed; it does not implement cancel and does not change the deployment unit.
-- Delivery boundary: `service/jobs.py`, `service/evolution/**`, `db/crud/evolution_control.py`, `third_party_api/ai_agent/**`, `third_party_api/git/**`, the corresponding tests, the pause copy in `apps/web/src/pages/evolution/**`, and the 05/07 design plus the Agent Note.
+- Delivery boundary: `service/jobs.py`, `service/evolution/**`, `db/crud/evolution_control.py`, `third_party_api/ai_agent/**`, `third_party_api/git/**`, the corresponding tests, the pause copy in `apps/web/src/pages/evolution/**`, the 05/07/08 design, the pause endpoint description and regenerated contract, the pause copy in the UI prototype, and the Agent Note; the review document lands in `plans/` per [docs/review.md](../../../docs/review.en.md).
 - No database schema, frozen-input, evaluation-platform, deployment-pipeline or external-evaluation pause changes; no new anyio/trio dependency; use the standard library `asyncio`.
 - The current executor is a single-process local worker, so pause cancellation can be an in-process task notification. If the executor later becomes multi-process or CI-based, cancellation must become a durable cross-process signal with polling fallback; that is out of scope here.
 

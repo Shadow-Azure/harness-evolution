@@ -305,6 +305,7 @@ function backToList(): void {
           :wid="workspaceId"
           :run="run"
           :can-manage="canManage"
+          :operation-label="run.progress.stageLabel"
         />
       </header>
 
