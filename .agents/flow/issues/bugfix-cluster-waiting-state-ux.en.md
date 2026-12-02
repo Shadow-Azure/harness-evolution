@@ -4,7 +4,7 @@ English | [中文](bugfix-cluster-waiting-state-ux.md)
 
 ```yaml flow
 kind: issue
-id: bugfix-89
+id: bugfix-90
 milestone: bugfix
 depends: []
 priority: P2
@@ -43,13 +43,13 @@ The current V2 prototype does not model this intermediate state: when Step 5 is 
 
 ## Prototype screenshot comparison
 
-Same V2 prototype, same run (`EV-20261109-01`, progress=4, empty clusters), 1440×1400 CSS viewport, 2× DPR, light theme; the data is a synthetic prototype fixture. Before is the current main prototype (`0ab9c3c5`); after is this issue's prototype. Click an image to open it at full size.
+Same V2 prototype, same run (`EV-20261109-01`, progress=4, empty clusters), 1440×1400 CSS viewport, 2× DPR, light theme; the data is a synthetic prototype fixture. Before is the main prototype baseline (`0ab9c3c5`); after is this issue's prototype. Click an image to open it at full size.
 
 | Before (main prototype) | After (this issue's prototype) |
 | --- | --- |
 | [![Before: 0 clusters, 0% average confidence, and a dashed box with only "no attribution conclusion to cluster"](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-waiting-ux-evidence-20261202/cluster-waiting-before.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-waiting-ux-evidence-20261202/cluster-waiting-before.png) | [![After: 67% run progress, a three-stage attribution → clustering → severity checklist, two cluster skeletons, and log/refresh actions](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-waiting-ux-evidence-20261202/cluster-waiting-after.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-waiting-ux-evidence-20261202/cluster-waiting-after.png) |
 
-The left image is the current prototype's zero-cluster shape: every statistic is zero (0/0/0%/0.0), with no run progress, no stage explanation, and no hint of the result's shape; the right image keeps the same header, info panel, and stepper and changes only the step card to the waiting state. Production currently shows "当前运行还没有生成问题簇" in the same place, which is the same kind of blank waiting as the left side of this prototype.
+The left image is the baseline prototype's zero-cluster shape: every statistic is zero (0/0/0%/0.0), with no run progress, no stage explanation, and no hint of the result's shape; the right image keeps the same header, info panel, and stepper and changes only the step card to the waiting state. Production currently shows "当前运行还没有生成问题簇" in the same place, which is the same kind of blank waiting as the left side of this prototype.
 
 ## Implementation
 
