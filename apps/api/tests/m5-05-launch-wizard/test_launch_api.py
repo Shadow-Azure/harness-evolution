@@ -1714,9 +1714,7 @@ async def test_launch_by_evolution_object_id_keeps_two_objects_separate(
 
     listing = await launch_api.get("/api/evolution/runs")
     cards = {
-        card["runId"]: card
-        for group in ("running", "history")
-        for card in listing.json()[group]
+        card["runId"]: card for group in ("running", "history") for card in listing.json()[group]
     }
     assert cards[run_ids[0]]["evolutionObjectId"] == "target-enabled"
     assert cards[run_ids[1]]["evolutionObjectId"] == second.id
