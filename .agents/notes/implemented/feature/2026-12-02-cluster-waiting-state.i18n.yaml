@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/notes/implemented/feature/2026-12-02-cluster-waiting-state.md
-2026-12-02-cluster-waiting-state.md: 1c848f788e9c90041f98fbc0d2f867b984be40c6
-2026-12-02-cluster-waiting-state.en.md: 9650231ee01427f6cf4538e054163e870db5c7af
+2026-12-02-cluster-waiting-state.md: e8f519b83c4a3a31a5a2973de55f46e17c10d53b
+2026-12-02-cluster-waiting-state.en.md: b1fa7e6077f5e696538065e03a948b149c50286c

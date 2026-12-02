@@ -687,20 +687,12 @@ describe("evolution step content", () => {
     expect(requested.text()).toContain("等待暂停");
   });
 
-  it("renders blocked and interrupted clustering as frozen states without auto-refresh promises", () => {
+  it("renders blocked clustering as a frozen state without auto-refresh promises", () => {
     const blocked = mount(StepClusters, {
       props: {
         wid: "ws-test",
         step: { ...emptyClustersStep, status: "active" },
         run: { ...waitingRun, status: "blocked" as const },
-        attributedCount: 3,
-      },
-    });
-    const interrupted = mount(StepClusters, {
-      props: {
-        wid: "ws-test",
-        step: { ...emptyClustersStep, status: "active" },
-        run: { ...waitingRun, status: "interrupted" as const },
         attributedCount: 3,
       },
     });
@@ -710,10 +702,39 @@ describe("evolution step content", () => {
     expect(blocked.text()).toContain("运行当前受阻；恢复后会继续聚类并生成问题簇。");
     expect(blocked.text()).toContain("聚类等待恢复；可手动刷新查看最新状态。");
     expect(blocked.text()).not.toContain("完成后本页自动刷新");
-    expect(interrupted.get("[data-testid='cluster-waiting']").classes()).toContain("is-paused");
-    expect(interrupted.text()).toContain("已中断");
-    expect(interrupted.text()).toContain("任务被中断，系统将自动恢复；恢复后继续聚类。");
-    expect(interrupted.text()).not.toContain("完成后本页自动刷新");
+  });
+
+  it("keeps a finished zero result over the interrupted panel and points later stops at recovery", () => {
+    // Backend-truthful: clustering finished (step done, zero clusters) before
+    // the run was interrupted, so the card must keep the neutral zero result.
+    const finished = mount(StepClusters, {
+      props: {
+        wid: "ws-test",
+        step: { ...emptyClustersStep, status: "done" },
+        run: { ...waitingRun, status: "interrupted" as const },
+        attributedCount: 3,
+      },
+    });
+    // Defensive pin: a pending clusters step under an interrupted run keeps
+    // the frozen recovery panel; unreachable through the run detail page,
+    // which gates on step.clickable before mounting this component.
+    const stopped = mount(StepClusters, {
+      props: {
+        wid: "ws-test",
+        step: { ...emptyClustersStep, status: "pending" },
+        run: { ...waitingRun, status: "interrupted" as const },
+        attributedCount: 3,
+      },
+    });
+
+    expect(finished.find("[data-testid='cluster-waiting']").exists()).toBe(false);
+    expect(finished.get("[data-testid='cluster-empty']").text()).toContain(
+      "聚类完成，没有生成问题簇",
+    );
+    expect(stopped.get("[data-testid='cluster-waiting']").classes()).toContain("is-paused");
+    expect(stopped.text()).toContain("已中断");
+    expect(stopped.text()).toContain("任务被中断，系统将自动恢复；恢复后继续聚类。");
+    expect(stopped.text()).not.toContain("完成后本页自动刷新");
   });
 
   it("distinguishes a finished empty clustering from the waiting state", async () => {

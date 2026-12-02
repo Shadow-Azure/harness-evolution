@@ -67,11 +67,13 @@ const failurePolicyLabel = computed(() =>
 /**
  * Idle state of an empty clusters step, mirroring the V2 prototype's
  * `evClusterWaitingState` precedence (failed, blocked, paused,
- * pause_requested, unreached, empty, running). `null` means clusters exist or
- * the payload failure banner already explains the emptiness; `legacy` keeps
- * the historical one-line copy for callers without a run shell (cluster
- * preview). `interrupted` extends the frozen family because a recovering run
- * is not working and must not promise auto-refresh.
+ * pause_requested, then the step-fact states unreached / empty / running).
+ * A done clusters step always wins over run-level recovery states so a
+ * finished zero result is never overwritten; `interrupted` sits behind it as
+ * a prototype-unmodeled extension for runs stopped before clustering ends.
+ * `null` means clusters exist or the payload failure banner already explains
+ * the emptiness; `legacy` keeps the historical one-line copy for callers
+ * without a run shell (cluster preview).
  */
 type ClustersEmptyState =
   | "legacy"
@@ -91,11 +93,13 @@ const emptyState = computed<ClustersEmptyState | null>(() => {
   if (props.run.status === "blocked") return "blocked";
   if (props.run.controlState === "paused") return "paused";
   if (props.run.controlState === "pause_requested") return "pause_requested";
-  if (props.run.status === "interrupted") return "interrupted";
-  if (props.step.status === "pending") return "unreached";
+  // A finished clusters step keeps its zero-result panel: a later run-level
+  // interruption must not overwrite the completed clustering fact.
   if (props.step.status === "done" || props.run.status === "completed") {
     return "empty";
   }
+  if (props.run.status === "interrupted") return "interrupted";
+  if (props.step.status === "pending") return "unreached";
   return "running";
 });
 

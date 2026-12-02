@@ -11,6 +11,8 @@ priority: P2
 status: ready
 scope:
   - plans/ui-prototype-v2/**
+  - apps/web/**
+  - tests/e2e/**
   - .agents/flow/**
   - .agents/notes/**
 adr:

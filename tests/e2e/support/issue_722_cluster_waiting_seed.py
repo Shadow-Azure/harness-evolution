@@ -374,6 +374,9 @@ async def _seed_waiting(session: Any, admin_id: str) -> None:
     await session.execute(insert(evolution_runs), [run])
     # Candidates carry a run foreign key, so they follow the run row.
     await session.execute(insert(evolution_run_candidates), _candidate_values())
+    # Display-only running job row. The API must already be up when this seed
+    # runs: jobs.recover only sweeps at startup, so a job written afterwards
+    # survives instead of being reclaimed as orphaned.
     await session.execute(
         insert(job_runs).values(
             id=JOB_ID,
