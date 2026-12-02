@@ -126,7 +126,7 @@ try {
   await open(page.session, phase);
   await shoot(page.session, "#v2Modal .cl-modal", "candidate-rules");
   await shoot(page.session, "#v2Modal .cl-rule", "source-field");
-  await shoot(page.session, "#v2Modal .cl-tag-filter", "tag-filter", 4);
+  await shoot(page.session, phase === "after" ? "#v2Modal .cl-tag-summary" : "#v2Modal .cl-tag-filter", "tag-filter", 4);
   if (errors.length) {
     console.error(`console errors:\n${errors.join("\n")}`);
     process.exit(1);
