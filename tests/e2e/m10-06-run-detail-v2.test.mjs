@@ -882,6 +882,9 @@ test("m10-06 blocked attribution shows retry facts and does not request unreache
     assert.match(blockedContent, /Token 128/);
     assert.match(blockedContent, /证据覆盖 50%/);
     assert.match(blockedContent, /上下文 abcdef123456/);
+    assert.match(blockedContent, /本次跳过 1 个 bad case 的归因/);
+    assert.match(blockedContent, /上游不可用 1/);
+    assert.match(blockedContent, /不会进入聚类/);
     assert.doesNotMatch(blockedContent, /Authorization|Skill content|raw trace/i);
     await screenshot(page, "06-after-blocked-attribution.png");
 
