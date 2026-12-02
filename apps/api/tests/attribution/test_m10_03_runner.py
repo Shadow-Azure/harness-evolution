@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
@@ -20,11 +21,14 @@ from app.db.models.evolution import (
     EvolutionRunRecord,
     evolution_runs,
 )
+from app.service.evolution import local_attribution
 from app.service.evolution.attribution import (
+    AttributionEvidenceUnavailable,
     AttributionInput,
     AttributionResult,
     AttributionRunner,
     AttributionRunProgress,
+    AttributionSkillSnapshot,
 )
 from app.service.evolution.attribution_contracts import default_execution_manifest
 from app.service.evolution.engine.contracts import RunBlocked
@@ -32,6 +36,7 @@ from app.utils.time import SHANGHAI
 from tests.attribution.support import (
     CASE_ID,
     KNOWLEDGE_DOCUMENT_ID,
+    ORPHAN_CASE_ID,
     OTHER_CASE_ID,
     OTHER_RUN_ID,
     RUN_ID,
@@ -39,6 +44,8 @@ from tests.attribution.support import (
     TARGET_REVISION,
     Harness,
     potential_case,
+    seed_candidate,
+    seed_case,
 )
 
 
@@ -459,4 +466,146 @@ async def test_invalid_engine_result_fails_instead_of_blocking(
 
     with pytest.raises(ValueError, match="category"):
         await runner.run(run, (potential_case(),), cache_enabled=True)
+    assert await probe_count(attribution_harness.database) == 0
+
+
+class LocalCountingEngine(CountingEngine):
+    """Counting engine registered under the real local-Agent executor key."""
+
+    key = local_attribution.ENGINE
+
+
+class FrozenSnapshotResolver:
+    """Return a minimal frozen local-Agent snapshot without touching disk."""
+
+    async def resolve_snapshot(
+        self,
+        workspace_id: str,
+        skill_key: str,
+        revision: int,
+        content_hash: str,
+    ) -> AttributionSkillSnapshot:
+        """Yield the exact identity the runner already froze into the run."""
+        del workspace_id, skill_key, revision, content_hash
+        return AttributionSkillSnapshot("local_agent", {})
+
+
+def local_agent_run(run: EvolutionRunRecord) -> EvolutionRunRecord:
+    """Mark one seeded run as a local-Agent execution with a frozen Skill."""
+    return replace(
+        run,
+        attribution_engine=local_attribution.ENGINE,
+        attribution_skill_key="test-skill",
+        attribution_skill_revision=1,
+        attribution_skill_content_hash="test-hash",
+    )
+
+
+async def test_evidence_unavailable_skips_only_that_case_then_retries_it(
+    attribution_harness: Harness,
+    attribution_repository: AttributionRepository,
+) -> None:
+    """A missing trace skips its own case; siblings still persist and a retry retries it."""
+    run = local_agent_run(await load_run(attribution_harness.database))
+    await seed_candidate(attribution_harness.database, RUN_ID, ORPHAN_CASE_ID)
+    engine = LocalCountingEngine()
+    unavailable = {OTHER_CASE_ID}
+
+    async def prepare(item: AttributionInput) -> AttributionInput:
+        if item.bad_case_id in unavailable:
+            raise AttributionEvidenceUnavailable(
+                "UPSTREAM_NOT_AVAILABLE",
+                "upstream trace window expired",
+            )
+        return item
+
+    runner = AttributionRunner(
+        attribution_repository,
+        engine_factory=lambda key: engine,
+        skill_resolver=FrozenSnapshotResolver(),
+        prepare_input=prepare,
+    )
+    progress_rows: list[AttributionRunProgress] = []
+
+    async def observe(progress: AttributionRunProgress) -> None:
+        progress_rows.append(progress)
+
+    summary = await runner.run(
+        run,
+        (potential_case(), potential_case(OTHER_CASE_ID), potential_case(ORPHAN_CASE_ID)),
+        cache_enabled=True,
+        on_progress=observe,
+    )
+
+    assert summary.created == 2
+    assert summary.evidence_skipped == 1
+    assert summary.evidence_skip_reasons == {"UPSTREAM_NOT_AVAILABLE": 1}
+    assert [(item.bad_case_id, item.reason) for item in summary.evidence_skips] == [
+        (OTHER_CASE_ID, "UPSTREAM_NOT_AVAILABLE"),
+    ]
+    assert summary.evidence_skips_truncated == 0
+    assert set(engine.calls) == {CASE_ID, ORPHAN_CASE_ID}
+    assert progress_rows[-1].completed == 3
+    assert progress_rows[-1].total == 3
+    assert progress_rows[-1].evidence_skipped == 1
+    linked = await attribution_repository.linked_probe_ids(RUN_ID)
+    assert set(linked) == {CASE_ID, ORPHAN_CASE_ID}
+    skipped_candidate = await candidate(
+        attribution_harness.database,
+        RUN_ID,
+        OTHER_CASE_ID,
+    )
+    assert skipped_candidate.probe_id is None
+    assert await probe_count(attribution_harness.database) == 2
+
+    unavailable.clear()
+    resumed = await runner.run(
+        run,
+        (potential_case(), potential_case(OTHER_CASE_ID), potential_case(ORPHAN_CASE_ID)),
+        cache_enabled=True,
+    )
+    assert resumed.created == 1
+    assert resumed.evidence_skipped == 0
+    assert set(engine.calls) == {CASE_ID, ORPHAN_CASE_ID, OTHER_CASE_ID}
+    retried_candidate = await candidate(
+        attribution_harness.database,
+        RUN_ID,
+        OTHER_CASE_ID,
+    )
+    assert retried_candidate.probe_id is not None
+
+
+async def test_evidence_skip_list_is_bounded_and_counts_the_truncation(
+    attribution_harness: Harness,
+    attribution_repository: AttributionRepository,
+) -> None:
+    """The durable skip list stops at the cap while the reason buckets count every case."""
+    run = local_agent_run(await load_run(attribution_harness.database))
+    extra_cases = tuple(f"bc-skip-{index:02d}" for index in range(21))
+    for case_id in extra_cases:
+        await seed_case(attribution_harness.database, case_id)
+
+    async def prepare(item: AttributionInput) -> AttributionInput:
+        raise AttributionEvidenceUnavailable(
+            "SESSION_SOURCE_TIMEOUT",
+            "upstream Session source timed out",
+        )
+
+    runner = AttributionRunner(
+        attribution_repository,
+        engine_factory=lambda key: LocalCountingEngine(),
+        skill_resolver=FrozenSnapshotResolver(),
+        prepare_input=prepare,
+    )
+    summary = await runner.run(
+        run,
+        tuple(potential_case(case_id) for case_id in (CASE_ID, *extra_cases)),
+        cache_enabled=True,
+    )
+
+    assert summary.created == 0
+    assert summary.evidence_skipped == 22
+    assert len(summary.evidence_skips) == 20
+    assert summary.evidence_skips_truncated == 2
+    assert summary.evidence_skip_reasons == {"SESSION_SOURCE_TIMEOUT": 22}
     assert await probe_count(attribution_harness.database) == 0

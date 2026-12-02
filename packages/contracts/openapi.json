@@ -771,6 +771,30 @@
             "title": "Evidencecoveragerate",
             "type": "number"
           },
+          "evidenceSkipReasons": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Evidenceskipreasons",
+            "type": "object"
+          },
+          "evidenceSkipped": {
+            "default": 0,
+            "title": "Evidenceskipped",
+            "type": "integer"
+          },
+          "evidenceSkips": {
+            "items": {
+              "$ref": "#/components/schemas/AttributionSkippedCaseView"
+            },
+            "title": "Evidenceskips",
+            "type": "array"
+          },
+          "evidenceSkipsTruncated": {
+            "default": 0,
+            "title": "Evidenceskipstruncated",
+            "type": "integer"
+          },
           "executor": {
             "title": "Executor",
             "type": "string"
@@ -1697,6 +1721,31 @@
           "enabled"
         ],
         "title": "AttributionSkillStateWrite",
+        "type": "object"
+      },
+      "AttributionSkippedCaseView": {
+        "additionalProperties": false,
+        "description": "One bounded reason why a case's evidence could not be fetched.",
+        "properties": {
+          "badCaseId": {
+            "title": "Badcaseid",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "badCaseId",
+          "reason",
+          "detail"
+        ],
+        "title": "AttributionSkippedCaseView",
         "type": "object"
       },
       "AttributionTargetRef": {
@@ -3904,6 +3953,7 @@
               "potential_computed",
               "attribution_created",
               "attribution_reused",
+              "attribution_skipped",
               "workspace_prepared",
               "clusters_created",
               "ai_agent_call",

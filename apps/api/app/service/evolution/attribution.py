@@ -66,6 +66,7 @@ from app.service.evolution.potential import (
 )
 from app.service.evolution.target_content import GitDefinitionRef, resolve_legacy_target_version
 from app.utils.ids import new_id
+from app.utils.redaction import sanitize_message
 from app.utils.time import now_shanghai
 
 logger = logging.getLogger(__name__)
@@ -74,6 +75,66 @@ AttributionCategory = Literal["model", "prompt", "error", "flow", "context"]
 AttributionEngineKey = str
 
 DEFAULT_ATTRIBUTION_ENGINE = "rule-v1"
+
+EVIDENCE_SKIP_LIMIT = 20
+
+EvidenceUnavailableReason = Literal[
+    "SESSION_TREE_UNAVAILABLE",
+    "PAYLOAD_LOCATOR_UNRESOLVED",
+    "UPSTREAM_NOT_AVAILABLE",
+    "UPSTREAM_INVALID_RESPONSE",
+    "SESSION_QUERY_UNAVAILABLE",
+    "SESSION_SOURCE_REQUEST_FAILED",
+    "SESSION_SOURCE_TIMEOUT",
+]
+
+EVIDENCE_UNAVAILABLE_REASONS: tuple[EvidenceUnavailableReason, ...] = (
+    "SESSION_TREE_UNAVAILABLE",
+    "PAYLOAD_LOCATOR_UNRESOLVED",
+    "UPSTREAM_NOT_AVAILABLE",
+    "UPSTREAM_INVALID_RESPONSE",
+    "SESSION_QUERY_UNAVAILABLE",
+    "SESSION_SOURCE_REQUEST_FAILED",
+    "SESSION_SOURCE_TIMEOUT",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AttributionSkippedCase:
+    """One case skipped because the evidence needed to attribute it is unavailable."""
+
+    bad_case_id: str
+    reason: EvidenceUnavailableReason
+    detail: str
+
+
+class AttributionEvidenceUnavailable(Exception):
+    """The evidence needed to attribute one case cannot be fetched.
+
+    The runner records this as a skip rather than a failure: the case produces
+    no probe, cache row, or candidate pointer, and a later retry tries it again.
+    """
+
+    def __init__(self, reason: EvidenceUnavailableReason, detail: str = "") -> None:
+        """Keep the reason in a closed set and bound the human-readable detail."""
+        if reason not in EVIDENCE_UNAVAILABLE_REASONS:
+            raise ValueError(f"unknown evidence-unavailable reason: {reason}")
+        self.reason = reason
+        self.detail = sanitize_message(detail, limit=200) if detail else ""
+        super().__init__(f"{self.reason}: {self.detail}" if self.detail else self.reason)
+
+
+@dataclass(frozen=True, slots=True)
+class _CaseOutcome:
+    """One per-case result consumed by the runner's aggregate counters."""
+
+    source: Literal["created", "reused", "evidence_skipped"]
+    non_target: bool = False
+    latency_ms: float = 0.0
+    warnings: int = 0
+    evidence_covered: bool = False
+    token_count: int = 0
+    skipped: AttributionSkippedCase | None = None
 
 
 class AttributionEngine(Protocol):
@@ -571,6 +632,10 @@ class AttributionRunSummary:
     warning_count: int = 0
     evidence_coverage_rate: float = 0.0
     context_hash: str | None = None
+    evidence_skipped: int = 0
+    evidence_skip_reasons: Mapping[str, int] = field(default_factory=dict)
+    evidence_skips: tuple[AttributionSkippedCase, ...] = ()
+    evidence_skips_truncated: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -589,6 +654,10 @@ class AttributionRunProgress:
     warning_count: int = 0
     evidence_coverage_rate: float = 0.0
     context_hash: str | None = None
+    evidence_skipped: int = 0
+    evidence_skip_reasons: Mapping[str, int] = field(default_factory=dict)
+    evidence_skips: tuple[AttributionSkippedCase, ...] = ()
+    evidence_skips_truncated: int = 0
 
 
 AttributionProgressCallback = Callable[[AttributionRunProgress], Awaitable[None]]
@@ -950,7 +1019,7 @@ class AttributionRunner:
         async def attribute_one(
             candidate: PotentialCase,
             item: AttributionInput,
-        ) -> tuple[str, bool, float, int, bool, int]:
+        ) -> _CaseOutcome:
             async with semaphore:
                 if before_case is not None:
                     await before_case()
@@ -960,7 +1029,27 @@ class AttributionRunner:
                     prepare_input is not None
                     and item.attribution_skill_executor_type == "local_agent"
                 ):
-                    item = await prepare_input(item)
+                    try:
+                        item = await prepare_input(item)
+                    except AttributionEvidenceUnavailable as exc:
+                        logger.warning(
+                            "skipping attribution case whose evidence is unavailable",
+                            extra={
+                                "event": "attribution.evidence_skip",
+                                "run_id": run.id,
+                                "bad_case_id": candidate.bad_case_id,
+                                "reason": exc.reason,
+                            },
+                        )
+                        return _CaseOutcome(
+                            source="evidence_skipped",
+                            latency_ms=(perf_counter() - started) * 1000,
+                            skipped=AttributionSkippedCase(
+                                candidate.bad_case_id,
+                                exc.reason,
+                                exc.detail,
+                            ),
+                        )
                 if cache_enabled:
                     cached = await self._store.get_probe_by_cache_key(item.cache_key)
                     if cached is not None:
@@ -970,13 +1059,11 @@ class AttributionRunner:
                             candidate.bad_case_id,
                             now,
                         )
-                        return (
-                            "reused",
-                            cached.conclusion == "non_target",
-                            (perf_counter() - started) * 1000,
-                            0,
-                            True,
-                            0,
+                        return _CaseOutcome(
+                            source="reused",
+                            non_target=cached.conclusion == "non_target",
+                            latency_ms=(perf_counter() - started) * 1000,
+                            evidence_covered=True,
                         )
                 result = await engine.attribute(item)
                 now = self._now()
@@ -1025,13 +1112,13 @@ class AttributionRunner:
                     None if isinstance(run, BindingBatch) else run.id,
                     now,
                 )
-                return (
-                    "created",
-                    result.conclusion == "non_target",
-                    (perf_counter() - started) * 1000,
-                    len(result.warnings),
-                    bool(result.evidence_references),
-                    result.token_count,
+                return _CaseOutcome(
+                    source="created",
+                    non_target=result.conclusion == "non_target",
+                    latency_ms=(perf_counter() - started) * 1000,
+                    warnings=len(result.warnings),
+                    evidence_covered=bool(result.evidence_references),
+                    token_count=result.token_count,
                 )
 
         tasks = [
@@ -1044,20 +1131,32 @@ class AttributionRunner:
         warning_count = 0
         evidence_covered = 0
         token_count = 0
+        evidence_skipped = 0
+        evidence_skips: list[AttributionSkippedCase] = []
+        evidence_skip_reasons: dict[str, int] = {}
         latencies: list[float] = []
         errors: list[Exception] = []
         paused = False
         try:
             for future in asyncio.as_completed(tasks):
                 try:
-                    source, is_non_target, latency_ms, warnings, covered, tokens = await future
-                    created += int(source == "created")
-                    reused += int(source == "reused")
-                    non_target += int(is_non_target)
-                    warning_count += warnings
-                    evidence_covered += int(covered)
-                    token_count += tokens
-                    latencies.append(latency_ms)
+                    outcome = await future
+                    if outcome.source == "evidence_skipped":
+                        evidence_skipped += 1
+                        if outcome.skipped is not None:
+                            evidence_skip_reasons[outcome.skipped.reason] = (
+                                evidence_skip_reasons.get(outcome.skipped.reason, 0) + 1
+                            )
+                            if len(evidence_skips) < EVIDENCE_SKIP_LIMIT:
+                                evidence_skips.append(outcome.skipped)
+                    else:
+                        created += int(outcome.source == "created")
+                        reused += int(outcome.source == "reused")
+                        non_target += int(outcome.non_target)
+                        warning_count += outcome.warnings
+                        evidence_covered += int(outcome.evidence_covered)
+                        token_count += outcome.token_count
+                        latencies.append(outcome.latency_ms)
                 except PauseAtCheckpoint:
                     paused = True
                     continue
@@ -1077,6 +1176,10 @@ class AttributionRunner:
                             warning_count=warning_count,
                             evidence_covered=evidence_covered,
                             context_hash=batch_context_hash,
+                            evidence_skipped=evidence_skipped,
+                            evidence_skip_reasons=evidence_skip_reasons,
+                            evidence_skips=tuple(evidence_skips),
+                            evidence_skips_truncated=max(0, evidence_skipped - len(evidence_skips)),
                         ),
                     )
         except BaseException:
@@ -1104,6 +1207,10 @@ class AttributionRunner:
             warning_count=warning_count,
             evidence_covered=evidence_covered,
             context_hash=batch_context_hash,
+            evidence_skipped=evidence_skipped,
+            evidence_skip_reasons=evidence_skip_reasons,
+            evidence_skips=tuple(evidence_skips),
+            evidence_skips_truncated=max(0, evidence_skipped - len(evidence_skips)),
         )
 
         return AttributionRunSummary(
@@ -1119,6 +1226,10 @@ class AttributionRunner:
             warning_count=warning_count,
             evidence_coverage_rate=progress.evidence_coverage_rate,
             context_hash=batch_context_hash,
+            evidence_skipped=evidence_skipped,
+            evidence_skip_reasons=dict(evidence_skip_reasons),
+            evidence_skips=tuple(evidence_skips),
+            evidence_skips_truncated=progress.evidence_skips_truncated,
         )
 
     def _build_input(
@@ -1272,11 +1383,15 @@ def _progress(
     warning_count: int,
     evidence_covered: int,
     context_hash: str,
+    evidence_skipped: int = 0,
+    evidence_skip_reasons: Mapping[str, int] | None = None,
+    evidence_skips: tuple[AttributionSkippedCase, ...] = (),
+    evidence_skips_truncated: int = 0,
 ) -> AttributionRunProgress:
     """Build one bounded observation without trace or Skill content."""
     ordered = sorted(latencies)
     p95_index = max(0, math.ceil(len(ordered) * 0.95) - 1)
-    completed = created + reused + failed
+    completed = created + reused + failed + evidence_skipped
     return AttributionRunProgress(
         total=total,
         completed=completed,
@@ -1290,18 +1405,27 @@ def _progress(
         warning_count=warning_count,
         evidence_coverage_rate=(evidence_covered / completed if completed else 0.0),
         context_hash=context_hash,
+        evidence_skipped=evidence_skipped,
+        evidence_skip_reasons=dict(evidence_skip_reasons or {}),
+        evidence_skips=evidence_skips,
+        evidence_skips_truncated=evidence_skips_truncated,
     )
 
 
 __all__ = [
     "DEFAULT_ATTRIBUTION_ENGINE",
+    "EVIDENCE_SKIP_LIMIT",
+    "EVIDENCE_UNAVAILABLE_REASONS",
     "AgentSkillStubEngine",
     "AttributionEngine",
+    "AttributionEvidenceUnavailable",
     "AttributionInput",
     "AttributionResult",
     "AttributionRunProgress",
     "AttributionRunSummary",
     "AttributionRunner",
+    "AttributionSkippedCase",
+    "EvidenceUnavailableReason",
     "KnowledgeEvidence",
     "RuleBasedEngine",
     "build_attribution_report",

@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/notes/implemented/architecture/2026-12-02-payload-column-offload.md
-2026-12-02-payload-column-offload.md: be42f3827eafe99dc17fe43244dd2758117233b9
-2026-12-02-payload-column-offload.en.md: 6e6bab6d3ca6763fa9e680321955ce46f9feac17
+2026-12-02-payload-column-offload.md: 1697f26eac3f35a19a4580671012bc949862cc87
+2026-12-02-payload-column-offload.en.md: 73dcc4362cf4bc32d1e8473079511fee4541b0e9
