@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-report-url-locator-signed-query.md
-bugfix-report-url-locator-signed-query.md: a0b307f307be04241da7fd91e7d05d2eeaed1222
-bugfix-report-url-locator-signed-query.en.md: 4f98118c1b17f0e473c6c2f9018ed149425f90f3
+bugfix-report-url-locator-signed-query.md: 81ca7d224a87d3edd41bc7747384711837759cf9
+bugfix-report-url-locator-signed-query.en.md: f5330fee87c2b4ac28f9aebfe224588747926653

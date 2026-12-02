@@ -9,7 +9,7 @@ milestone: bugfix
 depends:
   - bugfix-86
 priority: P2
-status: backlog
+status: in-progress
 scope:
   - apps/api/**
   - .agents/**
@@ -40,7 +40,7 @@ github:
 
 - `ReportUrlLocator` 接受评测平台形状的签名模板（`.../{sessionId}?run=&exp=&sig=`），同时继续拒绝 userinfo、`token`/`authorization`/`headers` 字段与非 http(s) 模板。
 - 新的 report 源 bad case（root + 全部 subagent）能完成同步并变成 `ready`；本 issue 部署后 `swe-31d26398caa9f2cc7fde` 恢复正常。
-- 模型与解析测试覆盖带签名 query 的模板，避免回归；`source_locator` 的读写 round-trip 保留 query。
+- 模型与解析测试覆盖带签名 query 的模板，避免回归；`source_locator` 的读写往返保留 query。
 - 同步更新 #709 的 Agent Note（中英成对）与相关设计文档中“locator 不含签名查询串”的表述，记录本次取舍。
 
 ## 设计依据
@@ -55,7 +55,7 @@ github:
 ## 实现内容
 
 - `apps/api/app/service/acquisition/payload_store.py`：`ReportUrlLocator._require_template` 去掉 `urlsplit(rendered).query` 拒绝；保留 `http_origin`、userinfo、`{sessionId}` 恰好一次、长度 ≤2048 的约束。query 原样保留，不做解码或重写。
-- `apps/api/tests/bugfix-86-payload-source-locator-store/test_source_locator.py`：把“report_url 带 query 被拒”的断言改为“评测平台形状的签名模板被接受”，断言 `parse_source_locator(locator.model_dump(...))` round-trip 保留完整 query；保留 token/headers、userinfo、非 http(s)、缺占位符等拒绝用例。
+- `apps/api/tests/bugfix-86-payload-source-locator-store/test_source_locator.py`：把“report_url 带 query 被拒”的断言改为“评测平台形状的签名模板被接受”，断言 `parse_source_locator(locator.model_dump(...))` 读写往返保留完整 query；保留 token/headers、userinfo、非 http(s)、缺占位符等拒绝用例。
 - `apps/api/tests/m9-07-report-session-source/`（或 `m6-15-bad-case-session-sync/`）：补一条 report 源快照带签名 query 的同步用例，断言 `_locator_for` 返回 `ReportUrlLocator`、payload 行 `source_locator.template` 与冻结 snapshot 一致，root 不再抛 `BAD_CASE_SYNC_FAILED`。
 - Agent Note `2026-12-01-payload-source-locator-store` 中英两侧：Decision 记录“report_url 允许签名 query，token/headers 仍拒绝”；Alternatives 把“签名查询串一律拒绝”标为已被本 issue 否定的旧决策；Consequences 记录签名随 payload 行落库、7 天过期与方案 B 待评估。
 - 若 `plans/fullstack-design/16` 或 `05` 中仍存在“locator 不含 query”的硬表述，同步改为“report_url 可携带模板自带的短时签名，其它 locator 仍禁查询串”。
@@ -91,7 +91,7 @@ pnpm lint:docs
 
 ## 验收标准
 
-- [ ] `ReportUrlLocator` 接受评测平台形状的模板，round-trip 保留 `?run=&exp=&sig=`。
+- [ ] `ReportUrlLocator` 接受评测平台形状的模板，读写往返保留 `?run=&exp=&sig=`。
 - [ ] userinfo、token/headers、非 http(s)、缺少 `{sessionId}` 仍被拒绝。
 - [ ] report 源带签名 query 的同步用例覆盖 `_locator_for` 与 payload 落库，不再抛 `BAD_CASE_SYNC_FAILED`。
 - [ ] 生产 `swe-31d26398caa9f2cc7fde` 的 Session 可读，`badCaseSync` 不再显示该 case failed；一条新上报同样成功。

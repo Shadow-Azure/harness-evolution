@@ -68,7 +68,7 @@ def test_rejects_overlong_template() -> None:
         ReportUrlLocator(template=template, runtime="claude-code")
 
 
-def test_rejects_credential_fields_and_query_strings() -> None:
+def test_rejects_credential_fields() -> None:
     with pytest.raises(ValidationError):
         parse_source_locator(
             {
@@ -91,10 +91,35 @@ def test_rejects_credential_fields_and_query_strings() -> None:
         parse_source_locator(
             {
                 "kind": "report_url",
-                "template": "https://report.test/s/{sessionId}?token=x",
+                "template": "https://report.test/s/{sessionId}?sig=x",
                 "runtime": "claude-code",
+                "token": "secret",
             },
         )
+    with pytest.raises(ValidationError):
+        ReportUrlLocator(
+            template="https://user:pw@report.test/s/{sessionId}?sig=x",
+            runtime="claude-code",
+        )
+
+
+def test_accepts_signed_report_url_template_and_preserves_query() -> None:
+    """The eval platform's signed report template is a valid locator."""
+    template = (
+        "https://eval.example.com/api/v1/self-evolution/sessions/{sessionId}"
+        "?run=01M0RUN&exp=1796225000&sig=" + "a" * 64
+    )
+    locator = ReportUrlLocator(template=template, runtime="claude-code")
+    assert locator.kind == "report_url"
+    document = locator.model_dump(mode="json", by_alias=True, exclude_none=True)
+    assert document == {
+        "kind": "report_url",
+        "template": template,
+        "runtime": "claude-code",
+    }
+    parsed = parse_source_locator(document)
+    assert isinstance(parsed, ReportUrlLocator)
+    assert parsed.template == template
 
 
 def test_rejects_unknown_kind_and_extra_fields() -> None:

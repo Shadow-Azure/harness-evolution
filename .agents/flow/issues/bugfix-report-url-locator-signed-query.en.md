@@ -9,7 +9,7 @@ milestone: bugfix
 depends:
   - bugfix-86
 priority: P2
-status: backlog
+status: in-progress
 scope:
   - apps/api/**
   - .agents/**
@@ -40,7 +40,7 @@ The requester decided to use Plan A first: relax `ReportUrlLocator` to accept th
 
 - `ReportUrlLocator` accepts the eval platform's signed template (`.../{sessionId}?run=&exp=&sig=`) while still rejecting userinfo, `token`/`authorization`/`headers` fields, and non-http(s) templates.
 - New report-sourced bad cases (root plus every subagent) finish syncing and become `ready`; after this issue deploys, `swe-31d26398caa9f2cc7fde` recovers.
-- Model and parsing tests cover query-bearing signed templates to prevent regressions; `source_locator` read/write round-trips preserve the query.
+- Model and parsing tests cover query-bearing signed templates to prevent regressions; `source_locator` read/write cycles preserve the query.
 - Update the #709 Agent Note (both languages) and any design text that states "locators never contain a signed query string", recording this trade-off.
 
 ## Design authority
@@ -55,7 +55,7 @@ The requester decided to use Plan A first: relax `ReportUrlLocator` to accept th
 ## Implementation
 
 - `apps/api/app/service/acquisition/payload_store.py`: remove the `urlsplit(rendered).query` rejection from `ReportUrlLocator._require_template`; keep the `http_origin`, userinfo, exactly-one-`{sessionId}`, and ≤2048 checks. Preserve the query verbatim without decoding or rewriting it.
-- `apps/api/tests/bugfix-86-payload-source-locator-store/test_source_locator.py`: replace the "report_url with a query is rejected" assertion with "the eval platform's signed template is accepted", and assert that `parse_source_locator(locator.model_dump(...))` round-trips the full query; keep the rejection cases for token/headers, userinfo, non-http(s), and a missing placeholder.
+- `apps/api/tests/bugfix-86-payload-source-locator-store/test_source_locator.py`: replace the "report_url with a query is rejected" assertion with "the eval platform's signed template is accepted", and assert that `parse_source_locator(locator.model_dump(...))` preserves the full query; keep the rejection cases for token/headers, userinfo, non-http(s), and a missing placeholder.
 - `apps/api/tests/m9-07-report-session-source/` (or `m6-15-bad-case-session-sync/`): add a sync case whose report snapshot carries a signed query, asserting `_locator_for` returns a `ReportUrlLocator`, the payload row's `source_locator.template` matches the frozen snapshot, and the root no longer raises `BAD_CASE_SYNC_FAILED`.
 - Agent Note `2026-12-01-payload-source-locator-store`, both languages: record in Decision that `report_url` may carry a signed query while token/headers stay rejected; mark "reject every signed query string" in Alternatives as the old decision this issue overturns; note in Consequences that the signature is stored per payload row, expires after 7 days, and that Plan B remains to be evaluated.
 - If `plans/fullstack-design/16` or `05` still contains a hard "locators contain no query" statement, change it to "report_url may carry the template's own short-lived signature; other locators still reject query strings".
@@ -91,7 +91,7 @@ pnpm lint:docs
 
 ## Acceptance
 
-- [ ] `ReportUrlLocator` accepts the eval platform's template and round-trips `?run=&exp=&sig=`.
+- [ ] `ReportUrlLocator` accepts the eval platform's template and preserves `?run=&exp=&sig=`.
 - [ ] userinfo, token/headers, non-http(s), and a missing `{sessionId}` are still rejected.
 - [ ] The report-source sync case with a signed query covers `_locator_for` and the payload write, and no longer raises `BAD_CASE_SYNC_FAILED`.
 - [ ] Production `swe-31d26398caa9f2cc7fde` is readable and `badCaseSync` no longer reports that case as failed; one new report also succeeds.
