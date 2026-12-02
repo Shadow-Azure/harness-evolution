@@ -57,7 +57,7 @@ github:
 
 | 修改前 · 当前原型：跳过项只有「跳过」徽标，仍显示报告 ID、分类与置信度 | 修改后 · 轨迹不可用跳过归因：数量、原因与逐行状态 |
 | --- | --- |
-| ![修改前 · 当前原型](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/2989df28/plans/ui-prototype-v2/evidence/skipped-attribution/before-attribution.png) | ![修改后 · 轨迹不可用跳过归因](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/2989df28/plans/ui-prototype-v2/evidence/skipped-attribution/after-attribution.png) |
+| ![修改前 · 当前原型](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/evidence-726-skipped-attribution-20261202/plans/ui-prototype-v2/evidence/skipped-attribution/before-attribution.png) | ![修改后 · 轨迹不可用跳过归因](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/evidence-726-skipped-attribution-20261202/plans/ui-prototype-v2/evidence/skipped-attribution/after-attribution.png) |
 
 - 汇总：新增“跳过 · 轨迹不可用 N”统计；只有存在跳过时出现，正常归因统计不变。
 - 说明：表格上方出现一条原因说明，明确“上游轨迹无法回拉、未生成报告、不进入聚类、其余 case 继续、重试时会重新尝试”。
