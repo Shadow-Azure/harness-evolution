@@ -35,19 +35,25 @@ Offer “Accurate” and “Incorrect” at both result surfaces. One click reco
 
 ## Prototype review
 
-The three surfaces below use the same synthetic report to illustrate voting, annotating and reading the assessment from either entry point.
+Save the [standalone prototype](https://github.com/Shadow-Azure/harness-evolution/blob/3e137b19d4633104ebf9c4fcbf2034ebfa0aa0ef/plans/ui-prototype-v2/attribution-feedback.html?raw=true) as HTML and open it in Chrome. The screenshots use the same synthetic fixture.
 
 ### 1. Session error detail and attribution analysis
 
 The controls sit below the reasoning of the selected report. `BC-2417` has two reports. The selected report evaluates `deep-research@v2.4.1`. The report for `workflow@v1.8.2` can receive an independent vote.
 
+![Reviewing the selected report in Session detail](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/3e137b19d4633104ebf9c4fcbf2034ebfa0aa0ef/plans/ui-prototype-v2/evidence/attribution-feedback/session-attribution.png)
+
 ### 2. Optional feedback after a downvote
 
 “Incorrect” saves immediately, including when the drawer is dismissed. Reviewers can select multiple issues with the target, classification, evidence or reasoning and optionally supply the expected conclusion, applicable category and rationale. The example reviewer notes that event `#31` verified the original link and downstream `workflow` truncated it at `#36`. They expect “not this target.” Upvotes can also carry optional reasons.
 
+![Optional reasons, expected verdict and trace evidence after downvoting](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/3e137b19d4633104ebf9c4fcbf2034ebfa0aa0ef/plans/ui-prototype-v2/evidence/attribution-feedback/feedback-detail.png)
+
 ### 3. Evolution run details, step 4, object attribution
 
 Each report row has “My feedback.” The first row shows the downvote cast in Session detail and the second shows an upvote on a cached report. The report ID opens the matching analysis. A reviewer can change or withdraw their vote from either surface.
+
+![My feedback on fresh and cached report rows in step four](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/3e137b19d4633104ebf9c4fcbf2034ebfa0aa0ef/plans/ui-prototype-v2/evidence/attribution-feedback/run-attribution.png)
 
 ## Design authority
 

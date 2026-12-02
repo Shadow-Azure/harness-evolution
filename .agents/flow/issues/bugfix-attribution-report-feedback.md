@@ -35,19 +35,25 @@ github:
 
 ## 原型检视
 
-下面三个界面使用同一条合成报告，展示评价、补充和跨入口查看。
+可将 [单文件交互原型](https://github.com/Shadow-Azure/harness-evolution/blob/3e137b19d4633104ebf9c4fcbf2034ebfa0aa0ef/plans/ui-prototype-v2/attribution-feedback.html?raw=true) 保存为 HTML 并用 Chrome 打开。截图与原型使用同一组合成数据。
 
 ### 1. Session 错误查看 · 归因分析
 
 在当前报告推理过程下方评价。示例中 `BC-2417` 有两份报告，当前评的是 `deep-research@v2.4.1`。切换到 `workflow@v1.8.2` 可以独立评价。
 
+![Session 中评价当前版本的归因报告](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/3e137b19d4633104ebf9c4fcbf2034ebfa0aa0ef/plans/ui-prototype-v2/evidence/attribution-feedback/session-attribution.png)
+
 ### 2. 点踩后的补充面板
 
 选择「有误」即记录，关闭面板也保留这一票。用户可多选归因对象、问题分类、证据或推理方面的错误，填写预期结论、适用的分类和判断依据。图中评审人认为事件 `#31` 已验证原链接，事件 `#36` 显示链接由下游 `workflow` 截断，因此预期为「非该对象问题」。点赞后也可以补充认可的理由。
 
+![点踩后选填判错原因、预期结论和轨迹依据](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/3e137b19d4633104ebf9c4fcbf2034ebfa0aa0ef/plans/ui-prototype-v2/evidence/attribution-feedback/feedback-detail.png)
+
 ### 3. 自进化 · 七步详情 · 第 4 步「对象归因」
 
 每份报告占一行，末列展示「我的反馈」。第一行展示从 Session 点的踩，第二行展示对缓存报告的赞。点击报告 ID 可回到对应的归因分析。同一位用户可在两个入口修改或撤回。
+
+![七步详情中逐行评价，显示跨入口的已踩和缓存结果的已赞](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/3e137b19d4633104ebf9c4fcbf2034ebfa0aa0ef/plans/ui-prototype-v2/evidence/attribution-feedback/run-attribution.png)
 
 ## 设计依据
 
