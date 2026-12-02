@@ -70,6 +70,7 @@ defineEmits<{
     v-else-if="step?.key === 'potential'"
     :wid="wid"
     :step="step"
+    :run="run"
     @page-change="$emit('page-change', $event)"
   />
   <StepAttribution

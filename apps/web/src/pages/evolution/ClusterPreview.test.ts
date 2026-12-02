@@ -136,6 +136,7 @@ function rangeStep(cacheEnabled = true, attributionPackageId?: string) {
     detail: null,
     payload: {
       condition: {
+        evolutionObjectId: "tgt-range",
         targetType: "skill",
         targetName: "synthetic-review",
         targetVersion: "synthetic-1",
@@ -397,6 +398,7 @@ describe("cluster preview page", () => {
 
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).toMatchObject({
+      evolutionObjectId: "tgt-range",
       targetType: "skill",
       targetName: "synthetic-review",
       targetVersion: "synthetic-1",
