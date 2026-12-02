@@ -1639,3 +1639,119 @@ async def test_launch_by_target_id_snapshots_every_member(
         "skills/deep-research",
         "skills/reported-object",
     ]
+
+
+async def _insert_second_object_sharing_member(app: Any) -> Any:
+    """Insert one enabled evolution object that reuses the deep-research member."""
+    from app.db.crud.evolution_targets import EvolutionTargetRepository
+
+    repository = EvolutionTargetRepository(app.state.database)
+    return await repository.insert(
+        {
+            "workspace_id": "ws-default",
+            "repo_url": "https://git.example.com/agent-skills.git",
+            "default_ref": "v2.0.0",
+            "validation_project_id": "val-shared",
+            "test_project_id": "test-shared",
+            "primary_metric_key": "resolved_rate",
+            "enabled": True,
+            "attribution_package_id": None,
+            "object_type": "skill",
+            "object_name": "deep-research",
+            "sub_dir": "skills/deep-research",
+            "members": [
+                {
+                    "object_type": "skill",
+                    "object_name": "deep-research",
+                    "sub_dir": "skills/deep-research",
+                },
+            ],
+        },
+    )
+
+
+async def test_launch_by_evolution_object_id_keeps_two_objects_separate(
+    launch_api: httpx.AsyncClient,
+) -> None:
+    """The same member can launch two runs owned by two evolution objects."""
+    from sqlalchemy import select
+
+    from app.db.models.evolution import evolution_runs
+
+    app = _app_of(launch_api)
+    second = await _insert_second_object_sharing_member(app)
+    body = _query_body(cacheEnabled=False)
+    body.pop("targetType")
+    body.pop("targetName")
+
+    first_response = await launch_api.post(
+        "/api/evolution/runs",
+        json={**body, "evolutionObjectId": "target-enabled"},
+    )
+    second_response = await launch_api.post(
+        "/api/evolution/runs",
+        json={**body, "evolutionObjectId": second.id},
+    )
+
+    assert first_response.status_code == 202
+    assert second_response.status_code == 202
+    run_ids = [first_response.json()["runId"], second_response.json()["runId"]]
+    await app.state.jobs.wait(first_response.json()["jobId"])
+    await app.state.jobs.wait(second_response.json()["jobId"])
+    async with app.state.database.session() as session:
+        rows = (
+            (
+                await session.execute(
+                    select(evolution_runs.c.id, evolution_runs.c.evolution_object_id).where(
+                        evolution_runs.c.id.in_(run_ids),
+                    ),
+                )
+            )
+            .mappings()
+            .all()
+        )
+    assert {row["evolution_object_id"] for row in rows} == {"target-enabled", second.id}
+
+    listing = await launch_api.get("/api/evolution/runs")
+    cards = {
+        card["runId"]: card
+        for group in ("running", "history")
+        for card in listing.json()[group]
+    }
+    assert cards[run_ids[0]]["evolutionObjectId"] == "target-enabled"
+    assert cards[run_ids[1]]["evolutionObjectId"] == second.id
+    assert cards[run_ids[1]]["target"]["memberId"] is not None
+
+
+async def test_legacy_object_path_reports_ambiguity_for_shared_member(
+    launch_api: httpx.AsyncClient,
+) -> None:
+    """A legacy type/name launch with two enabled matches returns 409, not the first."""
+    app = _app_of(launch_api)
+    second = await _insert_second_object_sharing_member(app)
+
+    response = await launch_api.post("/api/evolution/runs", json=_query_body())
+
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "EVOLUTION_OBJECT_AMBIGUOUS"
+    assert {item["id"] for item in error["details"]["candidates"]} == {
+        "target-enabled",
+        second.id,
+    }
+
+
+async def test_legacy_target_id_alias_still_resolves_one_object(
+    launch_api: httpx.AsyncClient,
+) -> None:
+    """The deprecated targetId input keeps working for one release."""
+    app = _app_of(launch_api)
+    body = _query_body(cacheEnabled=False)
+    body.pop("targetType")
+    body.pop("targetName")
+    body["targetId"] = "target-enabled"
+
+    response = await launch_api.post("/api/evolution/runs", json=body)
+
+    assert response.status_code == 202
+    await app.state.jobs.wait(response.json()["jobId"])

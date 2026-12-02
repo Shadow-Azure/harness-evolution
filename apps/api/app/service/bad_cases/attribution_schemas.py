@@ -32,6 +32,9 @@ class AttributionItem(IdentityModel):
 
     attribution_id: str
     bad_case_id: str = Field(max_length=64)
+    evolution_object_id: str | None = Field(default=None, max_length=36)
+    member_id: str | None = Field(default=None, max_length=36)
+    evolution_object_name: str | None = Field(default=None, max_length=128)
     object_type: AttributionObjectType
     object_name: str = Field(min_length=1, max_length=128)
     object_version: str | None = Field(default=None, max_length=96)

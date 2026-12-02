@@ -269,6 +269,30 @@
             "title": "Createdat",
             "type": "string"
           },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectid"
+          },
+          "evolutionObjectName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectname"
+          },
           "executionManifest": {
             "anyOf": [
               {
@@ -294,6 +318,18 @@
           "isCached": {
             "title": "Iscached",
             "type": "boolean"
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
           },
           "objectCommit": {
             "anyOf": [
@@ -508,11 +544,35 @@
             "title": "Engine",
             "type": "string"
           },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectid"
+          },
           "manifestVersion": {
             "const": "attribution-execution/v1",
             "default": "attribution-execution/v1",
             "title": "Manifestversion",
             "type": "string"
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
           },
           "modelConfigFingerprint": {
             "maxLength": 128,
@@ -624,9 +684,45 @@
             "title": "Createdat",
             "type": "string"
           },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectid"
+          },
+          "evolutionObjectName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectname"
+          },
           "isCached": {
             "title": "Iscached",
             "type": "boolean"
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
           },
           "objectCommit": {
             "anyOf": [
@@ -1046,6 +1142,20 @@
             "title": "Cacheenabled",
             "type": "boolean"
           },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Evolution object id; the preferred identity input.",
+            "title": "Evolutionobjectid"
+          },
           "from": {
             "anyOf": [
               {
@@ -1079,6 +1189,7 @@
                 "type": "null"
               }
             ],
+            "description": "Deprecated alias for evolutionObjectId, kept for one release.",
             "title": "Targetid"
           },
           "targetName": {
@@ -3191,6 +3302,7 @@
           "TARGET_NOT_FOUND",
           "TARGET_IN_USE",
           "TARGET_NOT_CONFIGURED",
+          "EVOLUTION_OBJECT_AMBIGUOUS",
           "TARGET_CONTENT_UNRESOLVED",
           "MEMBER_ALREADY_CONFIGURED",
           "NO_PROBES_MATCHED",
@@ -3437,6 +3549,28 @@
                 "type": "null"
               }
             ]
+          },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectid"
+          },
+          "evolutionObjectName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectname"
           },
           "final": {
             "anyOf": [
@@ -3727,6 +3861,28 @@
             ],
             "title": "Evalstatus",
             "type": "string"
+          },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectid"
+          },
+          "evolutionObjectName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectname"
           },
           "final": {
             "anyOf": [
@@ -4407,6 +4563,17 @@
             "default": false,
             "title": "Matchbyname",
             "type": "boolean"
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
           },
           "name": {
             "title": "Name",
@@ -6196,6 +6363,20 @@
         "additionalProperties": false,
         "description": "Potential stage condition: pagination plus the optional policy.",
         "properties": {
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Evolution object id; the preferred identity input.",
+            "title": "Evolutionobjectid"
+          },
           "from": {
             "anyOf": [
               {
@@ -6242,6 +6423,7 @@
                 "type": "null"
               }
             ],
+            "description": "Deprecated alias for evolutionObjectId, kept for one release.",
             "title": "Targetid"
           },
           "targetName": {
@@ -6620,6 +6802,20 @@
             ],
             "title": "Eval"
           },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Evolution object id; the preferred identity input.",
+            "title": "Evolutionobjectid"
+          },
           "from": {
             "anyOf": [
               {
@@ -6682,6 +6878,7 @@
                 "type": "null"
               }
             ],
+            "description": "Deprecated alias for evolutionObjectId, kept for one release.",
             "title": "Targetid"
           },
           "targetName": {
@@ -8004,6 +8201,20 @@
         "additionalProperties": false,
         "description": "Session stage condition with 4 rows per page.",
         "properties": {
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Evolution object id; the preferred identity input.",
+            "title": "Evolutionobjectid"
+          },
           "from": {
             "anyOf": [
               {
@@ -8040,6 +8251,7 @@
                 "type": "null"
               }
             ],
+            "description": "Deprecated alias for evolutionObjectId, kept for one release.",
             "title": "Targetid"
           },
           "targetName": {
@@ -8840,6 +9052,28 @@
             "title": "Description",
             "type": "string"
           },
+          "memberId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
+          "memberName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Membername"
+          },
           "sessionId": {
             "title": "Sessionid",
             "type": "string"
@@ -9353,6 +9587,17 @@
             "title": "Hitreason",
             "type": "string"
           },
+          "memberId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
           "objectName": {
             "title": "Objectname",
             "type": "string"
@@ -9437,6 +9682,17 @@
           "cacheEnabled": {
             "title": "Cacheenabled",
             "type": "boolean"
+          },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectid"
           },
           "from": {
             "anyOf": [
@@ -9564,6 +9820,17 @@
         "additionalProperties": false,
         "description": "One member shown by the selection step.",
         "properties": {
+          "memberId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
           "objectName": {
             "title": "Objectname",
             "type": "string"

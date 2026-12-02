@@ -386,9 +386,9 @@ class EvolutionLaunchService:
         workspace_ids: Sequence[str] | None,
     ) -> EvolutionTargetRecord:
         """Resolve one enabled evolution object by id or legacy object pair."""
-        if body.target_id is not None:
+        if body.object_id is not None:
             return await self._targets.enabled_object_by_id(
-                body.target_id,
+                body.object_id,
                 workspace_ids=workspace_ids,
             )
         if body.target_type is None or body.target_name is None:

@@ -264,6 +264,7 @@ class AttributionRecord:
     updated_at: datetime
     evolution_object_id: str | None = None
     member_id: str | None = None
+    evolution_object_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,6 +367,7 @@ def _row_attribution(mapping: RowMapping) -> AttributionRecord:
         updated_at=as_shanghai(mapping["updated_at"]),
         evolution_object_id=_text(mapping["evolution_object_id"]),
         member_id=_text(mapping["member_id"]),
+        evolution_object_name=_text(mapping.get("evolution_object_name")),
     )
 
 
@@ -1171,11 +1173,13 @@ class AttributionRepository:
         )
 
     def _attribution_statement(self) -> Any:
-        """Select probe detail, legacy columns, and display-only run evidence.
+        """Select probe detail, legacy columns, run evidence, and object display.
 
         The displayed run is the one the item deep-links to (last reused run,
         otherwise the creating run). A missing run leaves both display columns
-        null so the client keeps the digest fallback.
+        null so the client keeps the digest fallback. The evolution object name
+        is joined from ``evolution_targets`` and stays null when that row was
+        deleted, so clients fall back to the member name.
         """
         display_run = aliased(evolution_runs)
         display_run_id = func.coalesce(
@@ -1189,10 +1193,16 @@ class AttributionRepository:
             bad_case_analysis.c.analysis_result,
             display_run.c.target_version.label("object_ref"),
             display_run.c.base_commit.label("object_commit"),
+            evolution_targets.c.object_name.label("evolution_object_name"),
         ).select_from(
-            self._attribution_join().outerjoin(
+            self._attribution_join()
+            .outerjoin(
                 display_run,
                 display_run.c.id == display_run_id,
+            )
+            .outerjoin(
+                evolution_targets,
+                evolution_targets.c.id == probe_reports.c.evolution_object_id,
             ),
         )
 

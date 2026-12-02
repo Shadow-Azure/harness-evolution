@@ -85,11 +85,13 @@ class StepRangeTarget(IdentityModel):
     target_version: str
     target_revision: str | None = None
     sub_dir: str = ""
+    member_id: str | None = None
 
 
 class StepRangeCondition(IdentityModel):
     """Immutable selection snapshot shown on step 1."""
 
+    evolution_object_id: str | None = None
     target_type: Literal["skill", "agent", "knowledge"]
     target_name: str
     target_version: str
@@ -175,6 +177,7 @@ class StepPotentialRow(IdentityModel):
     hit_reason: HitReason
     order_state: OrderState
     anchor_source: AnchorSource
+    member_id: str | None = None
 
 
 class StepPotentialPayload(IdentityModel):
@@ -212,6 +215,8 @@ class StepAttributionRow(IdentityModel):
     description: str
     source: AttributionSource
     confidence: float | None
+    member_id: str | None = None
+    member_name: str | None = None
 
 
 class StepAttributionPayload(IdentityModel):
@@ -662,6 +667,7 @@ class EvolutionStageService:
             payload=StepRangePayload(
                 condition=StepRangeCondition.model_validate(
                     {
+                        "evolutionObjectId": run.evolution_object_id,
                         "targetType": run.target_type,
                         "targetName": run.target_name,
                         "targetVersion": run.target_version,
@@ -673,6 +679,7 @@ class EvolutionStageService:
                                 "targetVersion": item.target_version,
                                 "targetRevision": item.target_revision,
                                 "subDir": item.sub_dir,
+                                "memberId": item.member_id,
                             }
                             for item in run.targets
                         ],
@@ -1002,6 +1009,7 @@ def _v2_potential_rows(facts: _RunFacts) -> list[StepPotentialRow]:
             hit_reason=cast(HitReason, candidate.included_reason),
             order_state=cast(OrderState, candidate.order_state),
             anchor_source=cast(AnchorSource, candidate.case_anchor_kind or "unknown"),
+            member_id=candidate.member_id,
         )
         for candidate in facts.candidates
         if candidate.included
@@ -1054,6 +1062,8 @@ def _v2_attribution_rows(facts: _RunFacts) -> list[StepAttributionRow]:
                 description=record.probe_description,
                 source="cached" if candidate.is_cached else "fresh",
                 confidence=record.confidence,
+                member_id=candidate.member_id,
+                member_name=candidate.object_name or record.probe_object,
             ),
         )
     return rows

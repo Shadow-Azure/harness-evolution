@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 from functools import cmp_to_key
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.constants import POST_PROCESS_EVENT_INDEX
 from app.db.crud.attributions import AttributionRepository, attribution_cache_key
@@ -201,12 +201,39 @@ def resolve_policy(policy: PotentialPolicy | None) -> ResolvedPolicy:
 class PreviewCondition(IdentityModel):
     """Target and window condition shared by the three preview stages."""
 
-    target_id: str | None = Field(default=None, min_length=1, max_length=36)
+    evolution_object_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=36,
+        description="Evolution object id; the preferred identity input.",
+    )
+    target_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=36,
+        description="Deprecated alias for evolutionObjectId, kept for one release.",
+    )
     target_type: ObjectType | None = None
     target_name: str | None = Field(default=None, min_length=1, max_length=128)
     target_version: str | None = Field(default=None, max_length=MAX_TARGET_VERSION_LENGTH)
     window_from: date | None = Field(default=None, alias="from")
     window_to: date | None = Field(default=None, alias="to")
+
+    @property
+    def object_id(self) -> str | None:
+        """Return the effective evolution object id from either input name."""
+        return self.evolution_object_id or self.target_id
+
+    @model_validator(mode="after")
+    def _reject_conflicting_object_ids(self) -> PreviewCondition:
+        """Reject two disagreeing non-null ids instead of guessing which wins."""
+        if (
+            self.evolution_object_id is not None
+            and self.target_id is not None
+            and self.evolution_object_id != self.target_id
+        ):
+            raise ValueError("evolutionObjectId and targetId must not disagree")
+        return self
 
     @field_validator("target_name", mode="before")
     @classmethod
@@ -1344,9 +1371,9 @@ class PotentialPreviewService:
         workspace_id: str,
     ) -> tuple[MatchCondition, EvolutionTargetRecord]:
         """Validate the target/window and resolve the version and day bounds."""
-        if body.target_id is not None:
+        if body.object_id is not None:
             config = await self._targets.enabled_object_by_id(
-                body.target_id,
+                body.object_id,
                 workspace_ids=(workspace_id,),
             )
         elif body.target_type is not None and body.target_name is not None:
