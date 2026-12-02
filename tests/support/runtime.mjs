@@ -330,6 +330,15 @@ export async function createBrowserPage() {
 }
 
 /**
+ * CDP errors that only mean the page navigated while one poll was in flight.
+ * A cross-document navigation destroys and rebuilds the execution context, so
+ * the next poll iteration evaluates the fresh document; treating the error as
+ * not-ready keeps an ordinary navigation from failing a slow-runner test.
+ */
+const TRANSIENT_NAVIGATION_ERROR =
+  /Inspected target navigated or closed|Cannot find context with specified id/i;
+
+/**
  * Evaluate a browser expression until it returns a truthy value.
  * @param {CdpSession} session Browser session.
  * @param {string} expression JavaScript expression with serializable result.
@@ -338,12 +347,22 @@ export async function createBrowserPage() {
  */
 export async function waitForDocument(session, expression, label) {
   return await waitForValue(async () => {
-    const result = await session.send("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-    });
-    return result.result.value;
+    try {
+      const result = await session.send("Runtime.evaluate", {
+        expression,
+        returnByValue: true,
+        awaitPromise: true,
+      });
+      return result.result.value;
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        TRANSIENT_NAVIGATION_ERROR.test(error.message)
+      ) {
+        return undefined;
+      }
+      throw error;
+    }
   }, label);
 }
 

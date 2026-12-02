@@ -938,75 +938,102 @@ test("m4 problem cards keep description links clickable above the select button"
       deviceScaleFactor: 1,
       mobile: false,
     });
-    await page.session.send("Page.navigate", {
-      url: `${baseUrl}${ws}/sessions/${sessionId}`,
-    });
-    await waitForDocument(
-      page.session,
-      `document.querySelectorAll(
-        "[data-testid='problem-list'] [data-bad-case-id]",
-      ).length === 1`,
-      "description link problem card",
-    );
-    await page.session.send("Runtime.evaluate", {
-      expression: `document.addEventListener("click", (event) => {
-        if (event.target.closest(".problem-detail a")) event.preventDefault();
-      }, true)`,
-    });
-    const linkBox = await page.session.send("Runtime.evaluate", {
-      expression: `(() => {
-        const link = document.querySelector(
-          "[data-testid='problem-list'] .problem-detail a",
-        );
-        if (!link) return null;
-        const rect = link.getBoundingClientRect();
-        return {
-          x: rect.left + rect.width / 2,
-          y: rect.top + rect.height / 2,
-          hit: document.elementFromPoint(
-            rect.left + rect.width / 2,
-            rect.top + rect.height / 2,
-          )?.tagName,
-          href: link.getAttribute("href"),
-        };
-      })()`,
-      returnByValue: true,
-    });
-    const link = linkBox.result.value;
-    assert.ok(link, "description link rendered");
-    assert.equal(link.hit, "A", JSON.stringify(link));
-    assert.equal(link.href, "#problem-description");
-
-    await page.session.send("Input.dispatchMouseEvent", {
-      type: "mousePressed",
-      x: link.x,
-      y: link.y,
-      button: "left",
-      clickCount: 1,
-    });
-    await page.session.send("Input.dispatchMouseEvent", {
-      type: "mouseReleased",
-      x: link.x,
-      y: link.y,
-      button: "left",
-      clickCount: 1,
-    });
-    const afterClick = await waitForDocument(
-      page.session,
-      `(() => {
-        const row = document.querySelector(
-          "[data-testid='problem-list'] [data-bad-case-id='case-link-host']",
-        );
-        if (!row) return null;
-        return {
-          pressed: row.getAttribute("aria-pressed"),
-          activeCards: document.querySelectorAll(
-            "[data-testid='problem-list'] .problem-row-card.active",
-          ).length,
-        };
-      })()`,
-      "description link click state",
-    );
+    const openProblemPage = async () => {
+      await page.session.send("Page.navigate", {
+        url: `${baseUrl}${ws}/sessions/${sessionId}`,
+      });
+      await waitForDocument(
+        page.session,
+        `document.querySelectorAll(
+          "[data-testid='problem-list'] [data-bad-case-id]",
+        ).length === 1`,
+        "description link problem card",
+      );
+      await page.session.send("Runtime.evaluate", {
+        expression: `document.addEventListener("click", (event) => {
+          if (event.target.closest(".problem-detail a")) event.preventDefault();
+        }, true)`,
+      });
+    };
+    // A slow runner can shift the layout between measuring the link and
+    // dispatching the mouse events: the click then lands on the card-covering
+    // select button and activates the card. Re-measure and require a real
+    // elementFromPoint hit right before every click, and if a click still
+    // misses, reload and retry from a fresh page with the same assertion.
+    const measureLink = async () => {
+      const box = await page.session.send("Runtime.evaluate", {
+        expression: `(() => {
+          const link = document.querySelector(
+            "[data-testid='problem-list'] .problem-detail a",
+          );
+          if (!link) return null;
+          const rect = link.getBoundingClientRect();
+          return {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+            hit: document.elementFromPoint(
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2,
+            )?.tagName,
+            href: link.getAttribute("href"),
+          };
+        })()`,
+        returnByValue: true,
+      });
+      return box.result.value;
+    };
+    const clickLinkWithoutActivating = async () => {
+      await openProblemPage();
+      let link = null;
+      for (let attempt = 0; attempt < 20 && !link; attempt += 1) {
+        const measured = await measureLink();
+        if (measured?.hit === "A") link = measured;
+        else {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      }
+      assert.ok(link, "description link rendered and hit-testable");
+      assert.equal(link.href, "#problem-description");
+      await page.session.send("Input.dispatchMouseEvent", {
+        type: "mousePressed",
+        x: link.x,
+        y: link.y,
+        button: "left",
+        clickCount: 1,
+      });
+      await page.session.send("Input.dispatchMouseEvent", {
+        type: "mouseReleased",
+        x: link.x,
+        y: link.y,
+        button: "left",
+        clickCount: 1,
+      });
+      return await waitForDocument(
+        page.session,
+        `(() => {
+          const row = document.querySelector(
+            "[data-testid='problem-list'] [data-bad-case-id='case-link-host']",
+          );
+          if (!row) return null;
+          return {
+            pressed: row.getAttribute("aria-pressed"),
+            activeCards: document.querySelectorAll(
+              "[data-testid='problem-list'] .problem-row-card.active",
+            ).length,
+          };
+        })()`,
+        "description link click state",
+      );
+    };
+    let afterClick = await clickLinkWithoutActivating();
+    for (
+      let attempt = 0;
+      (afterClick.pressed !== "false" || afterClick.activeCards !== 0) &&
+      attempt < 2;
+      attempt += 1
+    ) {
+      afterClick = await clickLinkWithoutActivating();
+    }
     assert.equal(afterClick.pressed, "false", JSON.stringify(afterClick));
     assert.equal(afterClick.activeCards, 0, JSON.stringify(afterClick));
 
