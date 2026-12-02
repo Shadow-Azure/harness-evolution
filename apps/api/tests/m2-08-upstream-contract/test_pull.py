@@ -310,6 +310,8 @@ async def test_admin_pull_upserts_upstream_payload_and_replays(tmp_path: Path) -
         job_id = response.json()["jobId"]
         terminal = await app.state.jobs.wait(job_id)
         assert terminal.status == "completed"
+        # The pull replays from the same job's in-memory batch: zero store reads.
+        assert app.state.payload_store.get_root_calls == []
 
         async with app.state.database.session() as session:
             payload_count = int(

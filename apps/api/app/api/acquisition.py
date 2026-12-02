@@ -8,6 +8,7 @@ from pydantic import Field
 
 from app.api.deps import authorize_workspace, visible_workspace_ids
 from app.api.security import BEARER_AUTH
+from app.config import Settings
 from app.db.crud.bad_cases import AnalysisProgress
 from app.errors import AppError, ErrorCode, ErrorResponse
 from app.service.acquisition.bad_case_catalog_sync_coordinator import (
@@ -18,6 +19,7 @@ from app.service.acquisition.bad_case_sync_coordinator import (
     BadCaseRootSyncCoordinator,
     BadCaseSyncStatus,
 )
+from app.service.acquisition.payload_store import backfill_source_locators
 from app.service.acquisition.sync import SyncCoordinator, SyncStatus, SyncTriggerResult
 from app.service.acquisition.upstream_pull import PullJobPayload, UpstreamPullService
 from app.service.identity.schemas import IdentityModel
@@ -100,7 +102,10 @@ class AcquisitionStatusResponse(IdentityModel):
 
     active_job_id: str | None
     status: Literal["idle", "queued", "running", "completed", "failed", "interrupted"]
-    payload_table: str = "trajectory_payloads"
+    payload_table: str = Field(
+        default="trajectory_payloads",
+        description="索引表名；原文按定位符从上游重拉，不在此表",  # noqa: RUF001
+    )
     pending: int
     processed: int
     waived: int
@@ -137,6 +142,14 @@ class PullResponse(IdentityModel):
     """Queued pull job identity."""
 
     job_id: str
+
+
+class BackfillLocatorsResponse(IdentityModel):
+    """Counters from one idempotent source-locator backfill pass."""
+
+    updated: int
+    unresolved: int
+    skipped: int
 
 
 def sync_from(request: Request) -> SyncCoordinator:
@@ -374,3 +387,25 @@ async def trigger_pull(request: Request, body: PullJobPayload) -> PullResponse:
         created_by=principal.user_id,
     )
     return PullResponse(job_id=submitted.job.id)
+
+
+@router.post(
+    "/backfill-locators",
+    dependencies=[Security(BEARER_AUTH)],
+    responses={
+        401: {"model": ErrorResponse, "description": "Authentication is required"},
+        403: {"model": ErrorResponse, "description": "Admin role is required"},
+    },
+)
+async def trigger_backfill_locators(request: Request) -> BackfillLocatorsResponse:
+    """Derive source locators for every legacy payload row still missing one."""
+    settings: Settings = request.app.state.settings
+    result = await backfill_source_locators(
+        request.app.state.database,
+        session_query_base_url=settings.session_query_base_url,
+    )
+    return BackfillLocatorsResponse(
+        updated=result.updated,
+        unresolved=result.unresolved,
+        skipped=result.skipped,
+    )

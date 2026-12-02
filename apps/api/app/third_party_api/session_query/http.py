@@ -22,7 +22,7 @@ from app.third_party_api.session_query.trajectory import (
 
 
 class HttpSessionQuerySource:
-    """Call the two session-query endpoints with bounded retries and a serial trajectory lock."""
+    """Call session-query endpoints with a bounded shared trajectory budget."""
 
     def __init__(
         self,
@@ -31,13 +31,16 @@ class HttpSessionQuerySource:
         max_retries: int = 2,
         backoff_seconds: float = 0.25,
         sleep: Callable[[float], Awaitable[None]] | None = None,
+        concurrency: int = 5,
     ) -> None:
-        """Bind one client and one process-wide trajectory-call lock."""
+        """Bind one client and one process-wide bounded trajectory budget."""
         self._client = client
         self._max_retries = max(0, min(max_retries, 5))
         self._backoff_seconds = max(0.0, backoff_seconds)
         self._sleep = sleep or asyncio.sleep
-        self._trajectory_lock = asyncio.Lock()
+        # One semaphore shared by every caller holding this instance: bad-case
+        # sync and any other reader draw from the same upstream-side budget.
+        self._trajectory_lock = asyncio.Semaphore(max(1, concurrency))
 
     async def list_children(self, session_id: str) -> tuple[str, ...]:
         """Return direct child session ids; an empty array means no children."""
@@ -55,7 +58,7 @@ class HttpSessionQuerySource:
             raise self._invalid_response("children response did not match the contract") from exc
 
     async def fetch_trajectory(self, session_id: str) -> SessionTrajectory:
-        """Return one canonical NDJSON trajectory; calls never overlap."""
+        """Return one canonical NDJSON trajectory within the shared budget."""
         async with self._trajectory_lock:
             response = await self._request(
                 f"sessions/{quote(session_id, safe='')}/trajectory",

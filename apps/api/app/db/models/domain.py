@@ -41,11 +41,13 @@ trajectory_payloads = Table(
     Column("root_session_id", String(36), primary_key=True),
     Column("agent_id", String(64), primary_key=True),
     Column("agent_kind", String(16), nullable=False),
-    Column("payload", Text().with_variant(LONGTEXT, "mysql"), nullable=False),
     Column("agent_meta", JSON, nullable=True),
     Column("content_hash", String(64), nullable=False),
     Column("line_count", Integer, nullable=False),
     Column("source_type", String(16), nullable=False),
+    # Where the raw bytes can be re-fetched from; NULL only on legacy rows
+    # before the locator backfill. Never carries credentials or query strings.
+    Column("source_locator", JSON, nullable=True),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Index("ix_trajectory_payloads_updated_at", "runtime_key", "updated_at"),
 )

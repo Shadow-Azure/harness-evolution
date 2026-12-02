@@ -23,6 +23,7 @@ from app.db.crud.sync import SyncLockConflict, SyncLockRepository
 from app.db.models.jobs import JobRunRecord
 from app.errors import AppError
 from app.service.acquisition.parsers import TraceParserFactory
+from app.service.acquisition.payload_store import PayloadStore
 from app.service.acquisition.replay import ReplayResult, replay_pending_payloads
 from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.service.jobs import JobRunner
@@ -69,6 +70,7 @@ class SyncCoordinator:
         settings: Settings,
         *,
         waiver: ReplayWaiverService | None = None,
+        payload_store: PayloadStore,
     ) -> None:
         """Wire one process-scoped coordinator into the existing job runner."""
         self.database = database
@@ -76,6 +78,7 @@ class SyncCoordinator:
         self.job_repository = job_repository
         self.settings = settings
         self.waiver = waiver or ReplayWaiverService(database, settings)
+        self._payload_store = payload_store
         self.locks = SyncLockRepository(database)
         self._local_lock = asyncio.Lock()
         self._owner = f"{socket.gethostname()}:{os.getpid()}:{new_id()}"[:64]
@@ -229,6 +232,7 @@ class SyncCoordinator:
 
         result: ReplayResult = await replay_pending_payloads(
             self.database,
+            store=self._payload_store,
             on_progress=progress,
             sync_run_id=sync_run_id,
         )

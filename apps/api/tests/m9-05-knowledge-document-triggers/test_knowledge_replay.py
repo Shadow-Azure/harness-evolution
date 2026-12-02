@@ -19,7 +19,6 @@ from app.db.models.domain import (
     agent_events,
     bad_cases,
     source_records,
-    trajectory_payloads,
     workspace_bad_cases,
 )
 from app.db.models.workspace import workspaces
@@ -28,6 +27,8 @@ from app.service.acquisition.replay import replay_pending_payloads
 from app.utils.definition import definition_hash
 from app.utils.knowledge_paths import knowledge_document_id
 from app.utils.time import now_shanghai
+from tests.support.db_seeded_store import DbSeededFakeStore
+from tests.support.seed_payload import seed_payload as seed_index_row
 from tests.workspaces.helpers import bearer
 
 ROOT_ID = "93000000-0000-4000-8000-000000000001"
@@ -131,21 +132,16 @@ async def seed_payload(
     database: Database,
     content: str = MAIN_CONTENT,
 ) -> None:
-    """Insert one raw payload as an external pull would."""
+    """Insert one main-agent payload index row as an external pull would."""
     async with database.transaction() as session:
-        await session.execute(
-            trajectory_payloads.insert().values(
-                runtime_key="claude-code",
-                root_session_id=ROOT_ID,
-                agent_id=ROOT_ID,
-                agent_kind="main",
-                payload=content,
-                agent_meta=None,
-                content_hash=hashlib.sha256(content.encode()).hexdigest(),
-                line_count=len(content.splitlines()),
-                source_type="script",
-                updated_at=datetime(2026, 11, 16, 2, tzinfo=UTC),
-            ),
+        await seed_index_row(
+            session,
+            root_session_id=ROOT_ID,
+            agent_id=ROOT_ID,
+            agent_kind="main",
+            content=content,
+            source_type="script",
+            updated_at=datetime(2026, 11, 16, 2, tzinfo=UTC),
         )
 
 
@@ -222,7 +218,7 @@ async def test_replay_persists_knowledge_documents_from_every_reported_root(
             bad_case_id="bc-knowledge-b",
         )
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
         async with database.session() as session:
             rows = (await session.execute(select(agent_events))).mappings().all()
@@ -269,7 +265,7 @@ async def test_root_without_any_bad_case_gets_no_knowledge_roots(tmp_path: Path)
         await upgrade_database(database)
         await seed_payload(database)
 
-        await replay_pending_payloads(database)
+        await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
         async with database.session() as session:
             rows = (await session.execute(select(agent_events))).mappings().all()
@@ -311,7 +307,7 @@ async def test_stale_parser_version_replays_an_already_processed_payload(
                 ),
             )
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
         async with database.session() as session:
             kinds = {
@@ -365,7 +361,7 @@ async def test_replay_unions_more_than_twenty_roots_across_workspaces(
             bad_case_id="bc-knowledge-b",
         )
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
         async with database.session() as session:
             rows = (await session.execute(select(agent_events))).mappings().all()
@@ -389,7 +385,7 @@ async def test_replay_survives_a_missing_bad_cases_table(tmp_path: Path) -> None
         async with database.transaction() as session:
             await session.execute(text("DROP TABLE bad_cases"))
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
         async with database.session() as session:
             rows = (await session.execute(select(agent_events))).mappings().all()
@@ -434,7 +430,7 @@ async def test_a_304_character_root_round_trips_through_the_session_tree(
             knowledge_roots=[long_root],
             bad_case_id="bc-knowledge-a",
         )
-        await replay_pending_payloads(database)
+        await replay_pending_payloads(database, store=DbSeededFakeStore(database))
     finally:
         await database.dispose()
 
@@ -492,7 +488,7 @@ async def test_session_tree_api_exposes_knowledge_document_evidence(tmp_path: Pa
             knowledge_roots=[KNOWLEDGE_ROOT_A],
             bad_case_id="bc-knowledge-a",
         )
-        await replay_pending_payloads(database)
+        await replay_pending_payloads(database, store=DbSeededFakeStore(database))
     finally:
         await database.dispose()
 

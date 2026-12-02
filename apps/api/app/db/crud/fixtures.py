@@ -28,6 +28,7 @@ from app.db.models.domain import (
 )
 from app.db.models.workspace import DEFAULT_WORKSPACE_ID
 from app.fixture_corpus import FixtureCorpus
+from app.service.acquisition.payload_store import local_file_locator
 from app.utils.time import as_shanghai
 
 
@@ -204,11 +205,21 @@ async def _seed_corpus(database: Database, corpus: FixtureCorpus) -> CorpusSeedR
                         "root_session_id": session_fixture.id,
                         "agent_id": agent.record.id,
                         "agent_kind": agent.record.kind,
-                        "payload": agent.content,
                         "agent_meta": agent.record.meta,
                         "content_hash": agent.content_hash,
                         "line_count": agent.line_count,
                         "source_type": session_fixture.record.source_type,
+                        # Demo/fixture payloads stay refetchable through the
+                        # PayloadStore local_file branch; the table no longer
+                        # carries raw bytes (#701).
+                        "source_locator": (
+                            local_file_locator(
+                                agent.payload.path,
+                                fetched_at=session_fixture.record.updated_at,
+                            ).model_dump(mode="json", by_alias=True, exclude_none=True)
+                            if agent.payload.path is not None
+                            else None
+                        ),
                         "updated_at": as_shanghai(session_fixture.record.updated_at),
                     },
                 )

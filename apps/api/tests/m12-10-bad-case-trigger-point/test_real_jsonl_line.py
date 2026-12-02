@@ -12,11 +12,13 @@ from app.db.crud.fixtures import backfill_legacy_associations
 from app.db.crud.overview import OverviewRepository
 from app.db.factory import create_database
 from app.db.migrate import upgrade_database
-from app.db.models.domain import agent_events, bad_cases, trajectory_payloads
+from app.db.models.domain import agent_events, bad_cases
 from app.db.models.workspace import DEFAULT_WORKSPACE_ID
 from app.service.acquisition.local_sessions import scan_local_sessions
 from app.service.acquisition.replay import replay_pending_payloads
 from app.utils.time import now_shanghai
+from tests.support.db_seeded_store import DbSeededFakeStore
+from tests.support.seed_payload import seed_payload
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 FIXTURE_ROOT = REPOSITORY_ROOT / "fixtures" / "m9-real-shape"
@@ -41,21 +43,18 @@ async def test_overview_projects_a_real_jsonl_trigger_line(tmp_path: Path) -> No
         corpus = scan_local_sessions(FIXTURE_ROOT)
         async with database.transaction() as session:
             for payload in corpus.payloads:
-                await session.execute(
-                    trajectory_payloads.insert().values(
-                        runtime_key=payload.runtime_key,
-                        root_session_id=payload.root_session_id,
-                        agent_id=payload.agent_id,
-                        agent_kind=payload.agent_kind,
-                        payload=payload.content,
-                        agent_meta=payload.agent_meta,
-                        content_hash=payload.content_hash,
-                        line_count=payload.line_count,
-                        source_type="script",
-                        updated_at=datetime(2026, 11, 14, 2, tzinfo=UTC),
-                    ),
+                await seed_payload(
+                    session,
+                    runtime_key=payload.runtime_key,
+                    root_session_id=payload.root_session_id,
+                    agent_id=payload.agent_id,
+                    agent_kind=payload.agent_kind,
+                    content=payload.content,
+                    agent_meta=payload.agent_meta,
+                    source_type="script",
+                    updated_at=datetime(2026, 11, 14, 2, tzinfo=UTC),
                 )
-        await replay_pending_payloads(database)
+        await replay_pending_payloads(database, store=DbSeededFakeStore(database))
         async with database.session() as session:
             event = (
                 (

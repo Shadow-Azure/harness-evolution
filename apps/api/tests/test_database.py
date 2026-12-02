@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
@@ -21,11 +22,13 @@ from sqlalchemy import (
     String,
     Table,
     delete,
+    event,
     func,
     insert,
     inspect,
     select,
     text,
+    update,
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -60,6 +63,7 @@ from app.db.crud.evolution_targets import (
     EvolutionTargetRepository,
     ModelUsageRecord,
 )
+from app.db.crud.local_sessions import write_local_payloads
 from app.db.crud.overview import OverviewRepository
 from app.db.crud.problems import ProblemRepository
 from app.db.crud.read_scope import WorkspaceReadScope
@@ -103,6 +107,8 @@ from app.service.overview.service import BadCaseListQuery, OverviewQuery, Overvi
 from app.service.problems.service import ProblemService
 from app.utils.ids import new_id
 from app.utils.time import SHANGHAI, now_shanghai
+from tests.support.db_seeded_store import DbSeededFakeStore
+from tests.support.seed_payload import overwrite_seeded_content, seed_payload
 
 
 class FailingHealthDatabase(SqlAlchemyDatabase):
@@ -135,6 +141,142 @@ def alembic_config(database: Database) -> Config:
     config.set_main_option("sqlalchemy.url", database.url.replace("%", "%%"))
     config.attributes["configure_logger"] = False
     return config
+
+
+def test_trajectory_payloads_index_table_has_no_raw_payload_column() -> None:
+    """The index table declares only index and locator fields (#701)."""
+    assert "payload" not in trajectory_payloads.c
+
+
+def test_app_source_has_no_raw_payload_column_references() -> None:
+    """Grep gate: app/ never projects or writes trajectory_payloads.payload."""
+    app_dir = Path(__file__).resolve().parents[1] / "app"
+    offenders = [
+        str(path.relative_to(app_dir))
+        for path in sorted(app_dir.rglob("*.py"))
+        if "trajectory_payloads.c.payload" in path.read_text(encoding="utf-8")
+    ]
+    assert offenders == []
+
+
+def test_app_source_has_no_bare_trajectory_payloads_select() -> None:
+    """Grep gate: app/ never selects the table whole, so dropped columns
+    cannot re-enter a query through an untargeted projection (#711 D1)."""
+    app_dir = Path(__file__).resolve().parents[1] / "app"
+    offenders = [
+        str(path.relative_to(app_dir))
+        for path in sorted(app_dir.rglob("*.py"))
+        if "select(trajectory_payloads)" in path.read_text(encoding="utf-8")
+    ]
+    assert offenders == []
+
+
+async def test_payload_writes_never_bind_a_payload_key(tmp_path: Path) -> None:
+    """The insert path writes index columns only; raw bytes never bind."""
+    settings = sqlite_settings(tmp_path)
+    database = create_database(settings)
+    await database.start()
+    try:
+        await upgrade_database(database)
+        stamp = datetime(2026, 10, 20, 1, tzinfo=UTC)
+        content = json.dumps({"type": "user"}) + "\n"
+
+        statements: list[str] = []
+
+        def record_statement(
+            conn: object,
+            cursor: object,
+            statement: str,
+            parameters: object,
+            context: object,
+            executemany: object,
+        ) -> None:
+            statements.append(statement)
+
+        from app.service.acquisition.local_sessions import LocalAgentPayload
+
+        event.listen(database.engine.sync_engine, "before_cursor_execute", record_statement)
+        try:
+            await write_local_payloads(
+                database,
+                (
+                    LocalAgentPayload(
+                        root_session_id="77777777-7777-7777-8777-777777777701",
+                        agent_id="main",
+                        agent_kind="main",
+                        content=content,
+                        content_hash=hashlib.sha256(content.encode()).hexdigest(),
+                        line_count=content.count("\n"),
+                        agent_meta=None,
+                        source_updated_at=stamp,
+                        discovered_at=stamp,
+                    ),
+                ),
+                source_type="script",
+            )
+        finally:
+            event.remove(database.engine.sync_engine, "before_cursor_execute", record_statement)
+
+        inserts = [
+            statement for statement in statements if "INSERT INTO trajectory_payloads" in statement
+        ]
+        assert inserts, "the write path must insert into trajectory_payloads"
+        assert all(not re.search(r"\bpayload\b", statement) for statement in inserts)
+    finally:
+        await database.dispose()
+
+
+async def test_drop_payload_migration_requires_backfilled_locators(tmp_path: Path) -> None:
+    """0041 refuses to run while any row still lacks a source locator."""
+    settings = sqlite_settings(tmp_path)
+    database = create_database(settings)
+    await database.start()
+    config = alembic_config(database)
+    try:
+        await asyncio.to_thread(command.upgrade, config, "0040")
+        async with database.transaction() as session:
+            await session.execute(
+                text(
+                    "INSERT INTO trajectory_payloads ("
+                    "runtime_key, root_session_id, agent_id, agent_kind, payload,"
+                    " agent_meta, content_hash, line_count, source_type,"
+                    " source_locator, updated_at) VALUES ("
+                    "'claude-code', '66666666-6666-6666-8666-666666666601', 'main',"
+                    " 'main', 'legacy bytes', NULL, :content_hash, 1, 'http_api',"
+                    " NULL, '2026-10-20 01:00:00')"
+                ),
+                {"content_hash": "0" * 64},
+            )
+
+        with pytest.raises(RuntimeError, match="backfill-locators"):
+            await asyncio.to_thread(command.upgrade, config, "0041")
+
+        async with database.transaction() as session:
+            await session.execute(
+                update(trajectory_payloads)
+                .values(
+                    source_locator={
+                        "kind": "unresolved",
+                    },
+                )
+                .where(
+                    trajectory_payloads.c.root_session_id == "66666666-6666-6666-8666-666666666601",
+                ),
+            )
+        await asyncio.to_thread(command.upgrade, config, "0041")
+
+        async with database.engine.connect() as connection:
+            columns = await connection.run_sync(
+                lambda sync_connection: inspect(sync_connection).get_columns(
+                    "trajectory_payloads",
+                ),
+            )
+        assert "payload" not in {column["name"] for column in columns}
+        async with database.session() as session:
+            result = await session.execute(text("SELECT version_num FROM alembic_version"))
+        assert result.scalar_one() == "0041"
+    finally:
+        await database.dispose()
 
 
 def normalized_server_default(column: Mapping[str, object]) -> str | None:
@@ -534,7 +676,7 @@ async def test_empty_sqlite_database_upgrades_to_head_idempotently(tmp_path: Pat
         async with database.session() as session:
             result = await session.execute(text("SELECT version_num FROM alembic_version"))
 
-        assert result.scalar_one() == "0039"
+        assert result.scalar_one() == "0041"
         async with database.engine.connect() as connection:
             columns = await connection.run_sync(
                 lambda sync_connection: inspect(sync_connection).get_columns("users")
@@ -707,10 +849,11 @@ async def test_empty_sqlite_database_upgrades_to_head_idempotently(tmp_path: Pat
         assert {
             "root_session_id",
             "agent_id",
-            "payload",
             "content_hash",
             "line_count",
+            "source_locator",
         } <= payload_columns
+        assert "payload" not in payload_columns
         async with database.engine.connect() as connection:
             bad_case_columns = await connection.run_sync(
                 lambda sync_connection: inspect(sync_connection).get_columns("bad_cases")
@@ -836,7 +979,7 @@ async def test_v2_workspace_foundation_backfills_default_workspace(
                     await session.execute(text("SELECT version_num FROM alembic_version"))
                 ).scalar_one(),
             )
-            assert revision == "0039"
+            assert revision == "0041"
             workspace_rows = (
                 (await session.execute(text("SELECT * FROM workspaces"))).mappings().all()
             )
@@ -1090,7 +1233,7 @@ async def test_bad_case_title_migration_backfills_legacy_rows(tmp_path: Path) ->
                     await session.execute(text("SELECT version_num FROM alembic_version"))
                 ).scalar_one(),
             )
-        assert revision == "0039"
+        assert revision == "0041"
         assert [dict(row) for row in rows] == [
             {
                 "bad_case_id": "legacy-long",
@@ -1316,7 +1459,7 @@ async def test_empty_mysql_database_upgrades_to_head_idempotently() -> None:
         await upgrade_database(database)
         async with database.session() as session:
             result = await session.execute(text("SELECT version_num FROM alembic_version"))
-        assert result.scalar_one() == "0039"
+        assert result.scalar_one() == "0041"
         async with database.engine.connect() as connection:
             mysql_columns = await connection.run_sync(
                 lambda sync_connection: inspect(sync_connection).get_columns("users")
@@ -1508,7 +1651,14 @@ async def test_empty_mysql_database_upgrades_to_head_idempotently() -> None:
             "workspace_members",
             "workspace_ingest_credentials",
         } <= table_names
-        assert {"root_session_id", "agent_id", "content_hash", "line_count"} <= payload_columns
+        assert {
+            "root_session_id",
+            "agent_id",
+            "content_hash",
+            "line_count",
+            "source_locator",
+        } <= payload_columns
+        assert "payload" not in payload_columns
         async with database.engine.connect() as connection:
             bad_case_columns = await connection.run_sync(
                 lambda sync_connection: inspect(sync_connection).get_columns("bad_cases")
@@ -1684,22 +1834,19 @@ async def test_mysql_replay_round_trip_is_idempotent() -> None:
                 (root_id, "main", main_content, None),
                 (child_id, "subagent", child_content, {"toolUseId": "mysql-tool"}),
             ):
-                await session.execute(
-                    trajectory_payloads.insert().values(
-                        root_session_id=root_id,
-                        agent_id=agent_id,
-                        agent_kind=kind,
-                        payload=content,
-                        agent_meta=meta,
-                        content_hash=hashlib.sha256(content.encode()).hexdigest(),
-                        line_count=content.count("\n"),
-                        source_type="script",
-                        updated_at=datetime(2026, 10, 20, 1, tzinfo=UTC),
-                    ),
+                await seed_payload(
+                    session,
+                    root_session_id=root_id,
+                    agent_id=agent_id,
+                    agent_kind=kind,
+                    content=content,
+                    agent_meta=meta,
+                    source_type="script",
+                    updated_at=datetime(2026, 10, 20, 1, tzinfo=UTC),
                 )
 
-        first = await replay_pending_payloads(database)
-        second = await replay_pending_payloads(database)
+        first = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
+        second = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
         async with database.session() as session:
             main_source_before = (
                 (
@@ -1735,12 +1882,11 @@ async def test_mysql_replay_round_trip_is_idempotent() -> None:
                     trajectory_payloads.c.agent_id == child_id,
                 )
                 .values(
-                    payload=expanded_child,
-                    content_hash=hashlib.sha256(expanded_child.encode()).hexdigest(),
+                    content_hash=overwrite_seeded_content(root_id, child_id, expanded_child),
                     line_count=expanded_child.count("\n"),
                 ),
             )
-        changed = await replay_pending_payloads(database)
+        changed = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
         async with database.session() as session:
             counts = {
@@ -1884,18 +2030,14 @@ async def test_mysql_session_query_lists_and_reads_canonical_tree() -> None:
                     trajectory_payloads.c.root_session_id == root_id,
                 ),
             )
-            await session.execute(
-                trajectory_payloads.insert().values(
-                    root_session_id=root_id,
-                    agent_id=root_id,
-                    agent_kind="main",
-                    payload=content,
-                    agent_meta=None,
-                    content_hash=hashlib.sha256(content.encode()).hexdigest(),
-                    line_count=content.count("\n"),
-                    source_type="script",
-                    updated_at=datetime(2026, 10, 24, 8, tzinfo=UTC),
-                ),
+            await seed_payload(
+                session,
+                root_session_id=root_id,
+                agent_id=root_id,
+                agent_kind="main",
+                content=content,
+                source_type="script",
+                updated_at=datetime(2026, 10, 24, 8, tzinfo=UTC),
             )
 
         case_id = "mysql-problem-api-case"
@@ -1954,7 +2096,7 @@ async def test_mysql_session_query_lists_and_reads_canonical_tree() -> None:
                 ),
             )
 
-        await replay_pending_payloads(database)
+        await replay_pending_payloads(database, store=DbSeededFakeStore(database))
         repository = SessionRepository(database)
         scope = WorkspaceReadScope.all_workspaces()
         records = await repository.list_sessions(

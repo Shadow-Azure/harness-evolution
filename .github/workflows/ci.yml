@@ -95,10 +95,10 @@ jobs:
     # 90% 分支覆盖率仍由本 job 单独判定，不做跨 job coverage 聚合。
     # 本 job 只跑 Python 测试：pnpm 仅用于转发 package.json 脚本，不需要
     # node_modules，因此跳过 pnpm install，把 setup 压到 venv + pip。
-    # 共享 runner 上 2.5k+ 用例实测 11–15+ 分钟；保留 20 分钟上限，
+    # 共享 runner 上用例增长到 2.6k+ 后实测 18–20+ 分钟；放宽到 30 分钟，
     # 避免慢 runner 在套件执行到一半时被 job 超时取消。
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v4
@@ -332,6 +332,13 @@ jobs:
     steps:
       - name: 安装最小依赖
         run: |
+          # 自托管 runner 出网受限时 archive.ubuntu.com 可能不可达；探测失败则切换
+          # 阿里云镜像（GitHub 托管 runner 直连正常，此分支不触发）。
+          if ! timeout 8 bash -c 'exec 3<>/dev/tcp/archive.ubuntu.com/80' 2>/dev/null; then
+            echo "archive.ubuntu.com unreachable, switching to mirrors.aliyun.com"
+            sed -i 's|http://archive.ubuntu.com/ubuntu|http://mirrors.aliyun.com/ubuntu|g; s|http://security.ubuntu.com/ubuntu|http://mirrors.aliyun.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true
+            sed -i 's|http://archive.ubuntu.com/ubuntu|http://mirrors.aliyun.com/ubuntu|g; s|http://security.ubuntu.com/ubuntu|http://mirrors.aliyun.com/ubuntu|g' /etc/apt/sources.list 2>/dev/null || true
+          fi
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates curl git python3 python3-pip python3-venv

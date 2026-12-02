@@ -20,11 +20,11 @@ from typing import Any, cast
 
 from app.config import Settings
 from app.db.base import Database
-from app.db.crud.acquisition_replay import list_root_payloads
 from app.db.crud.evolution_targets import EvolutionTargetRecord, EvolutionTargetRepository
 from app.db.crud.read_scope import WorkspaceReadScope
 from app.db.crud.sessions import SessionRepository, SessionTreeSnapshot
 from app.errors import AppError, ErrorCode
+from app.service.acquisition.payload_store import PayloadStore, RootIdentity
 from app.service.acquisition.replay import replay_roots
 from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.service.evolution.attribution import (
@@ -126,6 +126,7 @@ class LocalAttribution:
         database: Database,
         source: TargetContentSource,
         agent: AIAgentProvider,
+        payload_store: PayloadStore,
     ):
         self.settings = settings
         self.packages = packages
@@ -136,6 +137,7 @@ class LocalAttribution:
         self.source = source
         self.agent = agent
         self.waiver = ReplayWaiverService(database, settings)
+        self._payload_store = payload_store
 
     def _skill_provider(self, selector: str) -> AIAgentProvider:
         # Replay existing snapshots with the provider recorded when they were frozen.
@@ -338,17 +340,20 @@ class LocalAttribution:
             # Attribution is an explicit touch: recompute a waived root with
             # the current parser before reading its evidence.
             await self.waiver.unwaive([item.session_id])
-            await replay_roots(self.database, [item.session_id])
+            await replay_roots(self.database, [item.session_id], store=self._payload_store)
         tree = await self.sessions.tree_snapshot(
             item.session_id, WorkspaceReadScope.for_workspace(item.workspace_id)
         )
         if tree is None:
             raise ValueError("attribution Session tree unavailable")
-        payloads = await list_root_payloads(
-            self.database, tree.session.runtime_key, item.session_id
+        payloads = await self._payload_store.get_root(
+            RootIdentity(
+                runtime_key=tree.session.runtime_key,
+                root_session_id=item.session_id,
+            ),
         )
         nodes = {node.id for node in tree.agents}
-        with_trace = {payload.agent_id for payload in payloads if payload.payload.strip()}
+        with_trace = {payload.agent_id for payload in payloads if payload.content.strip()}
         missing = nodes - with_trace
         status = (
             "normalized_events_only" if not with_trace else "partial" if missing else "available"
@@ -361,7 +366,7 @@ class LocalAttribution:
         traces = {}
         for payload in payloads:
             lines: list[Any] = []
-            for line in payload.payload.splitlines():
+            for line in payload.content.splitlines():
                 try:
                     lines.append(json.loads(line))
                 except ValueError:
