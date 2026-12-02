@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-member-uniqueness-check.md
-bugfix-member-uniqueness-check.md: 3746002503d58c1ab6057a01ab77248be76f4741
-bugfix-member-uniqueness-check.en.md: b1838131e0ad775306c993a6a0d2705803a882e7
+bugfix-member-uniqueness-check.md: 4449f164d00f08141fa8c9f07d45722de42dc333
+bugfix-member-uniqueness-check.en.md: 6c924419ba336afd80113cce544b8a274933683f
