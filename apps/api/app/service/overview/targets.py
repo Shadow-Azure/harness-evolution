@@ -1519,8 +1519,10 @@ def _match_condition(
                 target_version=resolved.target_version,
                 target_revision=resolved.target_revision,
                 match_by_name=target.match_by_name,
+                member_id=(target.members[0].id or None) if target.members else None,
             ),
         ),
+        evolution_object_id=target.id,
     )
 
 

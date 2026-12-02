@@ -354,6 +354,7 @@ class MatchTarget:
     target_version: str
     target_revision: str
     match_by_name: bool = False
+    member_id: str | None = None
 
     @property
     def revision_candidates(self) -> frozenset[str]:
@@ -379,6 +380,7 @@ class MatchCondition:
     window_end: datetime
     targets: tuple[MatchTarget, ...] = ()
     candidate_policy: CandidatePolicy | None = None
+    evolution_object_id: str | None = None
 
     @property
     def objects(self) -> tuple[MatchTarget, ...]:
@@ -502,6 +504,7 @@ class PotentialCase:
     matched_sources: tuple[dict[str, object], ...] = ()
     source_kind: str | None = None
     source_name: str | None = None
+    member_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1117,6 +1120,7 @@ class PotentialMatcher:
                     object_revision=(
                         target.target_revision if target is not None else condition.target_revision
                     ),
+                    member_id=target.member_id if target is not None else None,
                 ),
             )
 
@@ -1396,12 +1400,14 @@ def target_match_condition(
                 target_version=item.target_version,
                 target_revision=item.target_revision,
                 match_by_name=member.match_by_name,
+                member_id=member.id or None,
             )
             for member, item in zip(members, resolved_members, strict=True)
         ),
         candidate_policy=CandidatePolicy.model_validate(config.candidate_policy)
         if config.candidate_policy
         else None,
+        evolution_object_id=config.id,
     )
 
 

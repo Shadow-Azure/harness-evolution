@@ -296,6 +296,8 @@ class CandidateWrite:
     object_type: str | None = None
     object_name: str | None = None
     object_revision: str | None = None
+    evolution_object_id: str | None = None
+    member_id: str | None = None
 
     def __post_init__(self) -> None:
         """Reject closed-set values before a dialect statement is compiled."""
@@ -1206,6 +1208,8 @@ class EvolutionRunCandidateRepository:
             "object_type": write.object_type,
             "object_name": write.object_name,
             "object_revision": write.object_revision,
+            "evolution_object_id": write.evolution_object_id,
+            "member_id": write.member_id,
             "case_trigger_agent_id": write.case_trigger_agent_id,
             "case_trigger_event_index": write.case_trigger_event_index,
             "source_evidence": write.source_evidence,
