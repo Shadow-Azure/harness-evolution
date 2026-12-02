@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -22,9 +21,11 @@ from app.db.base import Database
 from app.db.models.domain import sync_runs, trajectory_payloads
 from app.db.models.jobs import job_runs, sync_lock
 from app.main import create_app
+from app.service.acquisition.payload_store import local_file_locator
 from app.service.acquisition.replay import ReplayResult
 from app.service.acquisition.sync import SyncCoordinator, SyncTriggerResult
 from app.utils.time import now_shanghai
+from tests.support.seed_payload import seed_payload
 
 ROOT = "77777777-7777-4777-8777-777777777777"
 
@@ -121,22 +122,22 @@ def main_payload() -> str:
     return "\n".join(json.dumps(item) for item in records) + "\n"
 
 
-async def insert_pending_payload(database: Database) -> None:
-    """Insert one pending root without creating a processed source cursor."""
+async def insert_pending_payload(database: Database, tmp_path: Path) -> None:
+    """Insert one pending root whose bytes the payload store can refetch."""
     content = main_payload()
+    transcript = tmp_path / "pending-root.jsonl"
+    transcript.write_text(content, encoding="utf-8")
+    locator = local_file_locator(transcript, fetched_at=datetime(2026, 10, 20, 1, tzinfo=UTC))
     async with database.transaction() as session:
-        await session.execute(
-            trajectory_payloads.insert().values(
-                root_session_id=ROOT,
-                agent_id=ROOT,
-                agent_kind="main",
-                payload=content,
-                agent_meta=None,
-                content_hash=hashlib.sha256(content.encode()).hexdigest(),
-                line_count=content.count("\n"),
-                source_type="script",
-                updated_at=datetime(2026, 10, 20, 1, tzinfo=UTC),
-            ),
+        await seed_payload(
+            session,
+            root_session_id=ROOT,
+            agent_id=ROOT,
+            agent_kind="main",
+            content=content,
+            source_type="script",
+            locator=locator,
+            updated_at=datetime(2026, 10, 20, 1, tzinfo=UTC),
         )
 
 
@@ -205,10 +206,11 @@ async def test_no_pending_creates_no_job_and_explicit_idle_contract(
 
 async def test_concurrent_triggers_create_exactly_one_job_and_lock(
     sync_environment: SyncEnvironment,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Scheduler and manual callers converge on one queued sync job."""
-    await insert_pending_payload(sync_environment.database)
+    await insert_pending_payload(sync_environment.database, tmp_path)
     started = asyncio.Event()
     release = asyncio.Event()
 
@@ -251,10 +253,11 @@ async def test_concurrent_triggers_create_exactly_one_job_and_lock(
 
 async def test_terminal_failure_releases_only_matching_lock(
     sync_environment: SyncEnvironment,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A failed sync handler releases its lock and records a terminal job."""
-    await insert_pending_payload(sync_environment.database)
+    await insert_pending_payload(sync_environment.database, tmp_path)
 
     async def fail(*_args: object, **_kwargs: object) -> ReplayResult:
         raise RuntimeError("password=must-not-leak")
@@ -272,9 +275,10 @@ async def test_terminal_failure_releases_only_matching_lock(
 
 async def test_status_reports_counts_batch_and_next_run(
     sync_environment: SyncEnvironment,
+    tmp_path: Path,
 ) -> None:
     """Status derives active, pending, processed, and latest batch fields."""
-    await insert_pending_payload(sync_environment.database)
+    await insert_pending_payload(sync_environment.database, tmp_path)
     triggered = await sync_environment.sync.trigger("manual", None)
     assert triggered.job_id is not None
     terminal = await sync_environment.sync.jobs.wait(triggered.job_id)
@@ -358,9 +362,10 @@ async def test_status_uses_batch_attached_to_active_job(
 
 async def test_manual_endpoint_queues_one_job_with_sync_run_provenance(
     sync_environment: SyncEnvironment,
+    tmp_path: Path,
 ) -> None:
     """The admin endpoint returns a queued job whose ref is the replay batch."""
-    await insert_pending_payload(sync_environment.database)
+    await insert_pending_payload(sync_environment.database, tmp_path)
 
     response = await sync_environment.client.post(
         "/api/acquisition/sync",
@@ -403,9 +408,10 @@ async def test_manual_sync_requires_admin_and_authentication(
 
 async def test_stale_terminal_lock_is_removed_before_next_trigger(
     sync_environment: SyncEnvironment,
+    tmp_path: Path,
 ) -> None:
     """A lock whose job is terminal is reclaimed instead of blocking future work."""
-    await insert_pending_payload(sync_environment.database)
+    await insert_pending_payload(sync_environment.database, tmp_path)
     first = await sync_environment.sync.trigger("manual", None)
     assert first.job_id is not None
     await sync_environment.sync.jobs.wait(first.job_id)
@@ -494,10 +500,11 @@ async def test_scheduler_failure_log_contains_no_exception_text(
 
 async def test_shutdown_cancels_handler_and_releases_lock(
     sync_environment: SyncEnvironment,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Runner shutdown records interruption and releases the matching lock."""
-    await insert_pending_payload(sync_environment.database)
+    await insert_pending_payload(sync_environment.database, tmp_path)
     started = asyncio.Event()
     blocked = asyncio.Event()
 
@@ -523,10 +530,11 @@ async def test_shutdown_cancels_handler_and_releases_lock(
 
 async def test_restart_requeues_sync_with_fresh_run_and_finalizes_old_audit(
     sync_environment: SyncEnvironment,
+    tmp_path: Path,
 ) -> None:
     """Restart recovery preserves the old audit and retries under a fresh batch id."""
     original_ref = "sync-restart-original"
-    await insert_pending_payload(sync_environment.database)
+    await insert_pending_payload(sync_environment.database, tmp_path)
     original = await sync_environment.sync.job_repository.insert(
         kind="sync",
         payload={"source": "restart-test"},
@@ -568,10 +576,11 @@ async def test_restart_requeues_sync_with_fresh_run_and_finalizes_old_audit(
 
 async def test_restart_adopts_lock_before_dispatching_replacement(
     sync_environment: SyncEnvironment,
+    tmp_path: Path,
 ) -> None:
     """Recovered sync work remains undispatched until lock adoption completes."""
     await sync_environment.sync.stop_scheduler()
-    await insert_pending_payload(sync_environment.database)
+    await insert_pending_payload(sync_environment.database, tmp_path)
     original_ref = "sync-restart-lock-order"
     original = await sync_environment.sync.job_repository.insert(
         kind="sync",
@@ -600,10 +609,11 @@ async def test_restart_adopts_lock_before_dispatching_replacement(
 
 async def test_sync_run_is_finalized_when_handler_fails(
     sync_environment: SyncEnvironment,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A handler failure terminalizes the replay audit before releasing its lock."""
-    await insert_pending_payload(sync_environment.database)
+    await insert_pending_payload(sync_environment.database, tmp_path)
     observed_sync_run_id: str | None = None
 
     async def fail_after_audit(
@@ -644,10 +654,11 @@ async def test_sync_run_is_finalized_when_handler_fails(
 
 async def test_sync_run_is_finalized_when_handler_is_cancelled(
     sync_environment: SyncEnvironment,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Shutdown cancellation terminalizes the replay audit as interrupted."""
-    await insert_pending_payload(sync_environment.database)
+    await insert_pending_payload(sync_environment.database, tmp_path)
     observed_sync_run_id: str | None = None
     started = asyncio.Event()
     blocked = asyncio.Event()

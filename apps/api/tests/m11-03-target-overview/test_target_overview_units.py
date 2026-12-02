@@ -14,12 +14,17 @@ from app.db.crud.evolution_targets import (
     EvolutionTargetMemberRecord,
     EvolutionTargetRecord,
 )
-from app.db.crud.overview_targets import AttributionLinkRecord, ObjectVersionRecord
+from app.db.crud.overview_targets import (
+    AttributionLinkRecord,
+    ObjectVersionRecord,
+    WindowCaseFact,
+)
 from app.errors import AppError
 from app.service.evolution.target_content import (
     ResolvedTargetVersion,
     target_content_unresolved,
 )
+from app.service.overview.invalidation import TargetOverviewInvalidator
 from app.service.overview.target_schemas import TARGET_STATES, TargetState
 from app.service.overview.targets import (
     TargetAnalysis,
@@ -500,18 +505,25 @@ class _RecordingMatcher:
         self.observed_revisions: list[frozenset[str] | None] = []
         self.conditions: list[object] = []
 
-    async def associated_sessions(
+    async def load_snapshot(self, condition: object) -> object:
+        """Return an opaque snapshot; the empty repository has no inputs."""
+        del condition
+        return SimpleNamespace()
+
+    def associated_sessions_from(
         self,
         condition: object,
+        snapshot: object,
         *,
         observed_revisions: frozenset[str] | None = None,
     ) -> object:
         """Record the condition/filter and return an empty association."""
+        del snapshot
         self.conditions.append(condition)
         self.observed_revisions.append(observed_revisions)
         return SimpleNamespace(sessions=())
 
-    async def potential_cases(self, *_: object, **__: object) -> object:
+    def potential_cases_from(self, *_: object, **__: object) -> object:
         """Return no included cases."""
         return SimpleNamespace(included=())
 
@@ -575,3 +587,298 @@ def test_member_target_carries_its_own_match_switch() -> None:
     assert narrowed.match_by_name is True
     assert narrowed.members == (member,)
     assert narrowed.object_type == "agent"
+
+
+class _StaticTargetRepository:
+    """Return a fixed enabled-target tuple for service-level tests."""
+
+    def __init__(self, targets: tuple[EvolutionTargetRecord, ...]) -> None:
+        """Store the targets this repository always reports."""
+        self._targets = targets
+
+    async def list(self, **_: object) -> tuple[EvolutionTargetRecord, ...]:
+        """Return the fixed target set."""
+        return self._targets
+
+
+class _StaticOverviewRepository:
+    """Return fixed window cases, versions, and links and count window loads."""
+
+    def __init__(
+        self,
+        *,
+        facts: tuple[WindowCaseFact, ...] = (),
+        versions: tuple[ObjectVersionRecord, ...] = (),
+    ) -> None:
+        """Store the static facts and start the window-load counter."""
+        self._facts = facts
+        self._versions = versions
+        self.window_calls = 0
+
+    async def list_window_cases(self, **_: object) -> tuple[WindowCaseFact, ...]:
+        """Count and return the window facts."""
+        self.window_calls += 1
+        return self._facts
+
+    async def list_object_versions(
+        self, *_: object, **__: object
+    ) -> tuple[ObjectVersionRecord, ...]:
+        """Return the fixed observed identities."""
+        return self._versions
+
+    async def list_target_runs(self, **_: object) -> tuple[()]:
+        """Return no run evidence."""
+        return ()
+
+    async def list_attributions(self, **_: object) -> tuple[()]:
+        """Return no attribution links."""
+        return ()
+
+
+class _SnapshotMatcher:
+    """Count snapshot loads and record every per-version evaluation."""
+
+    def __init__(self, *, delay: float = 0.0) -> None:
+        """Start with no loads and an optional yield before returning."""
+        self.loads = 0
+        self.associations: list[frozenset[str] | None] = []
+        self.conditions: list[object] = []
+        self._delay = delay
+
+    async def load_snapshot(self, condition: object) -> object:
+        """Count one matcher-input load."""
+        del condition
+        self.loads += 1
+        if self._delay:
+            await asyncio.sleep(self._delay)
+        return SimpleNamespace()
+
+    def associated_sessions_from(
+        self,
+        condition: object,
+        snapshot: object,
+        *,
+        observed_revisions: frozenset[str] | None = None,
+    ) -> object:
+        """Record the evaluation condition and revision filter."""
+        del snapshot
+        self.conditions.append(condition)
+        self.associations.append(observed_revisions)
+        return SimpleNamespace(sessions=())
+
+    def potential_cases_from(self, *_: object, **__: object) -> object:
+        """Return no included cases."""
+        return SimpleNamespace(included=())
+
+
+class _PrefixedResolver:
+    """Fail the test if a prefixed identity reaches the content resolver."""
+
+    def __init__(self) -> None:
+        """Start with no calls."""
+        self.calls = 0
+
+    async def resolve(self, *, version: str, **_: object) -> ResolvedTargetVersion:
+        """Return a digest revision and count the call."""
+        self.calls += 1
+        return ResolvedTargetVersion(version, f"digest:{version}")
+
+
+def _fact(case_id: str = "case-unit") -> WindowCaseFact:
+    """Build one minimal window fact for the service tests."""
+    return WindowCaseFact(
+        bad_case_id=case_id,
+        session_id="session-unit",
+        bad_case_type="discovery",
+        source="workflow",
+        title=case_id,
+        created_at=NOW,
+    )
+
+
+def _digest_versions(count: int) -> tuple[ObjectVersionRecord, ...]:
+    """Return ``count`` distinct digest-only observed identities."""
+    return tuple(ObjectVersionRecord(None, f"digest:{index:064x}") for index in range(count))
+
+
+async def test_overview_loads_one_snapshot_per_member_regardless_of_versions() -> None:
+    """A member with many versions still loads the matcher inputs exactly once."""
+    versions = _digest_versions(17)
+    target = replace(TARGET, default_ref=versions[0].object_revision or "")
+    repo = _StaticOverviewRepository(facts=(_fact(),), versions=versions)
+    matcher = _SnapshotMatcher()
+    service = TargetOverviewService(
+        cast(Any, _StaticTargetRepository((target,))),
+        cast(Any, repo),
+        cast(Any, matcher),
+        _PrefixedResolver(),
+    )
+
+    analysis = await service._analyse_target(
+        target,
+        workspace_id="ws-unit",
+        session_ids=("session-unit",),
+        facts_by_id={"case-unit": _fact()},
+        window_start=datetime(2026, 11, 1),
+        window_end=datetime(2026, 12, 1),
+    )
+
+    assert matcher.loads == 1
+    assert len(matcher.associations) == 17
+    assert len(analysis.versions) == 17
+
+
+async def test_overview_loads_one_snapshot_per_multi_member_config() -> None:
+    """Each configured member loads its own snapshot, never one per version."""
+    first = EvolutionTargetMemberRecord(
+        id="member-first",
+        target_id=TARGET.id,
+        workspace_id=TARGET.workspace_id,
+        seq=0,
+        object_type="skill",
+        object_name=TARGET.object_name,
+        sub_dir=TARGET.sub_dir,
+    )
+    second = EvolutionTargetMemberRecord(
+        id="member-second",
+        target_id=TARGET.id,
+        workspace_id=TARGET.workspace_id,
+        seq=1,
+        object_type="agent",
+        object_name="Explore",
+        sub_dir="agents/Explore",
+    )
+    target = replace(
+        TARGET,
+        default_ref="digest:" + "0" * 64,
+        members=(first, second),
+    )
+    repo = _StaticOverviewRepository(facts=(_fact(),), versions=_digest_versions(17))
+    matcher = _SnapshotMatcher()
+    service = TargetOverviewService(
+        cast(Any, _StaticTargetRepository((target,))),
+        cast(Any, repo),
+        cast(Any, matcher),
+        _PrefixedResolver(),
+    )
+
+    analysis = await service._analyse_config(
+        target,
+        workspace_id="ws-unit",
+        session_ids=("session-unit",),
+        facts_by_id={"case-unit": _fact()},
+        window_start=datetime(2026, 11, 1),
+        window_end=datetime(2026, 12, 1),
+    )
+
+    assert matcher.loads == 2
+    assert len(matcher.associations) == 34
+    assert len(analysis.versions) == 17
+
+
+async def test_overview_single_flights_analyses_and_invalidates() -> None:
+    """Concurrent reads share one window load; a writer bump forces a reload."""
+    target = replace(TARGET, default_ref="digest:" + "0" * 64)
+    repo = _StaticOverviewRepository(facts=(_fact(),), versions=_digest_versions(2))
+    matcher = _SnapshotMatcher(delay=0.02)
+    invalidator = TargetOverviewInvalidator()
+    service = TargetOverviewService(
+        cast(Any, _StaticTargetRepository((target,))),
+        cast(Any, repo),
+        cast(Any, matcher),
+        _PrefixedResolver(),
+        invalidator=invalidator,
+    )
+    window = Window(start=date(2026, 11, 1), end=date(2026, 11, 30), grain="week")
+
+    results = await asyncio.gather(
+        service._analyses("ws-unit", window, ()),
+        service._analyses("ws-unit", window, ()),
+        service._analyses("ws-unit", window, ()),
+    )
+
+    assert all(len(result) == 1 for result in results)
+    assert repo.window_calls == 1
+    assert matcher.loads == 1
+
+    invalidator.bump()
+    await service._analyses("ws-unit", window, ())
+    assert repo.window_calls == 2
+
+
+async def test_overview_detail_evaluates_only_selected_versions() -> None:
+    """Detail builds labels for every version but runs the matcher only on its window."""
+    versions = _digest_versions(17)
+    target = replace(TARGET, default_ref=versions[0].object_revision or "")
+    repo = _StaticOverviewRepository(facts=(_fact(),), versions=versions)
+    matcher = _SnapshotMatcher()
+    service = TargetOverviewService(
+        cast(Any, _StaticTargetRepository((target,))),
+        cast(Any, repo),
+        cast(Any, matcher),
+        _PrefixedResolver(),
+    )
+    window = Window(start=date(2026, 11, 1), end=date(2026, 11, 30), grain="week")
+
+    default = await service.detail(
+        "ws-unit",
+        target.id,
+        TargetOverviewQuery(window=window),
+    )
+    assert len(matcher.associations) == 5
+    assert default.stats.versions == 5
+    assert len(default.target.versions) == 17
+
+    matcher.associations.clear()
+    everything = await service.detail(
+        "ws-unit",
+        target.id,
+        TargetOverviewQuery(window=window, version_limit=0),
+    )
+    assert len(matcher.associations) == 17
+    assert everything.stats.versions == 17
+
+    matcher.associations.clear()
+    one = versions[3].object_revision or ""
+    explicit = await service.detail(
+        "ws-unit",
+        target.id,
+        TargetOverviewQuery(window=window, versions=(one,)),
+    )
+    assert len(matcher.associations) == 1
+    assert explicit.stats.versions == 1
+
+
+async def test_resolution_skips_prefixed_identities() -> None:
+    """A digest identity never reaches the content resolver."""
+    resolver = _PrefixedResolver()
+    service = TargetOverviewService(
+        cast(Any, None),
+        cast(Any, None),
+        cast(Any, None),
+        resolver,
+    )
+
+    prefixed = await service._resolve_version(TARGET, "digest:abc")
+
+    assert prefixed == ResolvedTargetVersion("digest:abc", "digest:abc")
+    assert resolver.calls == 0
+
+
+async def test_resolution_deduplicates_a_bare_ref() -> None:
+    """Two concurrent reads of the same bare ref share one resolver call."""
+    resolver = _PrefixedResolver()
+    service = TargetOverviewService(
+        cast(Any, None),
+        cast(Any, None),
+        cast(Any, None),
+        resolver,
+    )
+
+    first, second = await asyncio.gather(
+        service._resolve_version(TARGET, "main"),
+        service._resolve_version(TARGET, "main"),
+    )
+
+    assert first == second
+    assert resolver.calls == 1

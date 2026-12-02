@@ -145,7 +145,7 @@ async def test_trajectory_calls_are_serialized() -> None:
         state["active"] -= 1
         return httpx.Response(200, text='{"type":"assistant"}')
 
-    source = HttpSessionQuerySource(_client(handler))
+    source = HttpSessionQuerySource(_client(handler), concurrency=1)
     try:
         await asyncio.gather(
             source.fetch_trajectory("agent-a"),

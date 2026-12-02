@@ -1,0 +1,21 @@
+# Agent Note: 轨迹来源定位符与按需重拉的 PayloadStore
+
+Status: implemented
+
+[English](2026-12-01-payload-source-locator-store.en.md) | 中文
+
+## Problem
+
+数据库只存索引行与原文，`trajectory_payloads.source_type` 只有 `script | http_api`，不记 URL 或文件路径：一旦原文被删，没有任何行能说明"去哪重拉"。三条写路径（本地导入、pull、bad-case 同步）各自知道来源却没有落库；bad-case 路径的来源虽然冻结在 `bad_case_root_sync.source_snapshot`，也只是服务内部状态，不是行级定位符。同时 session-query 的轨迹调用是进程级串行锁，而查询侧已确认可承受并发 5，串行只浪费吞吐。
+
+## Decision
+
+`trajectory_payloads` 新增 `source_locator JSON NULL`，存严格判别联合：`local_file`（绝对路径）/ `trajectory_api`（origin + sessionId + agentId）/ `session_query`（origin + sessionId）/ `report_url`（≤2048 的 `{sessionId}` 模板 + runtime）/ `unresolved`。三条写路径各自填 locator；本地导入由 `LocalAgentPayload.source_path` 推导 `local_file`，pull 由 `package_to_payloads` 产出 `trajectory_api`，bad-case 同步按冻结 snapshot 产出 `report_url` 或 `session_query`。`PayloadStore`（`service/acquisition/payload_store.py`）定义 `put`（只算 hash 与行数，不存字节）/ `get` / `get_root`：按 locator 重拉，sha256 与索引行一致则直接返回，不一致则更新索引行的 hash 与行数——`source_records.processed_hash` 随之失配，复用现有重放语义把该 root 送回 pending。`report_url` 4xx/超时回退 `session_query` 并记 `payload.refetch_fallback`；`unresolved` 抛新稳定错误码 `PAYLOAD_LOCATOR_UNRESOLVED`。存量行由幂等回填 `backfill_source_locators` 补齐（http_api 按 `source_snapshot` 推导，script 标 `unresolved`），经全局管理员端点 `POST /api/acquisition/backfill-locators` 触发。session-query 的进程级 `asyncio.Lock` 换成实例级 `asyncio.Semaphore(HE_SESSION_QUERY_CONCURRENCY)`，默认 5、范围 1–16。
+
+## Alternatives considered
+
+在 locator 里存 token、Authorization 头或签名查询串被否：定位符进数据库备份与日志，任何凭据落库都会把"可重拉"变成"可泄露"；上游认证始终由客户端在请求时从环境注入。把并发预算做成每调用方各自 5 被否：bad-case 同步与重放共享同一上游，各自 5 实际是翻倍压上游；信号量放在 `HttpSessionQuerySource` 实例上，所有持有该实例的调用方天然共享。把回填做成启动时自动迁移被否：派生依赖 `session_query_base_url` 配置与 snapshot 形状，自动执行会在配置漂移时静默写错来源；管理员显式触发 + 返回 `{updated, unresolved, skipped}` 让操作可审计。直接把现有读者切到 `PayloadStore` 被否：那是 #704 的切读动作，本 issue 只加不改，`payload` 列继续双写。
+
+## Consequences
+
+`payload` 列继续写、现有读者零改动；`get` 目前没有生产调用方，属为切读铺路。内容漂移的重拉会改索引行 hash，下次同步把该 root 送回 pending，重放量随上游追加频率自然增长。本地 `local_file` 定位符记录开发机绝对路径，仅限非生产环境有效，服务迁移后即为 `unresolved` 等价物。多实例部署时信号量仍是进程内预算，上游全局限额需跨进程协调，本版按单实例设计。回填对 `session_query_base_url` 未配置的 http_api 行只能写 `unresolved`，配置补齐后需再次触发回填——幂等设计允许直接重跑：回填选择集包含 locator 为 NULL 或 unresolved 的 http_api 行，重跑按当前配置重新推导，已正确推导的行不动。与 issue 措辞的一个偏差：`report_url` 回退实际覆盖 4xx（401/403 除外，直接抛出）、重试耗尽后的 5xx 与超时，不只是"4xx/超时"；5xx 也回退是因为全局源可能仍然可用。

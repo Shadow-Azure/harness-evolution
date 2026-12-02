@@ -50,6 +50,7 @@ from app.third_party_api.ai_agent.contracts import EDIT_PLAN_FILENAME, AgentUsag
 from app.third_party_api.ai_agent.edits import EditPlan
 from tests.attribution.support import CASE_ID, Harness, potential_case
 from tests.attribution.test_m10_03_runner import load_run
+from tests.support.fake_payload_store import StubRootPayloadStore
 
 
 class ReviewOutput(BaseModel):
@@ -326,6 +327,7 @@ async def test_generic_backend_runs_a_full_skill_case_without_service_changes(
         db,
         _Source(),
         backend,
+        StubRootPayloadStore(),
     )
     run = await load_run(db)
     selected = await service.resolve(run.workspace_id, "")

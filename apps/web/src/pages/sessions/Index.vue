@@ -9,7 +9,7 @@ import {
   watch,
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { useQueryClient } from "@tanstack/vue-query";
+import { useQuery, useQueryClient } from "@tanstack/vue-query";
 
 import {
   useSessionBadCases,
@@ -17,6 +17,7 @@ import {
   useSessionSummary,
   useSessionTree,
 } from "../../composables/useSessions";
+import { getAcquisitionStatus } from "../../api/acquisition";
 import { queryKeys } from "../../api/queryKeys";
 import { parseSessionDeepLink } from "../../router/deepLink";
 import { workspacePath } from "../../router/workspace";
@@ -119,6 +120,10 @@ const problemsQuery = useSessionBadCases(
   workspaceId,
   computed(() => selectedId.value || null),
 );
+const acquisitionQuery = useQuery({
+  queryKey: computed(() => [...queryKeys.acquisitionStatus, workspaceId.value]),
+  queryFn: () => getAcquisitionStatus(workspaceId.value),
+});
 
 const expandedBySession = ref<Record<string, string[]>>({});
 
@@ -154,6 +159,9 @@ const isSummaryPending = computed(
 );
 const summaryError = computed(() => summaryQuery.error.value);
 const sessionTree = computed(() => treeQuery.data.value ?? null);
+const parserVersions = computed(
+  () => acquisitionQuery.data.value?.parserVersions ?? {},
+);
 const treeError = computed(() => treeQuery.error.value);
 const isTreePending = computed(
   () => treeQuery.isPending.value && Boolean(selectedId.value),
@@ -750,6 +758,7 @@ onBeforeUnmount(() => {
       :pending-sessions="pendingSessions"
       :search-active="isSearchActive"
       :tree="sessionTree"
+      :parser-versions="parserVersions"
       :tree-error="treeError"
       :tree-loading="isTreePending"
       :error="summaryError"

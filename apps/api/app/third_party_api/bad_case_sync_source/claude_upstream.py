@@ -116,6 +116,7 @@ class ClaudeUpstreamBadCaseSyncSource(BaseBadCaseSyncSource):
                 session_client,
                 max_retries=settings.session_query_retry_attempts,
                 backoff_seconds=settings.session_query_retry_backoff_seconds,
+                concurrency=settings.session_query_concurrency,
             ),
         )
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,9 +13,11 @@ from app.config import DatabaseDialect, Settings
 from app.db.base import Database
 from app.db.factory import create_database
 from app.db.migrate import upgrade_database
-from app.db.models.domain import agent_events, agents, trajectory_payloads
+from app.db.models.domain import agent_events, agents
 from app.service.acquisition.normalize import normalize_transcript
 from app.service.acquisition.replay import replay_pending_payloads
+from tests.support.db_seeded_store import DbSeededFakeStore
+from tests.support.seed_payload import seed_payload as seed_index_row
 
 ROOT_ID = "60000000-0000-4000-8000-000000000001"
 CHILD_ONE = "agent-coordinate-child-one"
@@ -132,7 +133,7 @@ def settings_for(tmp_path: Path) -> Settings:
     )
 
 
-async def seed_payload(
+async def seed_root_payload(
     database: Database,
     *,
     agent_id: str,
@@ -142,19 +143,15 @@ async def seed_payload(
 ) -> None:
     """Insert one raw payload as an external pull would."""
     async with database.transaction() as session:
-        await session.execute(
-            trajectory_payloads.insert().values(
-                runtime_key="claude-code",
-                root_session_id=ROOT_ID,
-                agent_id=agent_id,
-                agent_kind=agent_kind,
-                payload=content,
-                agent_meta=agent_meta,
-                content_hash=hashlib.sha256(content.encode()).hexdigest(),
-                line_count=len(content.splitlines()),
-                source_type="script",
-                updated_at=datetime(2026, 11, 16, 2, tzinfo=UTC),
-            ),
+        await seed_index_row(
+            session,
+            root_session_id=ROOT_ID,
+            agent_id=agent_id,
+            agent_kind=agent_kind,
+            content=content,
+            agent_meta=agent_meta,
+            source_type="script",
+            updated_at=datetime(2026, 11, 16, 2, tzinfo=UTC),
         )
 
 
@@ -166,14 +163,14 @@ async def test_replay_persists_trigger_coordinates_and_object_revisions(
     await database.start()
     try:
         await upgrade_database(database)
-        await seed_payload(
+        await seed_root_payload(
             database,
             agent_id=ROOT_ID,
             agent_kind="main",
             content=MAIN_CONTENT,
             agent_meta=None,
         )
-        await seed_payload(
+        await seed_root_payload(
             database,
             agent_id=CHILD_ONE,
             agent_kind="subagent",
@@ -184,7 +181,7 @@ async def test_replay_persists_trigger_coordinates_and_object_revisions(
                 description="review",
             ),
         )
-        await seed_payload(
+        await seed_root_payload(
             database,
             agent_id=CHILD_TWO,
             agent_kind="subagent",
@@ -195,7 +192,7 @@ async def test_replay_persists_trigger_coordinates_and_object_revisions(
                 description="plan",
             ),
         )
-        await seed_payload(
+        await seed_root_payload(
             database,
             agent_id=GRANDCHILD,
             agent_kind="subagent",
@@ -207,7 +204,7 @@ async def test_replay_persists_trigger_coordinates_and_object_revisions(
             ),
         )
 
-        result = await replay_pending_payloads(database)
+        result = await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
         async with database.session() as session:
             node_rows = (await session.execute(select(agents))).mappings().all()

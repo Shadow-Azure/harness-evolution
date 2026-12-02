@@ -1360,24 +1360,26 @@ app/api/deps.py             # require_workspace_role(wid, minimum)
 
 ## 6. 任务执行与 SSE（`service/jobs.py` + `service/events.py`）
 
-### 6.1 串行执行器（V1）
+### 6.1 执行器与车道
 
 取消以 run 行锁串行化调度和终态竞争。事务退役排队的阶段和归因任务，给已认领的任务写入取消意图。拥有者心跳观察意图后停止 handler，保留租约至清理退出。启动恢复或重复请求可确认同主机进程已退出，未确认的跨主机认领保持等待。确认完所有关联任务后写入 `run_cancelled`，将执行状态改为 `cancelled`。外部已经接受的推送或评测留在历史中。
 
-当前的同步、归因、聚类与推进都是“秒级到分钟级、同一时刻只跑一个”的任务，且跑在服务本地，**不引入队列、不单独建 jobs 目录**：
+当前的同步任务是“秒级到分钟级、同步域内同一时刻只跑一个”，归因与自进化使用独立有界车道，都跑在服务本地，**不引入队列、不单独建 jobs 目录**：
 
-- `service/jobs.py` 提供 `JobRunner`：`submit(kind, payload, ref_id)` 落 `job_runs` 行（`queued`），由进程内 worker 串行执行；
-- **串行**用一把全局 `asyncio.Lock` 保证；同 `(kind, ref_id)` 已有活跃任务时按 kind 区分：`sync` / `evolution_retry` 命中去重，service 层捕获后返回已有 job（路由层 `202 {jobId, reused:true}`，见 §2.2.1 / §5.8.1）；`evolution_prepare` / `evolution_advance` / `evolution_apply` 冲突抛 `RUN_BUSY`（409）；
+- `service/jobs.py` 提供 `JobRunner`：`submit(kind, payload, ref_id)` 落 `job_runs` 行（`queued`），由进程内 worker 执行；
+- 同步域（`pull`、`sync`、`bad_case_root_sync`、`bad_case_catalog_sync`）共用全局 `asyncio.Lock` **串行**；注册了 `concurrency_limit` 的 kind 用独立 `asyncio.Semaphore` 车道：`evolution_prepare` 默认 4（`HE_EVOLUTION_PREPARE_CONCURRENCY`），`evolution_advance/apply/finalize/retry` 默认 4（`HE_EVOLUTION_CONCURRENCY`），归因批次默认 2。同 `(kind, ref_id)` 已有活跃任务时按 kind 区分：`sync` / `evolution_retry` 命中去重，service 层捕获后返回已有 job（路由层 `202 {jobId, reused:true}`，见 §2.2.1 / §5.8.1）；`evolution_prepare` / `evolution_advance` / `evolution_apply` 冲突抛 `RUN_BUSY`（409）；
 - 状态与进度写 `job_runs`（`queued/running/completed/failed/interrupted` + `progress`）；
 - 重启恢复：lifespan 把残留 `running` 标 `interrupted`；若 `ref_id` 指向 evolution run，同时写 `run_interrupted` 与 `job_recovered` 事件，并按同一阶段 kind 重新入队（sync 保持新 ref 重试）；各 evolution 阶段从持久检查点继续，prepare/push 先对账远端 ref；
 - 租约与心跳：领取写 `lease_owner`/`lease_expires_at`/`heartbeat_at`，handler 运行期间续租，终结时清租；停机先停止接单，在 `HE_JOB_DRAIN_TIMEOUT_SECONDS` 内等待在跑 handler，超时取消并标 `interrupted`，由下次启动接管；
 - 未来并行/CI：新增 executor 实现（调 CI 平台接口），`job_runs.executor='ci'`、`external_job_id` 记录远端任务 id，业务 service 不变。
+- 自进化车道：`HE_EVOLUTION_PREPARE_CONCURRENCY` / `HE_EVOLUTION_CONCURRENCY` 默认 4、范围 1–8，装配时传给 `register_handler(..., concurrency_limit=…)`；车道实现不改。
 
 ```python
 class JobRunner:
     def __init__(self, crud, bus):
         self._crud, self._bus = crud, bus
-        self._lock = asyncio.Lock()          # 当前单实例全局串行
+        self._worker_lock = asyncio.Lock()   # 同步域全局串行
+        self._kind_lanes: dict[str, asyncio.Semaphore] = {}  # 标注 concurrency_limit 的 kind
 
     async def submit(self, kind: str, payload: dict, ref_id: str | None = None,
                      created_by: str | None = None) -> JobRun:
@@ -1389,7 +1391,9 @@ class JobRunner:
         return job
 
     async def _run(self, job_id: str) -> None:
-        async with self._lock:
+        pending = await self._crud.job_runs.get(job_id)
+        lane = self._kind_lanes.get(pending.kind, self._worker_lock)
+        async with lane:
             job = await self._crud.job_runs.claim(job_id)   # → running, started_at
             try:
                 await HANDLERS[job.kind](job, self._crud, self._bus)

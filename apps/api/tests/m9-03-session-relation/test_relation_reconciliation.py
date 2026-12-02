@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -22,6 +21,8 @@ from app.service.acquisition.local_sessions import scan_local_sessions
 from app.service.acquisition.normalize import ParsedTranscript, normalize_transcript
 from app.service.acquisition.replay import replay_pending_payloads
 from app.service.sessions.service import SessionService
+from tests.support.db_seeded_store import DbSeededFakeStore
+from tests.support.seed_payload import seed_payload_values
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 FIXTURE_ROOT = REPOSITORY_ROOT / "fixtures" / "m9-real-shape"
@@ -349,18 +350,16 @@ async def test_real_shape_fixture_reports_derived_relation(tmp_path: Path) -> No
     try:
         corpus = scan_local_sessions(FIXTURE_ROOT)
         payloads = [
-            {
-                "runtime_key": payload.runtime_key,
-                "root_session_id": payload.root_session_id,
-                "agent_id": payload.agent_id,
-                "agent_kind": payload.agent_kind,
-                "payload": payload.content,
-                "agent_meta": payload.agent_meta,
-                "content_hash": payload.content_hash,
-                "line_count": payload.line_count,
-                "source_type": "script",
-                "updated_at": datetime(2026, 11, 16, 2, tzinfo=UTC),
-            }
+            seed_payload_values(
+                runtime_key=payload.runtime_key,
+                root_session_id=payload.root_session_id,
+                agent_id=payload.agent_id,
+                agent_kind=payload.agent_kind,
+                content=payload.content,
+                agent_meta=payload.agent_meta,
+                source_type="script",
+                updated_at=datetime(2026, 11, 16, 2, tzinfo=UTC),
+            ).values
             for payload in corpus.payloads
         ]
         await _run_replay(database, payloads)
@@ -390,30 +389,23 @@ def _authoritative_payloads() -> list[dict[str, object]]:
         "spawnDepth": 1,
     }
     return [
-        {
-            "runtime_key": "claude-code",
-            "root_session_id": ROOT_ID,
-            "agent_id": ROOT_ID,
-            "agent_kind": "main",
-            "payload": main,
-            "agent_meta": None,
-            "content_hash": hashlib.sha256(main.encode()).hexdigest(),
-            "line_count": len(main.splitlines()),
-            "source_type": "script",
-            "updated_at": datetime(2026, 11, 16, 2, tzinfo=UTC),
-        },
-        {
-            "runtime_key": "claude-code",
-            "root_session_id": ROOT_ID,
-            "agent_id": CHILD_ID,
-            "agent_kind": "subagent",
-            "payload": child_transcript,
-            "agent_meta": meta,
-            "content_hash": hashlib.sha256(child_transcript.encode()).hexdigest(),
-            "line_count": len(child_transcript.splitlines()),
-            "source_type": "script",
-            "updated_at": datetime(2026, 11, 16, 2, tzinfo=UTC),
-        },
+        seed_payload_values(
+            root_session_id=ROOT_ID,
+            agent_id=ROOT_ID,
+            agent_kind="main",
+            content=main,
+            source_type="script",
+            updated_at=datetime(2026, 11, 16, 2, tzinfo=UTC),
+        ).values,
+        seed_payload_values(
+            root_session_id=ROOT_ID,
+            agent_id=CHILD_ID,
+            agent_kind="subagent",
+            content=child_transcript,
+            agent_meta=meta,
+            source_type="script",
+            updated_at=datetime(2026, 11, 16, 2, tzinfo=UTC),
+        ).values,
     ]
 
 
@@ -424,7 +416,7 @@ async def _run_replay(database: Any, payloads: Sequence[Mapping[str, object]]) -
     async with database.transaction() as session:
         for payload in payloads:
             await session.execute(trajectory_payloads.insert().values(**payload))
-    await replay_pending_payloads(database)
+    await replay_pending_payloads(database, store=DbSeededFakeStore(database))
 
 
 async def _insert_bad_case(database: Any) -> None:

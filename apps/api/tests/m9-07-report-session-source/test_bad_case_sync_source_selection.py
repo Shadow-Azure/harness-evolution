@@ -35,6 +35,7 @@ from app.third_party_api.session_query.models import SessionTrajectory
 from app.third_party_api.session_source import SessionInfo, SessionSourceSnapshot
 from app.utils.time import now_shanghai
 from tests.bad_case_sync_fakes import StubBadCaseSyncSource
+from tests.support.db_seeded_store import DbSeededFakeStore
 
 ROOT = "root-session-1"
 CHILD = "agent-child-1"
@@ -242,6 +243,7 @@ def service(
         database,
         BadCaseRootSyncRepository(database),
         global_source,
+        payload_store=DbSeededFakeStore(database),
         session_source_fetcher=fetcher,
         batch_size=10,
         time_budget_seconds=60,

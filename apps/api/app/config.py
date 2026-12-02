@@ -45,6 +45,13 @@ def _parse_optional_bool(value: object) -> object:
     return value
 
 
+def _parse_evolution_concurrency(value: object) -> object:
+    """Treat an unset or empty environment value as the default lane width."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return 4
+    return value
+
+
 def _validate_http_url(value: str | None, name: str) -> str | None:
     """Allow only explicit HTTP(S) endpoints without embedded credentials."""
     if value is None or not value.strip():
@@ -64,6 +71,7 @@ def _validate_http_url(value: str | None, name: str) -> str | None:
 
 UpstreamApiMajor = Annotated[Literal[1], BeforeValidator(_parse_upstream_api_major)]
 CookieSecure = Annotated[bool | None, BeforeValidator(_parse_optional_bool)]
+EvolutionConcurrency = Annotated[int, BeforeValidator(_parse_evolution_concurrency)]
 
 
 class ServicePhase(StrEnum):
@@ -114,6 +122,8 @@ class Settings(BaseSettings):
     event_replay_limit: int = Field(default=500, gt=0, le=5_000)
     sync_interval_seconds: int = Field(default=60, ge=0)
     sync_lock_ttl_seconds: int = Field(default=30 * 60, gt=0)
+    replay_waiver_per_workspace: int = Field(default=200, ge=1, le=10_000)
+    replay_waiver_global_cap: int = Field(default=1_000, ge=1, le=100_000)
     job_lease_seconds: int = Field(default=90, ge=10, le=86_400)
     job_heartbeat_seconds: float = Field(default=15.0, gt=0, le=3_600)
     job_drain_timeout_seconds: float = Field(default=25.0, ge=0, le=600)
@@ -129,6 +139,9 @@ class Settings(BaseSettings):
     session_query_timeout_seconds: float = Field(default=60.0, gt=0, le=300)
     session_query_retry_attempts: int = Field(default=2, ge=0, le=5)
     session_query_retry_backoff_seconds: float = Field(default=0.25, ge=0, le=30)
+    # One client-side budget shared by every caller of the same session-query
+    # source instance; the upstream service accepts this concurrency level.
+    session_query_concurrency: int = Field(default=5, ge=1, le=16)
     bad_case_sync_interval_seconds: int = Field(default=300, ge=0)
     bad_case_sync_provider: str | None = None
     bad_case_sync_batch_size: int = Field(default=20, ge=1, le=1_000)
@@ -160,6 +173,8 @@ class Settings(BaseSettings):
     attribution_engine: str = Field(default="rule-v1", min_length=1, max_length=64)
     attribution_case_concurrency: int = Field(default=4, ge=1, le=32)
     attribution_batch_concurrency: int = Field(default=2, ge=1, le=8)
+    evolution_concurrency: EvolutionConcurrency = Field(default=4, ge=1, le=8)
+    evolution_prepare_concurrency: EvolutionConcurrency = Field(default=4, ge=1, le=8)
     eval_scan_seconds: float = Field(default=30.0, gt=0, le=300)
     eval_poll_seconds: int = Field(default=300, gt=0)
     eval_timeout_seconds: int = Field(default=7_200, gt=0)

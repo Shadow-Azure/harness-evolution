@@ -59,7 +59,7 @@ Durable progress_unit, turn state, commits, external evaluation IDs and idempote
 
 ## Design authority
 
-- [07 §5.11 prepare pipeline](../../../plans/fullstack-design/07-backend-implementation.md#511-v2-流程重排七步与-prepare-管线) and [§6.1 serial runner](../../../plans/fullstack-design/07-backend-implementation.md#61-串行执行器v1).
+- [07 §5.11 prepare pipeline](../../../plans/fullstack-design/07-backend-implementation.md#511-v2-流程重排七步与-prepare-管线) and [§6.1 executor and lanes](../../../plans/fullstack-design/07-backend-implementation.md#61-执行器与车道).
 - [08 §10.2 run details](../../../plans/fullstack-design/08-frontend-implementation.md#102-交互).
 - [05 API](../../../plans/fullstack-design/05-api-design.md) and [06 database](../../../plans/fullstack-design/06-database-design.md) host the new contract; existing design does not already define pause.
 - Proposed rationale: proposed/feature/2026-11-20-evolution-pause-resume Agent Note.

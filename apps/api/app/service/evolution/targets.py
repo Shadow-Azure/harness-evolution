@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Literal, Protocol
 from urllib.parse import urlsplit
@@ -594,12 +594,14 @@ class EvolutionTargetService:
         definitions: TargetDefinitions | None = None,
         *,
         default_package_id: str | None = None,
+        on_change: Callable[[], None] | None = None,
     ) -> None:
-        """Bind target storage and the sanitized git remote boundary."""
+        """Bind target storage, the sanitized git remote boundary, and a change hook."""
         self._repository = repository
         self._git_remote = git_remote
         self._definitions = definitions
         self._default_package_id = default_package_id
+        self._on_change = on_change
 
     async def list(
         self,
@@ -644,6 +646,7 @@ class EvolutionTargetService:
                 code=ErrorCode.TARGET_EXISTS,
                 message="target already exists",
             ) from None
+        self._changed()
         return _public(record)
 
     async def update(
@@ -683,6 +686,7 @@ class EvolutionTargetService:
             ) from None
         except LookupError:
             raise self._not_found() from None
+        self._changed()
         return _public(record)
 
     async def delete(
@@ -705,6 +709,7 @@ class EvolutionTargetService:
             ) from None
         if not deleted:
             raise self._not_found()
+        self._changed()
 
     async def versions(
         self,
@@ -897,6 +902,11 @@ class EvolutionTargetService:
             await self._git_remote.validate(values.repo_url, values.default_ref)
         except RepoInvalid as error:
             raise _remote_invalid(error) from None
+
+    def _changed(self) -> None:
+        """Notify the shared overview cache that this configuration changed."""
+        if self._on_change is not None:
+            self._on_change()
 
     @staticmethod
     def _not_found() -> AppError:

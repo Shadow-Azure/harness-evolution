@@ -14,6 +14,7 @@ from app.service.evolution.local_attribution import FrozenSkill, LocalAttributio
 from app.service.evolution.targets import EvolutionTargetService
 from app.utils.time import now_shanghai
 from tests.attribution.support import CASE_ID, OTHER_CASE_ID, Harness, potential_case
+from tests.support.fake_payload_store import StubRootPayloadStore
 
 TARGET = dict(
     object_type="skill",
@@ -162,6 +163,7 @@ async def test_recovered_worker_preserves_snapshot_and_skips_reports_from_same_g
         attribution_harness.database,
         Mock(),
         Mock(),
+        StubRootPayloadStore(),
     )
     latest = FrozenSkill("attribute-badcases", 1, "f" * 64)
     freeze = AsyncMock(return_value=latest)
@@ -290,6 +292,7 @@ async def test_binding_polls_missing_session_without_reanalyzing_completed_cases
         attribution_harness.database,
         Mock(),
         Mock(),
+        StubRootPayloadStore(),
     )
     freeze = AsyncMock(return_value=FrozenSkill("attribute-badcases", 1, "f" * 64))
     monkeypatch.setattr(runtime, "resolve_package", freeze)
