@@ -39,11 +39,11 @@ The current V2 prototype does not contain this entry: the prototype comparison f
 
 | Before · prototype baseline backfilled from the current implementation | After · redesign |
 | --- | --- |
-| ![Before · prototype baseline backfilled from the current implementation](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/b838f5a51182dc14f200c365d887a5cdceaba3aa/plans/ui-prototype-v2/evidence/target-rule-entry/before-targets.png) | ![After · redesign](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/b838f5a51182dc14f200c365d887a5cdceaba3aa/plans/ui-prototype-v2/evidence/target-rule-entry/after-targets.png) |
+| ![Before · prototype baseline backfilled from the current implementation](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da898ad520e957f3237867424d46d41904a8dbe8/plans/ui-prototype-v2/evidence/target-rule-entry/before-targets.png) | ![After · redesign](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da898ad520e957f3237867424d46d41904a8dbe8/plans/ui-prototype-v2/evidence/target-rule-entry/after-targets.png) |
 
 | Before · one card (default plus custom) | After · one card (default plus custom) |
 | --- | --- |
-| ![Before · one card (default plus custom)](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/b838f5a51182dc14f200c365d887a5cdceaba3aa/plans/ui-prototype-v2/evidence/target-rule-entry/before-card.png) | ![After · one card (default plus custom)](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/b838f5a51182dc14f200c365d887a5cdceaba3aa/plans/ui-prototype-v2/evidence/target-rule-entry/after-card.png) |
+| ![Before · one card (default plus custom)](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da898ad520e957f3237867424d46d41904a8dbe8/plans/ui-prototype-v2/evidence/target-rule-entry/before-card.png) | ![After · one card (default plus custom)](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/da898ad520e957f3237867424d46d41904a8dbe8/plans/ui-prototype-v2/evidence/target-rule-entry/after-card.png) |
 
 [Download the single-file interactive prototype](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/harness-evolution.html?raw=true). Open the downloaded HTML and append `?u=admin&page=overview&tab=targets`; the right-hand "进化对象" list then contains default, default plus custom and custom-only entry states. Click the whole row to open the candidate-rule dialog.
 
