@@ -38,11 +38,11 @@ github:
 
 | 修改前 · 按当前实现回填的原型基线 | 修改后 · 重设计 |
 | --- | --- |
-| ![修改前 · 按当前实现回填的原型基线](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/SCREENSHOT_SHA/plans/ui-prototype-v2/evidence/target-rule-entry/before-targets.png) | ![修改后 · 重设计](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/SCREENSHOT_SHA/plans/ui-prototype-v2/evidence/target-rule-entry/after-targets.png) |
+| ![修改前 · 按当前实现回填的原型基线](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/b838f5a51182dc14f200c365d887a5cdceaba3aa/plans/ui-prototype-v2/evidence/target-rule-entry/before-targets.png) | ![修改后 · 重设计](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/b838f5a51182dc14f200c365d887a5cdceaba3aa/plans/ui-prototype-v2/evidence/target-rule-entry/after-targets.png) |
 
 | 修改前 · 单卡（默认＋自定义） | 修改后 · 单卡（默认＋自定义） |
 | --- | --- |
-| ![修改前 · 单卡（默认＋自定义）](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/SCREENSHOT_SHA/plans/ui-prototype-v2/evidence/target-rule-entry/before-card.png) | ![修改后 · 单卡（默认＋自定义）](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/SCREENSHOT_SHA/plans/ui-prototype-v2/evidence/target-rule-entry/after-card.png) |
+| ![修改前 · 单卡（默认＋自定义）](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/b838f5a51182dc14f200c365d887a5cdceaba3aa/plans/ui-prototype-v2/evidence/target-rule-entry/before-card.png) | ![修改后 · 单卡（默认＋自定义）](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/b838f5a51182dc14f200c365d887a5cdceaba3aa/plans/ui-prototype-v2/evidence/target-rule-entry/after-card.png) |
 
 [下载单文件交互原型](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/harness-evolution.html?raw=true)。在浏览器打开下载的 HTML，在地址末尾追加 `?u=admin&page=overview&tab=targets`，右侧「进化对象」列表即包含默认、默认＋自定义与仅自定义三种入口状态；点击整行打开候选规则弹窗。
 
