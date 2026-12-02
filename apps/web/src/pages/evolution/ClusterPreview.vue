@@ -216,6 +216,7 @@ async function launchFullRun(): Promise<void> {
   launchError.value = "";
   try {
     const accepted = await startEvolutionRun(workspaceId.value, {
+      evolutionObjectId: condition.evolutionObjectId ?? undefined,
       targetType: condition.targetType,
       targetName: condition.targetName,
       targetVersion: condition.targetVersion,

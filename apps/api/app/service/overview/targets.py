@@ -1159,6 +1159,7 @@ class TargetOverviewService:
             workspace_id=workspace_id,
             object_type=target.object_type,
             object_name=target.object_name,
+            evolution_object_id=target.id,
             limit=RUN_VERSION_LOOKBACK,
         )
         links = await self._repository.list_attributions(
@@ -1166,6 +1167,7 @@ class TargetOverviewService:
             object_type=target.object_type,
             object_name=target.object_name,
             case_ids=tuple(facts_by_id),
+            evolution_object_id=target.id,
         )
         # A V2 report records the source that was actually analyzed, even when
         # the trace has no version or the selected Git ref has since moved.
@@ -1519,8 +1521,10 @@ def _match_condition(
                 target_version=resolved.target_version,
                 target_revision=resolved.target_revision,
                 match_by_name=target.match_by_name,
+                member_id=(target.members[0].id or None) if target.members else None,
             ),
         ),
+        evolution_object_id=target.id,
     )
 
 
@@ -1738,6 +1742,8 @@ def _case_item(entry: TargetCaseEntry) -> TargetCaseItem:
         session_id=entry.session_id,
         attribution_id=entry.attribution_id,
         category=entry.category,
+        target_id=entry.target.id,
+        member_id=((entry.target.members[0].id or None) if entry.target.members else None),
     )
 
 

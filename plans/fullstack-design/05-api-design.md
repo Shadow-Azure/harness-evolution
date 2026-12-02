@@ -1051,7 +1051,7 @@ POST /runs（同步校验）
 | 端点 | 说明 |
 |---|---|
 | `GET /api/evolution/targets` | V2 路径为 `/api/workspaces/{wid}/evolution/targets`；列出本空间配置 |
-| `POST /api/evolution/targets` | V2 生效路径同上；空间管理员或全局管理员可新增，body 含 `repoUrl/defaultRef/validationProjectId/testProjectId/primaryMetricKey/attributionPackageId/enabled` 与 `members[{objectType,objectName,subDir,matchByName}]`；`attributionPackageId` 可空，缺省用空间默认包；`409 TARGET_EXISTS`、`409 MEMBER_ALREADY_CONFIGURED`、`422 PROJECT_ID_INVALID`、`422 PRIMARY_METRIC_KEY_INVALID`、`409 ATTRIBUTION_SKILL_PACKAGE_INVALID` |
+| `POST /api/evolution/targets` | V2 生效路径同上；空间管理员或全局管理员可新增，body 含 `repoUrl/defaultRef/validationProjectId/testProjectId/primaryMetricKey/attributionPackageId/enabled` 与 `members[{objectType,objectName,subDir,matchByName}]`；`attributionPackageId` 可空，缺省用空间默认包；`409 TARGET_EXISTS`、`422 PROJECT_ID_INVALID`、`422 PRIMARY_METRIC_KEY_INVALID`、`409 ATTRIBUTION_SKILL_PACKAGE_INVALID` |
 | `PUT /api/evolution/targets/{id}` | 空间管理员或全局管理员修改；`404 TARGET_NOT_FOUND` |
 | `DELETE /api/evolution/targets/{id}` | 空间管理员或全局管理员删除；有进行中 run 时 `409 TARGET_IN_USE` |
 | `GET /api/evolution/targets/{id}/versions` | V2 路径为 `/api/workspaces/{wid}/evolution/targets/{id}/versions`；读取 tag 列表作为版本建议，不枚举分支或 commit；仓库不可用 → `422 REPO_INVALID` |

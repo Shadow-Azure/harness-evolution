@@ -506,9 +506,11 @@ class EvolutionPrepareService:
                     target_version=item.target_version,
                     target_revision=item.target_revision or resolved.target_revision,
                     match_by_name=item.match_by_name,
+                    member_id=item.member_id,
                 )
                 for item in run.targets
             ),
+            evolution_object_id=run.evolution_object_id,
         )
 
     async def _already_prepared(self, run: EvolutionRunRecord) -> bool:
@@ -939,6 +941,8 @@ def _candidate_writes(
             object_type=case.object_type,
             object_name=case.object_name,
             object_revision=case.object_revision,
+            evolution_object_id=run.evolution_object_id,
+            member_id=case.member_id,
             case_trigger_agent_id=(
                 case.case_trigger.agent_id if case.case_trigger is not None else None
             ),

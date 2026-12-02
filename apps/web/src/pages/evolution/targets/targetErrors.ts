@@ -47,13 +47,6 @@ const TARGET_FIELDS = new Set<TargetTopField>([
 const MEMBER_FIELD_PATTERN =
   /^members\[(\d+)\]\.(objectType|objectName|subDir)$/u;
 
-/** Copy shown when one member already belongs to another configuration. */
-const MEMBER_ALREADY_CONFIGURED_COPY = {
-  summary: "该成员已属于另一条配置",
-  message: "该成员已属于另一条配置",
-  suggestion: "同一对象只能属于一条配置；调整成员名称或先移除原配置。",
-};
-
 const REASON_COPY: Record<string, { message: string; suggestion: string }> = {
   object_name_invalid: {
     message: "对象名称不符合规则",
@@ -217,14 +210,6 @@ export function targetServerError(errorValue: unknown): TargetServerError {
         summary: PRIMARY_METRIC_KEY_COPY.message,
         suggestion: PRIMARY_METRIC_KEY_COPY.suggestion,
       });
-    }
-    if (errorValue.code === "MEMBER_ALREADY_CONFIGURED") {
-      const field = isRecord(errorValue.details)
-        ? parseField(errorValue.details.field)
-        : null;
-      const error: TargetServerError = { ...MEMBER_ALREADY_CONFIGURED_COPY };
-      if (field) error.field = field;
-      return error;
     }
     if (errorValue.code === "TARGET_EXISTS") {
       return { summary: "同类型的对象名称已经配置" };

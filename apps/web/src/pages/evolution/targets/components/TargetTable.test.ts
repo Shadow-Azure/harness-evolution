@@ -51,7 +51,7 @@ describe("TargetTable", () => {
       },
     });
 
-    expect(wrapper.text()).toContain("进化对象 / 成员");
+    expect(wrapper.text()).toContain("进化对象 · 成员");
     expect(wrapper.text()).toContain("仓库");
     expect(wrapper.text()).toContain("基线");
     expect(wrapper.text()).toContain("测试工程");

@@ -98,6 +98,8 @@ class AttributionExecutionManifest(IdentityModel):
     model_config_fingerprint: str = Field(min_length=1, max_length=128)
     context_snapshot_hash: str = Field(min_length=1, max_length=128)
     output_schema_version: Literal["probe-report/v2"] = REPORT_SCHEMA_VERSION
+    evolution_object_id: str | None = Field(default=None, max_length=36)
+    member_id: str | None = Field(default=None, max_length=36)
 
     @property
     def content_hash(self) -> str:
@@ -109,6 +111,8 @@ class AttributionExecutionManifest(IdentityModel):
         omitted = {
             key for key in ("candidate_policy", "source_matches") if getattr(self, key) is None
         }
+        if self.evolution_object_id is None or self.member_id is None:
+            omitted.update(("evolution_object_id", "member_id"))
         return self.model_dump(mode="json", by_alias=True, exclude=omitted)
 
 
@@ -180,6 +184,8 @@ def default_execution_manifest(
     model_fingerprint: str = NO_MODEL_FINGERPRINT,
     candidate_policy: CandidatePolicy | None = None,
     source_matches: Sequence[dict[str, object]] = (),
+    evolution_object_id: str | None = None,
+    member_id: str | None = None,
 ) -> AttributionExecutionManifest:
     """Build a manifest from candidate coordinates and a frozen Skill snapshot."""
     skill = (
@@ -205,6 +211,8 @@ def default_execution_manifest(
         engine=engine,
         skill=skill,
         model_config_fingerprint=model_fingerprint,
+        evolution_object_id=evolution_object_id,
+        member_id=member_id,
         context_snapshot_hash=(
             prepared_context_snapshot_hash
             or context_snapshot_hash(
