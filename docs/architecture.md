@@ -40,7 +40,7 @@ Session 页 360px 列表+概览，默认最新 10、回车查询；错误详情�
 - 外部问题表按 06 §4 巡检；漂移写结构化日志，读失败映射稳定错误码，读路径只发 SELECT。
 - 证据：父子关系 `authoritative/derived/synthetic/unresolved`；`execution_outcome` 独立；文件匹配用归一化 body hash/tag；未知不猜名称；skill/agent 可按 `matchByName` 匹配（默认关闭）。
 - 知识触发：`kind=knowledge` 只认空间知识根或知识 Provider/Collection 返回的文档，存 `document_id`、revision、来源路径、检索方式与 tool_use，不存全文。
-- 常规任务串行，归因有界并发；`job_runs` 租约与心跳支持按阶段恢复。prepare 保存 commit 与目标，恢复时对账远端 ref。同步任务同事务获取 `sync_lock`，先终结异常同步再解锁。payload 按 `(runtime_key, root_session_id, agent_id)` 唯一，按 root 原子重放。parser 版本升级按有界 frontier 重放，其余记 `version_waived`。
+- 同步域串行，归因与自进化有界并发（默认 4，`HE_EVOLUTION_CONCURRENCY` / `HE_EVOLUTION_PREPARE_CONCURRENCY`）；同一 run 仅一个活跃阶段。`job_runs` 租约与心跳支持按阶段恢复。prepare 保存 commit 与目标，恢复时对账远端 ref。同步任务同事务获取 `sync_lock`，先终结异常同步再解锁。payload 按 `(runtime_key, root_session_id, agent_id)` 唯一，按 root 原子重放。parser 版本升级按有界 frontier 重放，其余记 `version_waived`。
 - bad case 同步源是 `BadCaseSyncSourceFactory` 按 `HE_BAD_CASE_SYNC_PROVIDER` 在装配期产出的子类；未设置则不启用 global 线。目录分页与会话获取都经 `BaseBadCaseSyncSource` 的模板方法进入子类，目录同步只更新 `origin="catalog"` 的行。
 - 上游用版本化 outbound contract；pull 先写索引行与定位符，同批内存直通重放，原文按需重拉校验 hash；归一化由会话级 parser 按轨迹选型、产出链接，消息与内容不落库。
 - 兼容：无前缀读端点按可见空间并集过滤；V1 run 只读映射七步；`bad_case_analysis.probe_id` 与 `probe_reports.cache_key` 可空。删除条件见 [compatibility.md](compatibility.md)。

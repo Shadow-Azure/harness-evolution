@@ -45,6 +45,13 @@ def _parse_optional_bool(value: object) -> object:
     return value
 
 
+def _parse_evolution_concurrency(value: object) -> object:
+    """Treat an unset or empty environment value as the default lane width."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return 4
+    return value
+
+
 def _validate_http_url(value: str | None, name: str) -> str | None:
     """Allow only explicit HTTP(S) endpoints without embedded credentials."""
     if value is None or not value.strip():
@@ -64,6 +71,7 @@ def _validate_http_url(value: str | None, name: str) -> str | None:
 
 UpstreamApiMajor = Annotated[Literal[1], BeforeValidator(_parse_upstream_api_major)]
 CookieSecure = Annotated[bool | None, BeforeValidator(_parse_optional_bool)]
+EvolutionConcurrency = Annotated[int, BeforeValidator(_parse_evolution_concurrency)]
 
 
 class ServicePhase(StrEnum):
@@ -165,6 +173,8 @@ class Settings(BaseSettings):
     attribution_engine: str = Field(default="rule-v1", min_length=1, max_length=64)
     attribution_case_concurrency: int = Field(default=4, ge=1, le=32)
     attribution_batch_concurrency: int = Field(default=2, ge=1, le=8)
+    evolution_concurrency: EvolutionConcurrency = Field(default=4, ge=1, le=8)
+    evolution_prepare_concurrency: EvolutionConcurrency = Field(default=4, ge=1, le=8)
     eval_scan_seconds: float = Field(default=30.0, gt=0, le=300)
     eval_poll_seconds: int = Field(default=300, gt=0)
     eval_timeout_seconds: int = Field(default=7_200, gt=0)

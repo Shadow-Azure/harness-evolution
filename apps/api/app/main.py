@@ -613,11 +613,31 @@ def create_app(
         attribution_jobs.handle,
         concurrency_limit=resolved_settings.attribution_batch_concurrency,
     )
-    jobs.register_handler("evolution_prepare", prepare_handler, concurrency_limit=2)
-    jobs.register_handler("evolution_advance", advance_handler)
-    jobs.register_handler("evolution_apply", apply_handler)
-    jobs.register_handler("evolution_finalize", finalize_handler)
-    jobs.register_handler("evolution_retry", evolution_retry.handle)
+    jobs.register_handler(
+        "evolution_prepare",
+        prepare_handler,
+        concurrency_limit=resolved_settings.evolution_prepare_concurrency,
+    )
+    jobs.register_handler(
+        "evolution_advance",
+        advance_handler,
+        concurrency_limit=resolved_settings.evolution_concurrency,
+    )
+    jobs.register_handler(
+        "evolution_apply",
+        apply_handler,
+        concurrency_limit=resolved_settings.evolution_concurrency,
+    )
+    jobs.register_handler(
+        "evolution_finalize",
+        finalize_handler,
+        concurrency_limit=resolved_settings.evolution_concurrency,
+    )
+    jobs.register_handler(
+        "evolution_retry",
+        evolution_retry.handle,
+        concurrency_limit=resolved_settings.evolution_concurrency,
+    )
     catalogs = CatalogService(target_repository, resolved_git_remote)
 
     @asynccontextmanager
