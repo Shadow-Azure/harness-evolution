@@ -1275,6 +1275,92 @@ describe("evolution run detail page", () => {
     expect(wrapper.findAll("tbody tr")).toHaveLength(4);
   });
 
+  it("re-reads the clusters step when the run snapshot advances past clustering", async () => {
+    let clustersArrived = false;
+    const clusteringRun = () =>
+      run({
+        status: "running",
+        stats: { ...run().stats, clusters: clustersArrived ? 1 : 0 },
+        progress: {
+          unit: 4,
+          total: 7,
+          percent: clustersArrived ? 71 : 57,
+          stageLabel: "第 5/7 步 · 聚类与严重度",
+          doneRounds: 0,
+          accepted: 0,
+        },
+      });
+    server.use(
+      http.get(`${evolutionBase}/runs/:runId`, () => HttpResponse.json(detail(
+        clusteringRun(),
+        ["done", "done", "done", "done", clustersArrived ? "done" : "active", "pending", "pending"],
+      ))),
+      http.get(`${evolutionBase}/runs/:runId/steps/range`, () => HttpResponse.json(rangeStep)),
+      http.get(`${evolutionBase}/runs/:runId/steps/attribution`, () => HttpResponse.json(attributionStep)),
+      http.get(`${evolutionBase}/runs/:runId/steps/clusters`, () => HttpResponse.json(
+        clustersArrived
+          ? clustersStep
+          : { ...clustersStep, status: "active", payload: { clusters: [] } },
+      )),
+    );
+    const wrapper = await mountPage("evo-full-1", "?step=clusters");
+    const waiting = wrapper.get("[data-testid='cluster-waiting']");
+    expect(waiting.text()).toContain("正在聚类与严重度排序");
+    expect(waiting.text()).toContain("运行进度 57%");
+    expect(wrapper.text()).toContain("28 条");
+    expect(wrapper.text()).not.toContain("检索索引读取失败");
+
+    // Refresh only the run shell, as the REST fallback does when SSE drops.
+    clustersArrived = true;
+    await activeQueryClient!.refetchQueries({
+      queryKey: queryKeys.evolutionRun(workspaceId, "evo-full-1"), exact: true,
+    });
+    await vi.waitFor(() =>
+      expect(wrapper.find("[data-testid='cluster-waiting']").exists()).toBe(false),
+    );
+    expect(wrapper.findAll(".cluster-head")).toHaveLength(1);
+    expect(wrapper.text()).toContain("检索索引读取失败");
+  });
+
+  it("marks the clusters step stale when a run.progress frame arrives", async () => {
+    let clustersArrived = false;
+    server.use(
+      http.get(`${evolutionBase}/runs/:runId`, () => HttpResponse.json(detail(
+        run({
+          status: "running",
+          stats: { ...run().stats, clusters: clustersArrived ? 1 : 0 },
+          progress: {
+            unit: 4,
+            total: 7,
+            percent: clustersArrived ? 71 : 57,
+            stageLabel: "第 5/7 步 · 聚类与严重度",
+            doneRounds: 0,
+            accepted: 0,
+          },
+        }),
+        ["done", "done", "done", "done", clustersArrived ? "done" : "active", "pending", "pending"],
+      ))),
+      http.get(`${evolutionBase}/runs/:runId/steps/range`, () => HttpResponse.json(rangeStep)),
+      http.get(`${evolutionBase}/runs/:runId/steps/attribution`, () => HttpResponse.json(attributionStep)),
+      http.get(`${evolutionBase}/runs/:runId/steps/clusters`, () => HttpResponse.json(
+        clustersArrived
+          ? clustersStep
+          : { ...clustersStep, status: "active", payload: { clusters: [] } },
+      )),
+    );
+    const wrapper = await mountPage("evo-full-1", "?step=clusters");
+    expect(wrapper.get("[data-testid='cluster-waiting']").text()).toContain(
+      "正在聚类与严重度排序",
+    );
+
+    clustersArrived = true;
+    TestEventSource.latest().emit("run.progress", { runId: "evo-full-1" });
+    await vi.waitFor(() =>
+      expect(wrapper.find("[data-testid='cluster-waiting']").exists()).toBe(false),
+    );
+    expect(wrapper.text()).toContain("检索索引读取失败");
+  });
+
   it("labels blocked attribution and exposes both automatic and manual retry", async () => {
     const nextRetryAt = new Date(2026, 9, 27, 12, 5, 0).toISOString();
     server.use(

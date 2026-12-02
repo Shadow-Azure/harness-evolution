@@ -280,6 +280,31 @@ const run = {
   final: null,
 };
 
+const emptyClustersStep = {
+  key: "clusters",
+  index: 4,
+  title: "聚类与严重度",
+  status: "active",
+  clickable: true,
+  payload: {
+    clusters: [],
+  },
+} satisfies EvolutionStepClusters;
+
+const waitingRun = {
+  ...run,
+  status: "running" as const,
+  stats: { ...run.stats, clusters: 0 },
+  progress: {
+    unit: 4,
+    total: 7,
+    percent: 57,
+    stageLabel: "第 5/7 步 · 聚类与严重度",
+    doneRounds: 0,
+    accepted: 0,
+  },
+};
+
 describe("evolution step content", () => {
   it("summarizes the selection condition and headline counts", () => {
     const wrapper = mount(StepRange, {
@@ -602,6 +627,186 @@ describe("evolution step content", () => {
     expect(highlighted.get("#cluster-C1").classes()).toContain("highlighted");
     expect(missing.text()).toContain("目标簇已不存在");
     expect(missing.emitted("missing-focus")).toHaveLength(1);
+  });
+
+  it("renders the clustering waiting panel while the run is clustering", async () => {
+    const wrapper = mount(StepClusters, {
+      props: {
+        wid: "ws-test",
+        step: { ...emptyClustersStep, status: "active" },
+        run: waitingRun,
+        attributedCount: 3,
+      },
+    });
+    const waiting = wrapper.get("[data-testid='cluster-waiting']");
+
+    expect(waiting.classes()).not.toContain("is-paused");
+    expect(waiting.text()).toContain("正在聚类与严重度排序");
+    expect(waiting.text()).toContain("归因结论已就绪，正在按根因聚类；完成后会在这里生成问题簇。");
+    expect(waiting.text()).toContain("进行中");
+    expect(waiting.text()).toContain("运行进度 57%");
+    expect(waiting.text()).toContain("归因结论已就绪");
+    expect(waiting.text()).toContain("3 条");
+    expect(waiting.text()).toContain("按根因聚类");
+    expect(waiting.text()).toContain("计算严重度并排序");
+    expect(waiting.text()).toContain("聚类完成后");
+    expect(waiting.text()).toContain("聚类在后台继续；完成后本页自动刷新，也可以手动刷新。");
+    expect(wrapper.find(".wz-stats").exists()).toBe(false);
+
+    await wrapper.get("[data-testid='cluster-waiting-refresh']").trigger("click");
+    await wrapper.get("[data-testid='cluster-waiting-logs']").trigger("click");
+    expect(wrapper.emitted("refresh-step")).toHaveLength(1);
+    expect(wrapper.emitted("open-logs")).toHaveLength(1);
+  });
+
+  it("freezes the waiting panel for paused and pause-requested runs", () => {
+    const paused = mount(StepClusters, {
+      props: {
+        wid: "ws-test",
+        step: { ...emptyClustersStep, status: "active" },
+        run: { ...waitingRun, controlState: "paused" as const },
+        attributedCount: 3,
+      },
+    });
+    const requested = mount(StepClusters, {
+      props: {
+        wid: "ws-test",
+        step: { ...emptyClustersStep, status: "active" },
+        run: { ...waitingRun, controlState: "pause_requested" as const },
+        attributedCount: 3,
+      },
+    });
+
+    expect(paused.get("[data-testid='cluster-waiting']").classes()).toContain("is-paused");
+    expect(paused.text()).toContain("聚类已暂停");
+    expect(paused.text()).toContain("当前进度已保留；继续执行后会从这里接着聚类");
+    expect(paused.text()).toContain("已暂停");
+    expect(requested.get("[data-testid='cluster-waiting']").classes()).toContain("is-paused");
+    expect(requested.text()).toContain("暂停请求已受理，等待当前聚类操作结束。");
+    expect(requested.text()).toContain("暂停中");
+    expect(requested.text()).toContain("等待暂停");
+  });
+
+  it("renders blocked and interrupted clustering as frozen states without auto-refresh promises", () => {
+    const blocked = mount(StepClusters, {
+      props: {
+        wid: "ws-test",
+        step: { ...emptyClustersStep, status: "active" },
+        run: { ...waitingRun, status: "blocked" as const },
+        attributedCount: 3,
+      },
+    });
+    const interrupted = mount(StepClusters, {
+      props: {
+        wid: "ws-test",
+        step: { ...emptyClustersStep, status: "active" },
+        run: { ...waitingRun, status: "interrupted" as const },
+        attributedCount: 3,
+      },
+    });
+
+    expect(blocked.get("[data-testid='cluster-waiting']").classes()).toContain("is-paused");
+    expect(blocked.text()).toContain("已阻塞");
+    expect(blocked.text()).toContain("运行当前受阻；恢复后会继续聚类并生成问题簇。");
+    expect(blocked.text()).toContain("聚类等待恢复；可手动刷新查看最新状态。");
+    expect(blocked.text()).not.toContain("完成后本页自动刷新");
+    expect(interrupted.get("[data-testid='cluster-waiting']").classes()).toContain("is-paused");
+    expect(interrupted.text()).toContain("已中断");
+    expect(interrupted.text()).toContain("任务被中断，系统将自动恢复；恢复后继续聚类。");
+    expect(interrupted.text()).not.toContain("完成后本页自动刷新");
+  });
+
+  it("distinguishes a finished empty clustering from the waiting state", async () => {
+    const wrapper = mount(StepClusters, {
+      props: {
+        wid: "ws-test",
+        step: { ...emptyClustersStep, status: "done" },
+        run: waitingRun,
+        attributedCount: 3,
+      },
+    });
+
+    expect(wrapper.find("[data-testid='cluster-waiting']").exists()).toBe(false);
+    expect(wrapper.get("[data-testid='cluster-empty']").text()).toContain(
+      "聚类完成，没有生成问题簇",
+    );
+    expect(wrapper.get("[data-testid='cluster-empty']").text()).toContain(
+      "本次运行没有可聚类的归因结论，第 6 步不会进入迭代。",
+    );
+
+    await wrapper.get("[data-testid='cluster-empty-attribution']").trigger("click");
+    await wrapper.get("[data-testid='cluster-empty-logs']").trigger("click");
+    expect(wrapper.emitted("goto-attribution")).toHaveLength(1);
+    expect(wrapper.emitted("open-logs")).toHaveLength(1);
+  });
+
+  it("points a failed run at the failure summary instead of a zero result", () => {
+    const wrapper = mount(StepClusters, {
+      props: {
+        wid: "ws-test",
+        step: { ...emptyClustersStep, status: "active" },
+        run: { ...waitingRun, status: "failed" as const },
+        attributedCount: 3,
+      },
+    });
+
+    expect(wrapper.get("[data-testid='cluster-failed']").text()).toContain(
+      "聚类中断，运行已停止",
+    );
+    expect(wrapper.get("[data-testid='cluster-failed']").text()).toContain(
+      "失败阶段与原因见上方错误摘要或执行日志。",
+    );
+    expect(wrapper.find("[data-testid='cluster-empty']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='cluster-waiting']").exists()).toBe(false);
+  });
+
+  it("keeps the unreached copy for a pending clusters step", () => {
+    const wrapper = mount(StepClusters, {
+      props: {
+        wid: "ws-test",
+        step: { ...emptyClustersStep, status: "pending" },
+        run: waitingRun,
+        attributedCount: 3,
+      },
+    });
+
+    expect(wrapper.get("[data-testid='cluster-unreached']").text()).toBe(
+      "该步骤尚未到达；运行进入第 5 步后会在这里显示聚类进度。",
+    );
+    expect(wrapper.find("[data-testid='cluster-waiting']").exists()).toBe(false);
+  });
+
+  it("keeps the legacy zero-cluster card when no run shell is provided", () => {
+    const wrapper = mount(StepClusters, {
+      props: { wid: "ws-test", step: emptyClustersStep },
+    });
+
+    expect(wrapper.find(".wz-stats").exists()).toBe(true);
+    expect(wrapper.text()).toContain("当前运行还没有生成问题簇。");
+    expect(wrapper.find("[data-testid='cluster-waiting']").exists()).toBe(false);
+  });
+
+  it("suppresses the waiting panel when the payload records a clustering failure", () => {
+    const wrapper = mount(StepClusters, {
+      props: {
+        wid: "ws-test",
+        step: {
+          ...emptyClustersStep,
+          status: "active",
+          payload: {
+            clusters: [],
+            failure: "cluster.review failed: AgentProviderError: could not start",
+          },
+        },
+        run: waitingRun,
+        attributedCount: 3,
+      },
+    });
+
+    expect(wrapper.text()).toContain("真实 AI 聚类失败");
+    expect(wrapper.find("[data-testid='cluster-waiting']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='cluster-empty']").exists()).toBe(false);
+    expect(wrapper.find(".waiting").exists()).toBe(false);
   });
 
   it("renders attribution rows with cached and fresh sources", () => {

@@ -1,6 +1,6 @@
 # Agent Note: 聚类等待态与零结果分开建模
 
-Status: proposed
+Status: implemented
 
 [English](2026-12-02-cluster-waiting-state.en.md) | 中文
 
@@ -20,4 +20,4 @@ Status: proposed
 
 ## Consequences
 
-实现 PR 需要把 run 传入 `StepClusters` 并补第 5 步 step query 的失效；组件测试要覆盖六种状态与零结果，E2E 要覆盖等待态在推进后出现簇。视觉只复用既有 token 与卡片结构，不改聚类算法、严重度公式、API、契约与 SSE。原型的等待态是设计基线，生产实现后需用同视口截图复核；若后端未来提供聚类子阶段，再替换三阶段清单的数据来源。
+实现已落地：`RunStepContent` 把 run 传入 `StepClusters`，归因条数取第 4 步 rows、缺省回落 `run.stats.attributed`；第 5 步 step query 由 run 快照推进驱动重取，并在 SSE `run.progress` / `run.completed` 时失效，聚类完成后无需手动刷新。状态机沿用原型优先级，`interrupted` 作为原型未建模的补充归入冻结族，受阻与中断的底注不承诺自动刷新；仅聚类预览页不传 run，保留旧的一行空态。组件测试覆盖各状态与零结果，E2E 覆盖等待态推进后出现簇。视觉只复用既有 token 与卡片结构，不改聚类算法、严重度公式、API、契约与 SSE。原型的等待态是设计基线，生产实现后需用同视口截图复核；若后端未来提供聚类子阶段，再替换三阶段清单的数据来源。
