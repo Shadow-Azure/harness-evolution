@@ -160,9 +160,7 @@ async def test_custom_rule_filters_cases_by_label_and_unlabelled(harness: Harnes
         )
     )
     association = await harness.matcher.associated_sessions(condition)
-    match = await harness.matcher.potential_cases(
-        condition, association, resolve_policy(None)
-    )
+    match = await harness.matcher.potential_cases(condition, association, resolve_policy(None))
 
     assert hits_of(match) == {
         "case-review": "custom_source",
@@ -189,9 +187,7 @@ async def test_unset_labels_match_every_label(harness: Harness) -> None:
         candidate_policy=CandidatePolicy(mode="custom", rules=[source_rule()])
     )
     association = await harness.matcher.associated_sessions(condition)
-    match = await harness.matcher.potential_cases(
-        condition, association, resolve_policy(None)
-    )
+    match = await harness.matcher.potential_cases(condition, association, resolve_policy(None))
 
     assert hits_of(match) == {
         "case-review": "custom_source",
@@ -260,9 +256,7 @@ async def test_combined_mode_keeps_default_hits_but_filters_custom_sources(
         )
     )
     association = await harness.matcher.associated_sessions(condition)
-    match = await harness.matcher.potential_cases(
-        condition, association, resolve_policy(None)
-    )
+    match = await harness.matcher.potential_cases(condition, association, resolve_policy(None))
 
     assert hits_of(match) == {
         "case-self-default": "self_report",
@@ -340,4 +334,3 @@ async def test_policy_api_round_trips_labels_and_reports_label_counts(
         "case-api-review",
         "case-api-unlabelled",
     }
-

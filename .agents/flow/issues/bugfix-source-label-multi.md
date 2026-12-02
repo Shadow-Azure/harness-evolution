@@ -16,6 +16,7 @@ scope:
   - plans/**
   - tests/**
   - .agents/flow/issues/bugfix-source-label-multi*
+  - .agents/flow/issues/bugfix-cluster-waiting-state-ux*
   - .agents/notes/proposed/feature/2026-12-02-candidate-source-label-multi*
   - .agents/notes/implemented/feature/2026-12-02-candidate-source-label-multi*
 adr:
