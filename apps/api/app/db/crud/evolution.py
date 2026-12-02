@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.base import Database
 from app.db.crud.evolution_lock import lock_run_row
 from app.db.crud.jobs import queued_job_values
+from app.db.crud.run_events import insert_run_event, next_run_event_sequence
 from app.db.models.evolution import (
     EVALUATION_KINDS,
     ClusterWrite,
@@ -41,11 +42,16 @@ from app.db.models.evolution import (
     record_from_probe_cluster_link,
 )
 from app.db.models.jobs import job_runs
+from app.db.models.run_events import RunEventRecord
 from app.db.models.users import users
 from app.db.models.workspace import DEFAULT_WORKSPACE_ID
 from app.service.evolution.state import StageConflict, validate_transition
 from app.utils.ids import new_id
 from app.utils.time import now_shanghai
+
+_UNCANCELLED_RUN_IDS = select(evolution_runs.c.id).where(
+    evolution_runs.c.control_state.notin_(("cancel_requested", "cancelled"))
+)
 
 
 class EvolutionRepository:
@@ -184,7 +190,7 @@ class EvolutionRepository:
                 .where(
                     evolution_runs.c.id == run_id,
                     evolution_runs.c.status.notin_(
-                        ("failed", "completed", "interrupted", "blocked"),
+                        ("failed", "completed", "interrupted", "blocked", "cancelled"),
                     ),
                 )
                 .values(
@@ -267,7 +273,11 @@ class EvolutionRepository:
                     ).where(evolution_runs.c.id == run_id)
                 )
             ).one_or_none()
-            if prior is None or prior.status in {"completed", "failed", "interrupted"}:
+            if (
+                prior is None
+                or prior.control_state in {"cancel_requested", "cancelled"}
+                or prior.status in {"completed", "failed", "interrupted"}
+            ):
                 return
             if prior.control_state != "running" or (
                 prior.status == "blocked" and prior.next_retry_at is None
@@ -323,12 +333,18 @@ class EvolutionRepository:
             )
         return current
 
-    async def mark_resumed(self, run_id: str) -> None:
+    async def mark_resumed(
+        self, run_id: str, *, stage: str | None = None, job_id: str | None = None
+    ) -> RunEventRecord | None:
         """Clear a prior blocked state when retry execution begins."""
         async with self._database.transaction() as session:
-            await session.execute(
+            changed = await session.execute(
                 update(evolution_runs)
-                .where(evolution_runs.c.id == run_id)
+                .where(
+                    evolution_runs.c.id == run_id,
+                    evolution_runs.c.status == "blocked",
+                    evolution_runs.c.control_state == "running",
+                )
                 .values(
                     status="running",
                     blocked_stage=None,
@@ -341,6 +357,26 @@ class EvolutionRepository:
                 ),
             )
 
+            if stage is None or not cast(CursorResult[Any], changed).rowcount:
+                return None
+            wid = await session.scalar(
+                select(evolution_runs.c.workspace_id).where(evolution_runs.c.id == run_id)
+            )
+            return await insert_run_event(
+                session,
+                {
+                    "run_id": run_id,
+                    "workspace_id": wid,
+                    "seq": await next_run_event_sequence(session, run_id),
+                    "event_type": "run_resumed",
+                    "level": "info",
+                    "stage": stage,
+                    "message": "运行已恢复",
+                    "job_id": job_id,
+                    "created_at": now_shanghai(),
+                },
+            )
+
     async def increment_retry_attempts(self, run_id: str) -> EvolutionRunRecord:
         """Count one already-started automatic retry before it executes."""
         async with self._database.transaction() as session:
@@ -349,6 +385,7 @@ class EvolutionRepository:
                 .where(
                     evolution_runs.c.id == run_id,
                     evolution_runs.c.status == "blocked",
+                    evolution_runs.c.control_state.notin_(("cancel_requested", "cancelled")),
                 )
                 .values(retry_attempts=evolution_runs.c.retry_attempts + 1),
             )
@@ -362,7 +399,11 @@ class EvolutionRepository:
         async with self._database.transaction() as session:
             await session.execute(
                 update(evolution_runs)
-                .where(evolution_runs.c.id == run_id, evolution_runs.c.status == "blocked")
+                .where(
+                    evolution_runs.c.id == run_id,
+                    evolution_runs.c.status == "blocked",
+                    evolution_runs.c.control_state.notin_(("cancel_requested", "cancelled")),
+                )
                 .values(
                     retry_attempts=0,
                     next_retry_at=None,
@@ -1187,7 +1228,7 @@ class EvolutionRepository:
                 .where(
                     evolution_runs.c.id == run_id,
                     evolution_runs.c.status.notin_(
-                        ("failed", "completed", "interrupted", "blocked"),
+                        ("failed", "completed", "interrupted", "blocked", "cancelled"),
                     ),
                 )
                 .values(
@@ -1605,6 +1646,7 @@ class EvolutionRepository:
                     update(evolution_rounds)
                     .where(
                         evolution_rounds.c.id == round_id,
+                        evolution_rounds.c.run_id.in_(_UNCANCELLED_RUN_IDS),
                         evolution_rounds.c.status == "evaluating",
                         evolution_rounds.c.eval_status == "evaluating",
                         evolution_rounds.c.eval_external_id.is_not(None),
@@ -1642,11 +1684,16 @@ class EvolutionRepository:
         ):
             raise ValueError("evaluation result scores are invalid")
         async with self._database.transaction() as session:
-            await session.execute(
+            locked = await session.execute(
                 update(evolution_runs)
-                .where(evolution_runs.c.id == run_id)
+                .where(
+                    evolution_runs.c.id == run_id,
+                    evolution_runs.c.control_state.notin_(("cancel_requested", "cancelled")),
+                )
                 .values(control_state=evolution_runs.c.control_state)
             )
+            if cast(CursorResult[Any], locked).rowcount != 1:
+                return False
             changed = cast(
                 CursorResult[Any],
                 await session.execute(
@@ -1678,7 +1725,10 @@ class EvolutionRepository:
                 return False
             await session.execute(
                 update(evolution_runs)
-                .where(evolution_runs.c.id == run_id)
+                .where(
+                    evolution_runs.c.id == run_id,
+                    evolution_runs.c.control_state.notin_(("cancel_requested", "cancelled")),
+                )
                 .values(eval_status="completed"),
             )
         return True
@@ -1859,6 +1909,7 @@ class EvolutionRepository:
                 update(evolution_evaluations)
                 .where(
                     evolution_evaluations.c.id == evaluation_id,
+                    evolution_evaluations.c.run_id.in_(_UNCANCELLED_RUN_IDS),
                     evolution_evaluations.c.eval_status == "evaluating",
                 )
                 .values(eval_next_poll_at=next_poll_at),
@@ -1883,6 +1934,7 @@ class EvolutionRepository:
                     update(evolution_evaluations)
                     .where(
                         evolution_evaluations.c.id == evaluation_id,
+                        evolution_evaluations.c.run_id.in_(_UNCANCELLED_RUN_IDS),
                         evolution_evaluations.c.eval_status == "evaluating",
                         evolution_evaluations.c.eval_external_id.is_not(None),
                         evolution_evaluations.c.eval_result.is_(None),
@@ -1917,6 +1969,7 @@ class EvolutionRepository:
                     update(evolution_evaluations)
                     .where(
                         evolution_evaluations.c.id == evaluation_id,
+                        evolution_evaluations.c.run_id.in_(_UNCANCELLED_RUN_IDS),
                         evolution_evaluations.c.eval_status.in_(
                             ("evaluating", "pending"),
                         ),
@@ -1942,6 +1995,7 @@ class EvolutionRepository:
                 update(evolution_evaluations)
                 .where(
                     evolution_evaluations.c.id == evaluation_id,
+                    evolution_evaluations.c.run_id.in_(_UNCANCELLED_RUN_IDS),
                     evolution_evaluations.c.eval_status.in_(("failed", "timeout")),
                 )
                 .values(
@@ -1998,7 +2052,10 @@ class EvolutionRepository:
         if status not in {"failed", "timeout"}:
             raise ValueError("evaluation terminal status must be failed or timeout")
         async with self._database.transaction() as session:
-            run_lock = update(evolution_runs).where(evolution_runs.c.id == run_id)
+            run_lock = update(evolution_runs).where(
+                evolution_runs.c.id == run_id,
+                evolution_runs.c.control_state.notin_(("cancel_requested", "cancelled")),
+            )
             round_conditions = []
             if expected_paused_seconds is not None:
                 run_lock = run_lock.where(evolution_runs.c.control_state == "running")
@@ -2061,6 +2118,7 @@ class EvolutionRepository:
                 update(evolution_rounds)
                 .where(
                     evolution_rounds.c.id == round_id,
+                    evolution_rounds.c.run_id.in_(_UNCANCELLED_RUN_IDS),
                     evolution_rounds.c.run_id == run_id,
                     evolution_rounds.c.status == "evaluating",
                     evolution_rounds.c.push_status == "succeeded",
@@ -2229,7 +2287,12 @@ class EvolutionRepository:
             values["stats"] = deepcopy(dict(stats))
         async with self._database.transaction() as session:
             await session.execute(
-                update(evolution_runs).where(evolution_runs.c.id == run_id).values(**values),
+                update(evolution_runs)
+                .where(
+                    evolution_runs.c.id == run_id,
+                    evolution_runs.c.control_state.notin_(("cancel_requested", "cancelled")),
+                )
+                .values(**values),
             )
         completed = await self.get_run(run_id)
         if completed is None:

@@ -37,6 +37,7 @@ type RunStatus =
 
 interface RunDetailOptions {
   controlState?: "running" | "paused" | "pause_requested";
+  canCancel?: boolean;
   canPause?: boolean;
   canResume?: boolean;
   clusters?: number;
@@ -72,7 +73,7 @@ function runDetail(status: RunStatus, options: RunDetailOptions = {}) {
     createdAt: "2026-11-17T08:00:00+08:00",
     status,
     ...(options.controlState ? { controlState: options.controlState } : {}),
-    canPause: options.canPause ?? (status === "preparing" || status === "running"),
+    canCancel: false, canPause: options.canPause ?? (status === "preparing" || status === "running"),
     canResume: options.canResume ?? options.controlState === "paused",
     error:
       failed || blocked || interrupted
@@ -477,7 +478,7 @@ describe("cluster preview page", () => {
         HttpResponse.json(
           runDetail("running", {
             controlState: "paused",
-            canPause: false,
+            canCancel: false, canPause: false,
             canResume: true,
           }),
         ),

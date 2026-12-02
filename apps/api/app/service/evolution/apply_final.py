@@ -11,6 +11,7 @@ from app.db.crud.evolution import EvolutionRepository
 from app.db.crud.probe_query import ProbeHitRow
 from app.db.models.evolution import (
     EvolutionEvaluationRecord,
+    EvolutionFinalRecord,
     EvolutionRoundRecord,
     EvolutionRunRecord,
 )
@@ -39,6 +40,7 @@ from app.third_party_api.git.workspace import (
     GitWorkspaceManager,
     PreparedWorkspace,
 )
+from app.utils.async_operations import finish_before_exit
 from app.utils.redaction import sanitize_message
 from app.utils.time import now_shanghai
 
@@ -314,12 +316,26 @@ class EvolutionFinalizeService:
         except Exception as exc:
             await self._raise_final_failure(run, exc, retry_attempts)
         await checkpoint(self._runs, run.id)
+        return await self._publish_final(
+            run, prepared, final, job, bool(accepted_commits), retry_attempts
+        )
+
+    @finish_before_exit
+    async def _publish_final(
+        self,
+        run: EvolutionRunRecord,
+        prepared: PreparedWorkspace,
+        final: EvolutionFinalRecord,
+        job: JobRunRecord,
+        has_accepted: bool,
+        retry_attempts: int,
+    ) -> Mapping[str, Any]:
         try:
             await self._workspaces.publish_run_branch(
                 prepared,
                 run,
                 expected_run_id=run.id,
-                require_trailer=bool(accepted_commits) or run.result_commit is not None,
+                require_trailer=has_accepted or run.result_commit is not None,
             )
         except GitOperationError as exc:
             await self._raise_push_failure(run, exc, retry_attempts)
@@ -329,6 +345,18 @@ class EvolutionFinalizeService:
             finished_at=self._now(),
             push_status=push_status,
         )
+        if completed.status != "completed":
+            if self._events and self._workspaces.push_enabled:
+                await self._events.record(
+                    run.id,
+                    "push_succeeded",
+                    level="info",
+                    stage="push",
+                    message="终评分支已发布",
+                    job_id=job.id,
+                    payload={"ref": run.branch_name, "pushStatus": push_status},
+                )
+            return {"runId": run.id, "status": completed.status, "finalized": False}
         await self._record(
             run.id,
             message="运行终评已完成",
@@ -367,6 +395,7 @@ class EvolutionFinalizeService:
             return _final_values(run, rounds)
         return _test_final_values(run, rounds, baseline, test_final)
 
+    @finish_before_exit
     async def _ensure_result_commit(
         self,
         run: EvolutionRunRecord,

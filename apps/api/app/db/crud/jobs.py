@@ -1,15 +1,21 @@
 """Dialect-neutral persistence for durable job audit rows."""
 
+import os
+import socket
+import sys
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from typing import Any, cast
 
-from sqlalchemy import and_, func, insert, or_, select, update
+from sqlalchemy import and_, case, func, insert, or_, select, update
 from sqlalchemy.engine import CursorResult
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import Database
 from app.db.crud.evolution_lock import lock_run_row
+from app.db.models.evolution import evolution_runs
 from app.db.models.jobs import JobRunRecord, job_runs, record_from_row
+from app.errors import AppError, ErrorCode
 from app.utils.ids import new_id
 from app.utils.time import now_shanghai
 
@@ -27,6 +33,57 @@ EVOLUTION_JOB_KINDS = (
     "evolution_finalize",
     "evolution_retry",
 )
+
+
+def worker_exited(owner: str | None) -> bool | None:
+    """Prove a same-host worker exited. Foreign or legacy claims have unknown liveness."""
+    host, _, pid_text = (owner or "").rpartition(":")
+    if host != socket.gethostname() or not pid_text.isdecimal():
+        return None
+    pid = int(pid_text)
+    if not 0 < pid <= 2**31 - 1:
+        return None
+    if sys.platform == "win32":
+        import _winapi
+
+        try:
+            handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+        except OSError as exc:
+            return True if exc.winerror == 87 else None  # ERROR_INVALID_PARAMETER: absent PID
+        try:
+            return _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_OBJECT_0
+        finally:
+            _winapi.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return None
+    return False
+
+
+def _recoverable_owner(job: JobRunRecord) -> bool:
+    exited = worker_exited(job.lease_owner)
+    if exited is not None:
+        return exited
+    if job.cancel_requested:
+        return False
+    # Legacy single-process owners have no host/PID identity. In a cluster,
+    # an ordinary remote claim is recoverable only after its lease expires.
+    return ":" not in (job.lease_owner or "") or (
+        job.lease_expires_at is not None and job.lease_expires_at <= now_shanghai()
+    )
+
+
+async def _guard_job_run(session: AsyncSession, ref_id: str | None, kind: str) -> bool:
+    if ref_id and kind in (*EVOLUTION_JOB_KINDS, "attribution_batch"):
+        await lock_run_row(session, ref_id)
+        state = await session.scalar(
+            select(evolution_runs.c.control_state).where(evolution_runs.c.id == ref_id)
+        )
+        return state not in ("cancel_requested", "cancelled")
+    return True
 
 
 def queued_job_values(
@@ -77,6 +134,12 @@ class JobRepository:
         """Insert one queued local job and return its durable audit row."""
         job_id = new_id()
         async with self._database.transaction() as session:
+            if not await _guard_job_run(session, ref_id, kind):
+                raise AppError(
+                    status_code=409,
+                    code=ErrorCode.RUN_CONTROL_CONFLICT,
+                    message="run cancellation prevents job submission",
+                )
             await session.execute(
                 insert(job_runs).values(
                     **queued_job_values(
@@ -201,15 +264,23 @@ class JobRepository:
         job = await self.get(job_id)
         if job is None or job.status not in ACTIVE_JOB_STATUSES:
             return None
+        if job.status == "running" and not _recoverable_owner(job):
+            return None
+        expected = (
+            job_runs.c.status == job.status,
+            job_runs.c.attempt == job.attempt,
+            job_runs.c.lease_owner == job.lease_owner,
+        )
         now = now_shanghai()
         async with self._database.transaction() as session:
-            if job.ref_id and job.kind in EVOLUTION_JOB_KINDS:
-                await lock_run_row(session, job.ref_id)
+            if not await _guard_job_run(session, job.ref_id, job.kind):
+                return None
             if job.kind == "attribution_batch" and job.attempt >= job.max_attempts:
                 await session.execute(
                     update(job_runs)
                     .where(
                         job_runs.c.id == job_id,
+                        *expected,
                         job_runs.c.status.in_(ACTIVE_JOB_STATUSES),
                         job_runs.c.attempt >= job_runs.c.max_attempts,
                         or_(
@@ -231,6 +302,7 @@ class JobRepository:
                     update(job_runs)
                     .where(
                         job_runs.c.id == job_id,
+                        *expected,
                         job_runs.c.cancel_requested.is_(False),
                         or_(
                             job_runs.c.kind != "attribution_batch",
@@ -283,6 +355,7 @@ class JobRepository:
                     .where(
                         job_runs.c.id == job_id,
                         job_runs.c.status == "running",
+                        job_runs.c.cancel_requested.is_(False),
                         job_runs.c.lease_owner == owner,
                     )
                     .values(
@@ -330,7 +403,7 @@ class JobRepository:
     ) -> bool:
         """Record successful completion, final progress, and optional result."""
         now = now_shanghai()
-        conditions = [job_runs.c.id == job_id]
+        conditions = [job_runs.c.id == job_id, job_runs.c.cancel_requested.is_(False)]
         if owner is not None:
             conditions.append(job_runs.c.lease_owner == owner)
         async with self._database.transaction() as session:
@@ -352,7 +425,7 @@ class JobRepository:
     async def fail(self, job_id: str, error: str, *, owner: str | None = None) -> bool:
         """Record a sanitized terminal failure for the owning worker."""
         now = now_shanghai()
-        conditions = [job_runs.c.id == job_id]
+        conditions = [job_runs.c.id == job_id, job_runs.c.cancel_requested.is_(False)]
         if owner is not None:
             conditions.append(job_runs.c.lease_owner == owner)
         async with self._database.transaction() as session:
@@ -386,8 +459,12 @@ class JobRepository:
                 update(job_runs)
                 .where(*conditions)
                 .values(
-                    status="interrupted",
-                    error=reason,
+                    status=case(
+                        (job_runs.c.cancel_requested.is_(True), "cancelled"), else_="interrupted"
+                    ),
+                    error=case(
+                        (job_runs.c.cancel_requested.is_(True), "cancelled by user"), else_=reason
+                    ),
                     finished_at=now,
                     updated_at=now,
                     **_LEASE_CLEARED,
@@ -395,45 +472,51 @@ class JobRepository:
             )
         return cast(CursorResult[Any], changed).rowcount == 1
 
-    async def mark_running_interrupted(self, reason: str) -> list[JobRunRecord]:
-        """Atomically turn every residual running row into an interrupted audit row."""
+    async def recover_running(self, reason: str) -> list[JobRunRecord]:
+        """Recover abandoned claims without interrupting a worker on another process."""
         async with self._database.session() as session:
-            ids: list[str] = list(
-                (
-                    await session.execute(
-                        select(job_runs.c.id).where(job_runs.c.status == "running"),
-                    )
-                ).scalars()
+            rows = (
+                (await session.execute(select(job_runs).where(job_runs.c.status == "running")))
+                .mappings()
+                .all()
             )
-        for job_id in ids:
-            await self.interrupt(job_id, reason)
-        recovered: list[JobRunRecord] = []
-        for job_id in ids:
-            record = await self.get(job_id)
-            if record is not None:
-                recovered.append(record)
-        return recovered
-
-    async def requeue_running_kind(self, kind: str) -> int:
-        """Release interrupted claims for a restart-safe handler kind."""
-        now = now_shanghai()
-        async with self._database.transaction() as session:
-            result = await session.execute(
-                update(job_runs)
-                .where(
-                    job_runs.c.kind == kind,
-                    job_runs.c.status == "running",
-                    job_runs.c.cancel_requested.is_(False),
-                    job_runs.c.attempt < job_runs.c.max_attempts,
+        recovered = []
+        for row in rows:
+            job = record_from_row(row)
+            if not _recoverable_owner(job):
+                continue
+            conditions = [
+                job_runs.c.id == job.id,
+                job_runs.c.status == "running",
+                job_runs.c.lease_owner == job.lease_owner,
+                job_runs.c.attempt == job.attempt,
+                job_runs.c.heartbeat_at == job.heartbeat_at,
+                job_runs.c.cancel_requested == job.cancel_requested,
+            ]
+            requeue = (
+                job.kind == "attribution_batch"
+                and not job.cancel_requested
+                and job.attempt < job.max_attempts
+            )
+            now = now_shanghai()
+            values: dict[str, Any] = dict(_LEASE_CLEARED, updated_at=now)
+            if requeue:
+                values.update(status="queued", error="worker restarted; claim released")
+            else:
+                values.update(
+                    status="cancelled" if job.cancel_requested else "interrupted",
+                    error="cancelled by user" if job.cancel_requested else reason,
+                    finished_at=now,
                 )
-                .values(
-                    status="queued",
-                    **_LEASE_CLEARED,
-                    error="worker restarted; claim released",
-                    updated_at=now,
-                ),
-            )
-        return int(getattr(result, "rowcount", 0) or 0)
+            async with self._database.transaction() as session:
+                changed = await session.execute(
+                    update(job_runs).where(*conditions).values(**values)
+                )
+            if cast(CursorResult[Any], changed).rowcount and not requeue:
+                record = await self.get(job.id)
+                if record:
+                    recovered.append(record)
+        return recovered
 
     async def latest_interrupted(self, kinds: Sequence[str]) -> list[JobRunRecord]:
         """Return the newest row per kind and resource when a restart interrupted it.
@@ -466,7 +549,12 @@ class JobRepository:
     async def requeue_interrupted(self, job_id: str) -> JobRunRecord | None:
         """Return one shutdown-interrupted row to the queue under its own identity."""
         now = now_shanghai()
+        job = await self.get(job_id)
+        if job is None:
+            return None
         async with self._database.transaction() as session:
+            if not await _guard_job_run(session, job.ref_id, job.kind):
+                return None
             result = await session.execute(
                 update(job_runs)
                 .where(
@@ -494,7 +582,12 @@ class JobRepository:
         async with self._database.transaction() as session:
             await session.execute(
                 update(job_runs)
-                .where(job_runs.c.id == job_id, job_runs.c.status.in_(("queued", "running")))
+                .where(job_runs.c.id == job_id, job_runs.c.status == "running")
+                .values(cancel_requested=True, updated_at=now)
+            )
+            await session.execute(
+                update(job_runs)
+                .where(job_runs.c.id == job_id, job_runs.c.status == "queued")
                 .values(
                     status="cancelled",
                     cancel_requested=True,
@@ -514,7 +607,12 @@ class JobRepository:
     ) -> JobRunRecord | None:
         """Requeue one terminal job while retaining its stable audit identity."""
         now = now_shanghai()
+        job = await self.get(job_id)
+        if job is None:
+            return None
         async with self._database.transaction() as session:
+            if not await _guard_job_run(session, job.ref_id, job.kind):
+                return None
             values: dict[str, Any] = {
                 "status": "queued",
                 "cancel_requested": False,

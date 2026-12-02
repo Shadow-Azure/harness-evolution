@@ -9,7 +9,7 @@ import RunCard from "./RunCard.vue";
 
 const run = (overrides: Partial<EvolutionRunCard> = {}): EvolutionRunCard => ({
   runId: "run-1",
-  controlState: "running", canPause: false, canResume: false,
+  controlState: "running", canCancel: false, canPause: false, canResume: false,
   title: "deep-research v2.0.0 自进化",
   mode: "full",
   target: {
@@ -63,7 +63,7 @@ describe("RunCard", () => {
   it("keeps paused progress visible without an active pulse or member actions", () => {
     const wrapper = mount(RunCard, {
       props: { wid: "ws-test", workspaceName: "测试空间", run: run({
-        controlState: "paused", canPause: false, canResume: true,
+        controlState: "paused", canCancel: false, canPause: false, canResume: true,
         pauseRequestedAt: null, pausedAt: null, pausedBy: null,
       }) },
       global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]] },

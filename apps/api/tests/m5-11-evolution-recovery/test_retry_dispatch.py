@@ -1055,3 +1055,58 @@ async def test_pause_before_round_creation_resumes_preparation(
     assert resumed.job_id
     job = await JobRepository(state.database).get(resumed.job_id)
     assert job and job.kind == expected
+
+
+async def test_cancel_after_push_acceptance_preserves_ref(state: State) -> None:
+    import asyncio
+
+    accepted, respond = asyncio.Event(), asyncio.Event()
+
+    class Accepted(WorkspaceDouble):
+        async def push_candidate(
+            self, candidate: CandidateWorkspace, *, expected_remote_commit: str | None
+        ) -> None:
+            await super().push_candidate(candidate, expected_remote_commit=expected_remote_commit)
+            accepted.set()
+            await respond.wait()
+
+    await _create_run(state.repository, status="running", blocked_stage=None, push_status="pending")
+    await _seed_cluster_and_round(state, round_status="patching", push_status="pending")
+    run = await state.repository.get_run(RUN_ID)
+    round_ = await state.repository.get_round(ROUND_ID)
+    assert run and round_
+    candidates = EvolutionCandidateService(state.repository, Accepted(), events=state.events)  # type: ignore[arg-type]
+    task = asyncio.create_task(candidates.repush_existing(run, round_))
+    await asyncio.wait_for(accepted.wait(), 3)
+    task.cancel()
+    respond.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    saved = await state.repository.get_round(ROUND_ID)
+    assert saved and saved.push_status == "succeeded"
+    events = await state.events.list(RUN_ID, after_seq=0, limit=100, level=None)
+    assert any(event.event_type == "candidate_pushed" for event in events.items)
+
+
+async def test_cancel_wins_before_retry_emits_resume(
+    state: State, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.db.crud.evolution_control import EvolutionControlRepository
+    from app.service.evolution.control import PauseAtCheckpoint
+
+    await _create_run(state.repository)
+    run = await state.repository.get_run(RUN_ID)
+    assert run
+    original = state.events.record_resumed
+
+    async def cancel_first(*args: Any, **kwargs: Any) -> int | None:
+        await EvolutionControlRepository(state.database).cancel(
+            run.id, run.workspace_id, "operator"
+        )
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(state.events, "record_resumed", cancel_first)
+    with pytest.raises(PauseAtCheckpoint):
+        await _service(state).handle(_retry_job(automatic=False))
+    events = await state.events.list(RUN_ID, after_seq=0, limit=100, level=None)
+    assert all(event.event_type != "run_resumed" for event in events.items)

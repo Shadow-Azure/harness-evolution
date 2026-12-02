@@ -518,7 +518,7 @@ stateDiagram-v2
 
 `status` 映射与前端不推算的约定不变（[05 §3.6](05-api-design.md)）：`range / sessions / potential / attribution / clusters / iteration / final`，进度公式 `5 + M + 1`。历史 V1 run 只由 `build_step_payload` 的兼容分支映射为同样的七步 DTO。
 
-### 5.1.1 协作式暂停
+### 5.1.1 协作式暂停与阻塞运行取消
 
 用户控制状态独立于执行状态：`running → pause_requested → paused → running`。控制服务统一暂停请求、检查点确认及继续入队。暂停先持久化意图，当前不可分的模型调用、Git 操作或提交操作可结束；worker 在阶段及批次边界保存产物并退出，不持有串行执行锁等待用户。确认暂停后不得开始新的外部副作用；其他 run 可以使用 worker。
 
@@ -1361,6 +1361,8 @@ app/api/deps.py             # require_workspace_role(wid, minimum)
 ## 6. 任务执行与 SSE（`service/jobs.py` + `service/events.py`）
 
 ### 6.1 串行执行器（V1）
+
+取消以 run 行锁串行化调度和终态竞争。事务退役排队的阶段和归因任务，给已认领的任务写入取消意图。拥有者心跳观察意图后停止 handler，保留租约至清理退出。启动恢复或重复请求可确认同主机进程已退出，未确认的跨主机认领保持等待。确认完所有关联任务后写入 `run_cancelled`，将执行状态改为 `cancelled`。外部已经接受的推送或评测留在历史中。
 
 当前的同步、归因、聚类与推进都是“秒级到分钟级、同一时刻只跑一个”的任务，且跑在服务本地，**不引入队列、不单独建 jobs 目录**：
 

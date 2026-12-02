@@ -654,6 +654,24 @@ async def cancel_attribution_job(
 
 
 @router.post(
+    "/runs/{run_id}/cancel",
+    dependencies=[Security(BEARER_AUTH)],
+    responses={
+        401: LAUNCH_RESPONSES[401],
+        403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+    },
+)
+async def cancel_run(
+    request: Request, wid: WorkspaceId, run_id: RunId, access: AdminAccess
+) -> EvolutionRunControl:
+    """Permanently cancel a blocked run and retain its history."""
+    service = cast(EvolutionControlService, request.app.state.evolution_control)
+    return await service.cancel(run_id, wid, _principal_id(request))
+
+
+@router.post(
     "/runs/{run_id}/pause",
     dependencies=[Security(BEARER_AUTH)],
     responses={

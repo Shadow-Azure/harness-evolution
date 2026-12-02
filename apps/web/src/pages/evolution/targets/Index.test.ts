@@ -942,7 +942,7 @@ describe("target configuration page", () => {
     await flushPromises();
 
     expect(wrapper.get("[role='alert']").text()).toContain(
-      "该对象有进行中 run，不能删除",
+      "可在自进化列表取消已阻塞的运行",
     );
     expect(wrapper.text()).toContain("deep-research");
   });

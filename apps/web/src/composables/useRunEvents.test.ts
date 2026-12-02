@@ -228,7 +228,7 @@ describe("useRunEvents", () => {
     const harness = mountEvents();
     await flushPromises();
     const source = FakeEventSource.latest();
-    for (const [index, eventType] of ["run_pause_requested", "run_paused", "run_continued"].entries()) {
+    for (const [index, eventType] of ["run_pause_requested", "run_paused", "run_continued", "run_cancel_requested", "run_cancelled"].entries()) {
       source.emit("run.event", { ...eventPayload(index + 1), eventType });
     }
     expect(harness.invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.evolutionRun(workspaceId, "run-1") });

@@ -4,18 +4,20 @@ import type { EvolutionRunControl } from "@harness/contracts";
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { pauseEvolutionRun, resumeEvolutionRun } from "../../../api/evolutionRuns";
+import { cancelEvolutionRun, pauseEvolutionRun, resumeEvolutionRun } from "../../../api/evolutionRuns";
 import { ApiError } from "../../../api/http";
 import RunControl from "./RunControl.vue";
+import { ElMessageBox } from "element-plus/es/components/message-box/index";
+vi.mock("element-plus/es/components/message-box/index", () => ({ ElMessageBox: { confirm: vi.fn() } }));
 
 vi.mock("../../../api/evolutionRuns", () => ({
-  pauseEvolutionRun: vi.fn(), resumeEvolutionRun: vi.fn(),
+  pauseEvolutionRun: vi.fn(), resumeEvolutionRun: vi.fn(), cancelEvolutionRun: vi.fn(),
 }));
 
 const running = {
   runId: "run-1", controlState: "running" as const,
   pauseRequestedAt: null, pausedAt: null, pausedBy: null,
-  canPause: true, canResume: false,
+  canCancel: false, canPause: true, canResume: false,
 };
 const paused = { ...running, controlState: "paused" as const, canPause: false, canResume: true };
 function render(run = running as typeof running | typeof paused, canManage = true) {
@@ -74,6 +76,48 @@ describe("RunControl", () => {
     expect(wrapper.get('[role="alert"]').text()).toContain("运行状态已变化");
     expect(wrapper.text()).toContain("已暂停");
     expect(invalidation).toHaveBeenCalled();
+    wrapper.unmount();
+  });
+});
+
+
+describe("blocked cancellation", () => {
+  const blocked = { ...running, canPause: false, canCancel: true };
+  it("requires confirmation and shows server pending before durable cancellation", async () => {
+    vi.mocked(ElMessageBox.confirm).mockResolvedValue("confirm" as Awaited<ReturnType<typeof ElMessageBox.confirm>>);
+    vi.mocked(cancelEvolutionRun).mockResolvedValue({ ...blocked, canCancel: false, controlState: "cancel_requested" });
+    const { wrapper, invalidation } = render(blocked);
+    await wrapper.get('[data-testid="cancel-run"]').trigger("click");
+    await flushPromises();
+    expect(ElMessageBox.confirm).toHaveBeenCalled();
+    expect(cancelEvolutionRun).toHaveBeenCalledWith("ws-1", "run-1");
+    expect(wrapper.text()).toContain("取消中");
+    expect(wrapper.text()).toContain("重试清理");
+    expect(invalidation).toHaveBeenCalled();
+    await wrapper.setProps({ run: { ...blocked, canCancel: false, controlState: "cancelled" } as unknown as typeof blocked });
+    expect(wrapper.text()).toContain("已取消");
+    expect(wrapper.find("button").exists()).toBe(false);
+    wrapper.unmount();
+  });
+  it("does not submit when confirmation is dismissed or member lacks permission", async () => {
+    vi.mocked(cancelEvolutionRun).mockClear();
+    vi.mocked(ElMessageBox.confirm).mockRejectedValue("cancel");
+    const { wrapper } = render(blocked);
+    await wrapper.get('[data-testid="cancel-run"]').trigger("click");
+    await flushPromises();
+    expect(cancelEvolutionRun).not.toHaveBeenCalled();
+    await wrapper.setProps({ canManage: false });
+    expect(wrapper.find("button").exists()).toBe(false);
+    wrapper.unmount();
+  });
+  it("keeps an actionable failure for a retry", async () => {
+    vi.mocked(ElMessageBox.confirm).mockResolvedValue("confirm" as Awaited<ReturnType<typeof ElMessageBox.confirm>>);
+    vi.mocked(cancelEvolutionRun).mockRejectedValue(new Error("network"));
+    const { wrapper } = render(blocked);
+    await wrapper.get('[data-testid="cancel-run"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain("取消请求失败");
+    expect(wrapper.get('[data-testid="cancel-run"]').attributes("disabled")).toBeUndefined();
     wrapper.unmount();
   });
 });

@@ -28,6 +28,7 @@ from app.service.evolution.engine.contracts import (
     RunBlocked,
 )
 from app.service.evolution.events import EvolutionRunEventService
+from app.utils.async_operations import finish_before_exit
 from app.utils.redaction import sanitize_message, sanitize_value
 from app.utils.time import now_shanghai
 
@@ -76,6 +77,7 @@ class EvolutionEvalSubmitter:
         self._now = now
         self._poll_interval = poll_interval
 
+    @finish_before_exit
     async def submit(
         self,
         run: EvolutionRunRecord,
@@ -96,6 +98,8 @@ class EvolutionEvalSubmitter:
         ):
             return round_
         await checkpoint(self._runs, run.id)
+        attempt = round_.eval_attempts + 1
+        key = f"{run.id}:{round_.seq}:{round_.candidate_commit}:{attempt}"
         try:
             # Gateway construction resolves the frozen snapshot config (a missing
             # baseUrl or a dangling apiKeyRef raises EvalGatewayConfigError), so it
@@ -108,7 +112,6 @@ class EvolutionEvalSubmitter:
             # same observation reuses the idempotency key and cannot create a
             # second platform run; a confirmed terminal failure is reset after
             # the accepted submission and therefore gets a fresh key.
-            attempt = round_.eval_attempts + 1
             parent_commit = await self._parent_commit(run, round_)
             submission = await gateway.submit(
                 EvalRequest(
@@ -121,7 +124,7 @@ class EvolutionEvalSubmitter:
                     target_name=run.target_name,
                     target_version=run.target_version,
                     cluster_id=round_.probe_cluster_id,
-                    idempotency_key=(f"{run.id}:{round_.seq}:{round_.candidate_commit}:{attempt}"),
+                    idempotency_key=key,
                     purpose="candidate",
                     project_id=_project_id(run, "validation_baseline"),
                     sub_dir=_sub_dir(run),
@@ -151,7 +154,12 @@ class EvolutionEvalSubmitter:
                 level="error",
                 message=safe,
                 round_id=round_.id,
-                payload={"ref": round_.candidate_ref, "commit": round_.candidate_commit},
+                payload={
+                    "ref": round_.candidate_ref,
+                    "commit": round_.candidate_commit,
+                    "idempotencyKey": key,
+                    "remoteOutcome": "unconfirmed",
+                },
                 error=exc,
             )
             raise RunBlocked(safe, stage="eval") from None
@@ -262,6 +270,7 @@ class EvolutionEvalSubmitter:
             ref=run.base_ref or run.base_commit,
         )
 
+    @finish_before_exit
     async def _submit_run_evaluation(
         self,
         run: EvolutionRunRecord,
@@ -278,6 +287,7 @@ class EvolutionEvalSubmitter:
         # Same rule as round submissions: only accepted submissions advance the
         # attempt count, so a lost acknowledgment retries with the same key.
         attempt = existing.eval_attempts + 1
+        key = f"{run.id}:{kind}:{commit}:{attempt}"
         try:
             gateway = self._gateway_for_run(run)
             submission = await gateway.submit(
@@ -291,7 +301,7 @@ class EvolutionEvalSubmitter:
                     target_name=run.target_name,
                     target_version=run.target_version,
                     cluster_id="",
-                    idempotency_key=f"{run.id}:{kind}:{commit}:{attempt}",
+                    idempotency_key=key,
                     purpose=kind,
                     project_id=_project_id(run, kind),
                     sub_dir=_sub_dir(run),
@@ -328,7 +338,13 @@ class EvolutionEvalSubmitter:
                 level="error",
                 message=safe,
                 round_id="",
-                payload={"kind": kind, "commit": commit},
+                payload={
+                    "kind": kind,
+                    "commit": commit,
+                    "ref": ref,
+                    "idempotencyKey": key,
+                    "remoteOutcome": "unconfirmed",
+                },
                 error=exc,
             )
             raise RunBlocked(safe, stage="eval") from None

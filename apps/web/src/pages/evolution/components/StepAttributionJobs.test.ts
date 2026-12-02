@@ -32,7 +32,7 @@ const step = {
 const run = {
   runId,
   controlState: "running",
-  canPause: false,
+  canCancel: false, canPause: false,
   canResume: false,
   degraded: false,
   title: "归因观测",

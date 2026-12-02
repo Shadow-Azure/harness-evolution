@@ -51,6 +51,7 @@ from app.third_party_api.ai_agent import AIAgentProvider, SkillRunRequest, build
 from app.third_party_api.attribution import writer_entrypoint
 from app.third_party_api.attribution.backend import ModelFactory, legacy_skill_provider
 from app.third_party_api.git.content import GitContentUnavailable
+from app.utils.async_operations import joined_thread
 from app.utils.definition import definition_file_hash
 from app.utils.redaction import sanitize_value
 
@@ -287,7 +288,7 @@ class LocalAttribution:
         }
         digest = canonical_json_hash(manifest)
         path = self.root(workspace_id) / "attribute_skill" / "snapshots" / digest
-        await asyncio.to_thread(self._freeze, path, manifest, files)
+        await joined_thread(self._freeze, path, manifest, files)
         return FrozenSkill(name, revision, digest)
 
     @staticmethod
@@ -385,7 +386,7 @@ class LocalAttribution:
         async def prepare(item: AttributionInput) -> AttributionInput:
             session = item.session_id
             try:
-                frozen = await asyncio.to_thread(
+                frozen = await joined_thread(
                     CaseInputArchive(self.root(item.workspace_id), item).load
                 )
                 if frozen is not None:
@@ -453,7 +454,7 @@ class LocalAttribution:
         root = self.root(item.workspace_id) / "attribute_source"
         if item.definition is not None:
             key = _component(item.definition.key)
-            raw = await asyncio.to_thread((root / key / "definition.md").read_bytes)
+            raw = await joined_thread((root / key / "definition.md").read_bytes)
             if _digest(raw) != key:
                 raise ValueError("frozen target definition checksum mismatch")
             return raw.decode("utf-8")
@@ -559,7 +560,7 @@ class LocalAttribution:
             / _component(str(item.attribution_skill_content_hash))
         )
         archive = CaseInputArchive(root, item)
-        frozen = await asyncio.to_thread(archive.publish, item.local_input)
+        frozen = await joined_thread(archive.publish, item.local_input)
         item = replace(item, local_input=frozen)
         output = root / "attribute_output" / _component(item.run_id) / disk_id(item.bad_case_id)
         output.mkdir(parents=True, exist_ok=True)
@@ -584,12 +585,12 @@ class LocalAttribution:
                 "stage": "prepare",
             }
             diagnostics: dict[str, Any] = {}
-            await asyncio.to_thread(_write_log, history, log)
+            await joined_thread(_write_log, history, log)
             try:
                 provider = self._skill_provider(manifest["agent"])
                 if provider.skill_model_identity(manifest["model"]) != manifest["modelIdentity"]:
                     raise ValueError("model configuration differs from the frozen run")
-                prefix = await asyncio.to_thread(
+                prefix = await joined_thread(
                     self._stage_attempt, snapshot, work, name, manifest, item, provider
                 )
                 prompt = f"{prefix}{_skill_prompt(name)}"
@@ -602,9 +603,9 @@ class LocalAttribution:
                     diagnostics=diagnostics,
                 )
                 log.update(stage="validate_report", tokens=tokens)
-                candidate = await asyncio.to_thread(self._read_emission, work)
+                candidate = await joined_thread(self._read_emission, work)
                 # Validate outside the agent cwd using the original input and platform writer.
-                report = await asyncio.to_thread(
+                report = await joined_thread(
                     canonical_report,
                     snapshot / "skill/make_probe_report.py",
                     item.local_input["input_badcase.json"],
@@ -632,7 +633,7 @@ class LocalAttribution:
                 if diagnostics:
                     log["execution"] = diagnostics
                 try:
-                    await asyncio.to_thread(_write_log, history, log, output)
+                    await joined_thread(_write_log, history, log, output)
                 except (OSError, ValueError, TypeError) as exc:
                     # A log publication failure must not repeat a paid invocation.
                     logger.error(

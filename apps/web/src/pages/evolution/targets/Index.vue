@@ -112,7 +112,7 @@ async function removeTarget(target: EvolutionTarget): Promise<void> {
   } catch (errorValue) {
     operationError.value =
       errorValue instanceof ApiError && errorValue.code === "TARGET_IN_USE"
-        ? "该对象有进行中 run，不能删除；请等待运行结束后重试。"
+        ? "该对象有进行中的运行，不能删除；可在自进化列表取消已阻塞的运行，待后台任务退出后重试。"
         : "删除进化对象失败，请稍后重试。";
   }
 }

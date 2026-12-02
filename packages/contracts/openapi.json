@@ -3298,6 +3298,11 @@
             "title": "Cacheenabled",
             "type": "boolean"
           },
+          "canCancel": {
+            "default": false,
+            "title": "Cancancel",
+            "type": "boolean"
+          },
           "canPause": {
             "default": false,
             "title": "Canpause",
@@ -3313,7 +3318,9 @@
             "enum": [
               "running",
               "pause_requested",
-              "paused"
+              "paused",
+              "cancel_requested",
+              "cancelled"
             ],
             "title": "Controlstate",
             "type": "string"
@@ -3429,7 +3436,8 @@
               "blocked",
               "completed",
               "failed",
-              "interrupted"
+              "interrupted",
+              "cancelled"
             ],
             "title": "Status",
             "type": "string"
@@ -3476,6 +3484,11 @@
         "additionalProperties": false,
         "description": "Server-authoritative controls shared by mutations, cards and details.",
         "properties": {
+          "canCancel": {
+            "default": false,
+            "title": "Cancancel",
+            "type": "boolean"
+          },
           "canPause": {
             "default": false,
             "title": "Canpause",
@@ -3491,7 +3504,9 @@
             "enum": [
               "running",
               "pause_requested",
-              "paused"
+              "paused",
+              "cancel_requested",
+              "cancelled"
             ],
             "title": "Controlstate",
             "type": "string"
@@ -3577,6 +3592,11 @@
             "title": "Cacheenabled",
             "type": "boolean"
           },
+          "canCancel": {
+            "default": false,
+            "title": "Cancancel",
+            "type": "boolean"
+          },
           "canPause": {
             "default": false,
             "title": "Canpause",
@@ -3592,7 +3612,9 @@
             "enum": [
               "running",
               "pause_requested",
-              "paused"
+              "paused",
+              "cancel_requested",
+              "cancelled"
             ],
             "title": "Controlstate",
             "type": "string"
@@ -3739,7 +3761,8 @@
               "blocked",
               "completed",
               "failed",
-              "interrupted"
+              "interrupted",
+              "cancelled"
             ],
             "title": "Status",
             "type": "string"
@@ -3871,6 +3894,8 @@
               "step_advanced",
               "run_pause_requested",
               "run_paused",
+              "run_cancel_requested",
+              "run_cancelled",
               "run_continued",
               "run_blocked",
               "run_resumed",
@@ -19745,6 +19770,107 @@
           }
         ],
         "summary": "Retry Attribution Job",
+        "tags": [
+          "workspace-evolution"
+        ]
+      }
+    },
+    "/api/workspaces/{wid}/evolution/runs/{run_id}/cancel": {
+      "post": {
+        "description": "Permanently cancel a blocked run and retain its history.",
+        "operationId": "cancel_run_api_workspaces__wid__evolution_runs__run_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wid",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "minLength": 1,
+              "title": "Wid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "minLength": 1,
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvolutionRunControl"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Cancel Run",
         "tags": [
           "workspace-evolution"
         ]

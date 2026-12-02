@@ -1623,6 +1623,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workspaces/{wid}/evolution/runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Run
+         * @description Permanently cancel a blocked run and retain its history.
+         */
+        post: operations["cancel_run_api_workspaces__wid__evolution_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workspaces/{wid}/evolution/runs/{run_id}/events": {
         parameters: {
             query?: never;
@@ -3508,6 +3528,11 @@ export interface components {
             /** Cacheenabled */
             cacheEnabled: boolean;
             /**
+             * Cancancel
+             * @default false
+             */
+            canCancel: boolean;
+            /**
              * Canpause
              * @default false
              */
@@ -3522,7 +3547,7 @@ export interface components {
              * @default running
              * @enum {string}
              */
-            controlState: "running" | "pause_requested" | "paused";
+            controlState: "running" | "pause_requested" | "paused" | "cancel_requested" | "cancelled";
             /**
              * Createdat
              * Format: date-time
@@ -3559,7 +3584,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "preparing" | "running" | "blocked" | "completed" | "failed" | "interrupted";
+            status: "preparing" | "running" | "blocked" | "completed" | "failed" | "interrupted" | "cancelled";
             target: components["schemas"]["EvolutionRunTarget"];
             /** Targets */
             targets?: components["schemas"]["EvolutionRunTarget"][];
@@ -3572,6 +3597,11 @@ export interface components {
          * @description Server-authoritative controls shared by mutations, cards and details.
          */
         EvolutionRunControl: {
+            /**
+             * Cancancel
+             * @default false
+             */
+            canCancel: boolean;
             /**
              * Canpause
              * @default false
@@ -3587,7 +3617,7 @@ export interface components {
              * @default running
              * @enum {string}
              */
-            controlState: "running" | "pause_requested" | "paused";
+            controlState: "running" | "pause_requested" | "paused" | "cancel_requested" | "cancelled";
             /** Pauserequestedat */
             pauseRequestedAt?: string | null;
             /** Pausedat */
@@ -3608,6 +3638,11 @@ export interface components {
             /** Cacheenabled */
             cacheEnabled: boolean;
             /**
+             * Cancancel
+             * @default false
+             */
+            canCancel: boolean;
+            /**
              * Canpause
              * @default false
              */
@@ -3622,7 +3657,7 @@ export interface components {
              * @default running
              * @enum {string}
              */
-            controlState: "running" | "pause_requested" | "paused";
+            controlState: "running" | "pause_requested" | "paused" | "cancel_requested" | "cancelled";
             /**
              * Createdat
              * Format: date-time
@@ -3670,7 +3705,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "preparing" | "running" | "blocked" | "completed" | "failed" | "interrupted";
+            status: "preparing" | "running" | "blocked" | "completed" | "failed" | "interrupted" | "cancelled";
             /** Steps */
             steps: components["schemas"]["EvolutionRunStep"][];
             target: components["schemas"]["EvolutionRunTarget"];
@@ -3713,7 +3748,7 @@ export interface components {
              * Eventtype
              * @enum {string}
              */
-            eventType: "run_created" | "prepare_started" | "sessions_linked" | "potential_computed" | "attribution_created" | "attribution_reused" | "workspace_prepared" | "clusters_created" | "ai_agent_call" | "degraded" | "step_advanced" | "run_pause_requested" | "run_paused" | "run_continued" | "run_blocked" | "run_resumed" | "final_completed" | "run_failed" | "run_interrupted" | "job_recovered" | "candidate_committed" | "candidate_pushed" | "eval_submitted" | "eval_polled" | "eval_completed" | "eval_failed" | "eval_timeout" | "cluster_accepted" | "cluster_rejected" | "push_started" | "push_retry_scheduled" | "push_succeeded" | "push_failed";
+            eventType: "run_created" | "prepare_started" | "sessions_linked" | "potential_computed" | "attribution_created" | "attribution_reused" | "workspace_prepared" | "clusters_created" | "ai_agent_call" | "degraded" | "step_advanced" | "run_pause_requested" | "run_paused" | "run_cancel_requested" | "run_cancelled" | "run_continued" | "run_blocked" | "run_resumed" | "final_completed" | "run_failed" | "run_interrupted" | "job_recovered" | "candidate_committed" | "candidate_pushed" | "eval_submitted" | "eval_polled" | "eval_completed" | "eval_failed" | "eval_timeout" | "cluster_accepted" | "cluster_rejected" | "push_started" | "push_retry_scheduled" | "push_succeeded" | "push_failed";
             /** Jobid */
             jobId: string | null;
             /**
@@ -12355,6 +12390,74 @@ export interface operations {
             };
             /** @description Run is unknown, out of workspace, or step not reached */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_run_api_workspaces__wid__evolution_runs__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wid: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvolutionRunControl"];
+                };
+            };
+            /** @description Authentication is required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -46,6 +46,7 @@ from app.third_party_api.git.workspace import (
     candidate_local_branch,
     retry_push,
 )
+from app.utils.async_operations import finish_before_exit
 from app.utils.redaction import redact_text, sanitize_detail, sanitize_message
 
 _HTML_TAG = re.compile(r"<[^>]+>")
@@ -321,6 +322,7 @@ class EvolutionCandidateService:
         """Expose the bound patch seam for composition-root diagnostics."""
         return self._patch_source_factory
 
+    @finish_before_exit
     async def publish(
         self,
         run: EvolutionRunRecord,
@@ -448,7 +450,11 @@ class EvolutionCandidateService:
                 message=f"候选推送第 {attempt_counter} 次",
                 round_id=current.id,
                 job_id=job_id,
-                payload={"attempt": attempt_counter},
+                payload={
+                    "attempt": attempt_counter,
+                    "ref": candidate.ref,
+                    "commit": candidate.commit,
+                },
             )
             await self._workspaces.push_candidate(
                 candidate,
@@ -534,6 +540,7 @@ class EvolutionCandidateService:
         )
         return await self._runs.mark_round_evaluating(pushed.id)
 
+    @finish_before_exit
     async def repush_existing(
         self,
         run: EvolutionRunRecord,
@@ -575,7 +582,7 @@ class EvolutionCandidateService:
             message=f"候选推送第 {attempt} 次",
             round_id=pushing.id,
             job_id=job_id,
-            payload={"attempt": attempt},
+            payload={"attempt": attempt, "ref": candidate.ref, "commit": candidate.commit},
         )
         try:
             await self._workspaces.push_candidate(
@@ -631,6 +638,7 @@ class EvolutionCandidateService:
         )
         return await self._runs.mark_round_evaluating(pushed.id)
 
+    @finish_before_exit
     async def accept(
         self,
         run: EvolutionRunRecord,
@@ -723,6 +731,7 @@ class EvolutionCandidateService:
         )
         return accepted
 
+    @finish_before_exit
     async def reject(
         self,
         run: EvolutionRunRecord,

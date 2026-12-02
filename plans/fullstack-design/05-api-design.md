@@ -965,12 +965,13 @@ V1 的 `POST /api/evolution/probes/query` 进入兼容期，V2 页面不调用�
 
 ### 4.10 自进化运行（异步任务）
 
-#### 用户暂停与继续
+#### 用户暂停、继续与取消
 
-工作空间运行列表卡片和详情返回 `controlState=running|pause_requested|paused`、`pauseRequestedAt`、`pausedAt`、`pausedBy`、`canPause`、`canResume`；执行 `status`、七步游标和历史分组口径保持独立。历史行迁移默认 `running`。只有 `preparing/running` 的运行可暂停或继续；阻塞、完成、失败、中断不提供控制动作。动作权限为当前空间管理员或全局管理员，成员可读取状态。
+工作空间运行列表卡片和详情返回 `controlState=running|pause_requested|paused|cancel_requested|cancelled`、`pauseRequestedAt`、`pausedAt`、`pausedBy`、`canPause`、`canResume`、`canCancel`；执行 `status`、七步游标和历史分组口径保持独立。历史行迁移默认 `running`。只有 `preparing/running` 的运行可暂停或继续。阻塞运行可取消。动作权限为当前空间管理员或全局管理员，成员可读取状态。
 
 - `POST /api/workspaces/{wid}/evolution/runs/{rid}/pause` 返回 `EvolutionRunControl`；有正在执行的 job 时先记录 `pause_requested`，当前不可分操作结束并释放 worker 后确认 `paused`；无执行 job 时可立即确认。重复请求幂等。
 - `POST /api/workspaces/{wid}/evolution/runs/{rid}/resume` 返回 `EvolutionRunControl`；在同一事务恢复 `running` 并按冻结运行与轮次事实续排唯一 job。等待远端评测时无需续排 job，由 poller 继续观测。重复点击不创建重复工作。
+- `POST /api/workspaces/{wid}/evolution/runs/{rid}/cancel` 无请求体，返回 `EvolutionRunControl`。仅 blocked 可发起，等待运行中任务退出时返回 `controlState=cancel_requested`，继续占用对象；无执行者后返回 `controlState=cancelled`，执行状态也为 `cancelled`。重复请求可重试确认并读取当前结果。保留最后一次阻塞原因、外部操作记录与运行历史。
 - 跨空间 run 返回 404；权限不足返回 403；不满足执行状态返回 409。客户端使用响应中的可用动作，不推测阶段或重新启动 run。
 - `run_pause_requested`、`run_paused`、`run_continued` 进入持久化日志，并沿现有 `run.event` 通道刷新详情与列表。继续与 blocked 的 `run.resumed` 重试事件分别表达。
 - 暂停不取消已经提交的远端评测。暂停期间可接收结果，禁止 apply、下一轮和终评推进；继续沿用候选 commit 和评测 ID。
@@ -1047,6 +1048,8 @@ POST /runs（同步校验）
 - 仅聚类预览（`mode=cluster_only`）也走 `evolution_prepare`，但不建 workspace、不生成 `evolution_rounds`、不提交评测。
 
 ### 4.11 进化对象配置（仅配置后可自进化）
+
+每个关联运行独立占用对象；取消中仍返回 `TARGET_IN_USE`。最后一个活跃运行退出后允许删除，对象快照仍可从历史运行读取。
 
 | 端点 | 说明 |
 |---|---|

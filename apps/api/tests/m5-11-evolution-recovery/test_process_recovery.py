@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import pytest
 import pytest_asyncio
 from pydantic import SecretStr
 
@@ -652,3 +653,192 @@ async def test_blocked_and_resumed_events_replay_after_restart(state: State) -> 
     assert [item.event_type for item in replay.items] == ["run_blocked", "run_resumed"]
     assert [item.seq for item in replay.items] == [1, 2]
     assert replay.items[1].message == "运行已恢复"
+
+
+async def test_run_cancellation_waits_for_remote_handler_cleanup(state: State) -> None:
+    """A second runner cannot reclaim a job while its cancellation cleanup executes."""
+    import asyncio
+
+    from app.db.crud.evolution_control import EvolutionControlRepository
+    from app.db.models.jobs import JobRunRecord
+    from app.errors import AppError
+    from app.service.evolution.control import EvolutionControlService
+
+    await _create_run(state.repository, "pending-cancel", status="blocked", blocked_stage="eval")
+    run = await state.repository.get_run("pending-cancel")
+    assert run
+    store = JobRepository(state.database)
+    owner = JobRunner(store, state.bus, heartbeat_seconds=0.025)
+    observer = JobRunner(store, state.bus)
+    control = EvolutionControlService(
+        EvolutionControlRepository(state.database), state.events, observer.schedule
+    )
+    for runner in (owner, observer):
+        runner.set_evolution_control(control, state.repository)
+    entered, cleaning, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def attribution(_job: JobRunRecord) -> None:
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cleaning.set()
+            await release.wait()
+
+    owner.register_handler("attribution_batch", attribution)
+    try:
+        job = await owner.submit(
+            kind="attribution_batch", ref_id=run.id, payload={}, created_by=None
+        )
+        await asyncio.wait_for(entered.wait(), timeout=3)
+        queued = await store.insert(
+            kind="evolution_retry", ref_id=run.id, payload={}, created_by=None
+        )
+        await observer.recover()
+        assert (await owner.get(job.id)).status == "running"
+        assert (
+            await control.cancel(run.id, run.workspace_id, "user")
+        ).control_state == "cancel_requested"
+        await asyncio.wait_for(cleaning.wait(), timeout=3)
+        await observer.recover()
+        assert (await owner.get(queued.id)).status == "cancelled"
+        assert not await store.claim(queued.id)
+        await state.repository.mark_resumed(run.id)
+        await state.repository.complete_run(run.id, finished_at=NOW)
+        await state.repository.mark_blocked(run.id, stage="push", message="late failure")
+        pending = await state.repository.get_run(run.id)
+        assert pending and pending.status == "blocked" and pending.blocked_stage == "eval"
+        assert (
+            await control.cancel(run.id, run.workspace_id, "user")
+        ).control_state == "cancel_requested"
+        with pytest.raises(AppError):
+            await observer.submit(
+                kind="evolution_retry", ref_id=run.id, payload={}, created_by=None
+            )
+        with pytest.raises(AppError):
+            await observer.retry(queued.id)
+        release.set()
+        finished = await asyncio.wait_for(owner.wait(job.id), timeout=5)
+        assert finished.status == "cancelled"
+        await state.repository.mark_failed(run.id, stage="prepare", message="late error")
+        await observer.recover()
+        terminal = await state.repository.get_run(run.id)
+        assert terminal and terminal.status == terminal.control_state == "cancelled"
+        assert await store.list_queued() == []
+    finally:
+        release.set()
+        await owner.close()
+        await observer.close()
+
+
+async def test_completed_run_wins_cancellation_race(state: State) -> None:
+    from app.db.crud.evolution_control import EvolutionControlRepository
+    from app.errors import AppError
+
+    await _create_run(state.repository, "complete-first", status="blocked", blocked_stage="push")
+    run = await state.repository.complete_run("complete-first", finished_at=NOW)
+    with pytest.raises(AppError) as conflict:
+        await EvolutionControlRepository(state.database).cancel(run.id, run.workspace_id, "user")
+    assert conflict.value.status_code == 409
+
+
+async def test_expired_live_claim_is_preserved_until_owner_exits(state: State) -> None:
+    import os
+    import socket
+    import subprocess
+    import sys
+
+    from sqlalchemy import update
+
+    from app.db.crud.evolution_control import EvolutionControlRepository
+    from app.db.models.jobs import job_runs
+
+    await _create_run(state.repository, "orphan", status="blocked", blocked_stage="attribution")
+    run = await state.repository.get_run("orphan")
+    assert run
+    jobs = JobRepository(state.database)
+    service = EvolutionControlRepository(state.database)
+    job = await jobs.insert(kind="attribution_batch", ref_id=run.id, payload={}, created_by=None)
+    host = socket.gethostname()
+    assert await jobs.claim(job.id, owner=f"{host}:{os.getpid()}")
+    async with state.database.transaction() as session:
+        await session.execute(
+            update(job_runs).where(job_runs.c.id == job.id).values(lease_expires_at=NOW)
+        )
+    assert not await jobs.claim(job.id, owner="replacement")
+    pending = await service.cancel(run.id, run.workspace_id, "user")
+    assert pending.run.control_state == "cancel_requested"
+
+    # Model a persisted PID after its process has demonstrably exited.
+    def exited_process() -> str:
+        result = subprocess.run(
+            [sys.executable, "-c", "import os; print(os.getpid())"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return result.stdout.strip()
+
+    import asyncio
+
+    pid = await asyncio.to_thread(exited_process)
+    async with state.database.transaction() as session:
+        await session.execute(
+            update(job_runs).where(job_runs.c.id == job.id).values(lease_owner=f"{host}:{pid}")
+        )
+    acknowledged = await service.acknowledge(run.id)
+    assert acknowledged and acknowledged.run.status == "cancelled"
+    terminal = await jobs.get(job.id)
+    assert terminal and terminal.status == "cancelled"
+
+
+async def test_acknowledgement_failure_retries_without_releasing_target(
+    state: State, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.db.crud import evolution_control
+
+    await _create_run(state.repository, "retry-cancel", status="blocked", blocked_stage="patch")
+    run = await state.repository.get_run("retry-cancel")
+    assert run
+    jobs = JobRepository(state.database)
+    control = evolution_control.EvolutionControlRepository(state.database)
+    job = await jobs.insert(kind="evolution_retry", ref_id=run.id, payload={}, created_by=None)
+    assert await jobs.claim(job.id, owner="foreign-worker")
+    await control.cancel(run.id, run.workspace_id, "operator")
+    assert await jobs.interrupt(job.id, "exited", owner="foreign-worker")
+
+    async def unavailable(*args: object) -> None:
+        raise RuntimeError("audit store unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(evolution_control, "_audit", unavailable)
+        with pytest.raises(RuntimeError, match="audit store unavailable"):
+            await control.acknowledge(run.id)
+    pending = await state.repository.get_run(run.id)
+    assert pending and pending.status == "blocked" and pending.control_state == "cancel_requested"
+    retried = await control.cancel(run.id, run.workspace_id, "operator")
+    assert retried.run.status == "cancelled"
+    assert [event.event_type for event in retried.events] == ["run_cancelled"]
+
+
+async def test_foreign_ordinary_claim_is_recovered_after_expiry(state: State) -> None:
+    from sqlalchemy import update
+
+    from app.db.models.jobs import job_runs
+
+    store = JobRepository(state.database)
+    job = await store.insert(
+        kind="attribution_batch", ref_id="gone-host", payload={}, created_by=None
+    )
+    assert await store.claim(job.id, owner="replaced-host:123")
+    await store.recover_running("restart")
+    live = await store.get(job.id)
+    assert live and live.status == "running"
+    async with state.database.transaction() as session:
+        await session.execute(
+            update(job_runs).where(job_runs.c.id == job.id).values(lease_expires_at=NOW)
+        )
+    await store.recover_running("restart")
+    retired = await store.get(job.id)
+    assert retired and retired.status == "queued"
+    assert not await store.complete(job.id, {"stale": True}, owner="replaced-host:123")

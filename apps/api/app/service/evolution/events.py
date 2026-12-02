@@ -32,6 +32,8 @@ EvolutionRunEventType = Literal[
     "step_advanced",
     "run_pause_requested",
     "run_paused",
+    "run_cancel_requested",
+    "run_cancelled",
     "run_continued",
     "run_blocked",
     "run_resumed",
@@ -79,6 +81,8 @@ EVOLUTION_RUN_EVENT_TYPES: tuple[EvolutionRunEventType, ...] = (
     "step_advanced",
     "run_pause_requested",
     "run_paused",
+    "run_cancel_requested",
+    "run_cancelled",
     "run_continued",
     "run_blocked",
     "run_resumed",
@@ -222,7 +226,9 @@ class EvolutionRunStateWriter(Protocol):
     ) -> None:
         """Persist retryable blocked facts."""
 
-    async def mark_resumed(self, run_id: str) -> None:
+    async def mark_resumed(
+        self, run_id: str, *, stage: str | None = None, job_id: str | None = None
+    ) -> RunEventRecord | None:
         """Clear blocked state after a successful retry."""
 
 
@@ -513,17 +519,12 @@ class EvolutionRunEventService:
         *,
         stage: EvolutionRunEventStage,
         job_id: str | None = None,
-    ) -> int:
+    ) -> int | None:
         """Persist a successful retry handoff and clear blocked state."""
-        event = await self.record(
-            run_id,
-            "run_resumed",
-            level="info",
-            stage=stage,
-            message="运行已恢复",
-            job_id=job_id,
-        )
-        await self._runs.mark_resumed(run_id)
+        record = await self._runs.mark_resumed(run_id, stage=stage, job_id=job_id)
+        if record is None:
+            return None
+        event = self.publish_committed(record)
         run = await self._runs.get_run(run_id)
         self._bus.publish(
             f"run:{run_id}",

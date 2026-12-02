@@ -83,6 +83,7 @@ const clusterHeading = computed(() =>
 
 const statusLabel = computed(() => {
   if (run.value?.controlState === "paused") return "已暂停";
+  if (run.value?.controlState === "cancel_requested") return "取消中";
   if (run.value?.controlState === "pause_requested") return "暂停中";
   switch (run.value?.status) {
     case "preparing":
@@ -95,6 +96,8 @@ const statusLabel = computed(() => {
       return "已完成";
     case "failed":
       return "失败";
+    case "cancelled":
+      return "已取消";
     case "interrupted":
       return "已中断";
     default:
@@ -137,6 +140,7 @@ const incompleteMessage = computed(() => {
 
 const statusDetail = computed(() => {
   const value = run.value;
+  if (value?.status === "cancelled") return "运行已取消，历史记录已保留。";
   if (!value) return "";
   if (value.controlState === "paused" || value.controlState === "pause_requested") {
     // RunControl already explains the pause state next to the badge; this area

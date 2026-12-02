@@ -105,6 +105,7 @@ def test_openapi_exposes_implemented_identity_and_error_contracts() -> None:
         "/api/workspaces/{wid}/evolution/runs/{run_id}/attribution-jobs/{job_id}/retry",
         "/api/workspaces/{wid}/evolution/runs/{run_id}/attribution-jobs/{job_id}/cancel",
         "/api/workspaces/{wid}/evolution/runs/{run_id}/pause",
+        "/api/workspaces/{wid}/evolution/runs/{run_id}/cancel",
         "/api/workspaces/{wid}/evolution/runs/{run_id}/resume",
         "/api/workspaces/{wid}/evolution/runs/{run_id}/steps/{key}",
         "/api/workspaces/{wid}/evolution/cluster-previews",
@@ -329,6 +330,7 @@ def test_openapi_exposes_implemented_identity_and_error_contracts() -> None:
         ("/api/evolution/probes/query", "post"),
         ("/api/evolution/cluster-previews", "post"),
         ("/api/workspaces/{wid}/evolution/runs/{run_id}/pause", "post"),
+        ("/api/workspaces/{wid}/evolution/runs/{run_id}/cancel", "post"),
         ("/api/workspaces/{wid}/evolution/runs/{run_id}/resume", "post"),
         ("/api/workspaces/{wid}/evolution/preview/sessions", "post"),
         ("/api/workspaces/{wid}/evolution/preview/potential", "post"),
@@ -467,6 +469,7 @@ def test_openapi_exposes_implemented_identity_and_error_contracts() -> None:
         "pauseRequestedAt",
         "pausedAt",
         "pausedBy",
+        "canCancel",
         "canPause",
         "canResume",
         "title",
@@ -490,8 +493,10 @@ def test_openapi_exposes_implemented_identity_and_error_contracts() -> None:
         "running",
         "pause_requested",
         "paused",
+        "cancel_requested",
+        "cancelled",
     ]
-    for action in ("pause", "resume"):
+    for action in ("pause", "resume", "cancel"):
         responses = paths[f"/api/workspaces/{{wid}}/evolution/runs/{{run_id}}/{action}"]["post"][
             "responses"
         ]

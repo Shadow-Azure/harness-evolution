@@ -275,6 +275,7 @@ const {
 
 const statusLabel = computed(() => {
   if (run.value?.controlState === "paused") return "已暂停";
+  if (run.value?.controlState === "cancel_requested") return "取消中";
   if (run.value?.controlState === "pause_requested") return "暂停中";
   switch (run.value?.status) {
     case "preparing":
@@ -289,6 +290,8 @@ const statusLabel = computed(() => {
       return run.value.final.verdict ? "✓ 已完成 · 自进化有效" : "已完成 · 无收益";
     case "failed":
       return "失败";
+    case "cancelled":
+      return "已取消";
     case "interrupted":
       return "已中断";
     default:
@@ -305,6 +308,7 @@ const statusClass = computed(() => {
     return run.value.final.verdict ? "accepted" : "rejected";
   }
   if (status === "blocked" || status === "interrupted") return "blocked";
+  if (status === "cancelled") return "pending";
   if (status === "failed") return "failed";
   return "running";
 });
@@ -495,6 +499,7 @@ function retryErrorMessage(error: unknown): string {
 }
 
 async function retryBlockedRun(): Promise<void> {
+  if (run.value?.controlState === "cancel_requested") return;
   if (isRetrying.value || retryAccepted.value) return;
   isRetrying.value = true;
   retryError.value = "";
@@ -615,7 +620,7 @@ function clearMissingClusterFocus(): void {
           type="button"
           class="retry-run"
           data-testid="run-retry"
-          :disabled="isRetrying || retryAccepted"
+          :disabled="isRetrying || retryAccepted || run.controlState === 'cancel_requested'"
           @click="retryBlockedRun"
         >
           {{ isRetrying ? "提交中…" : retryAccepted ? "已提交重试" : "重试" }}

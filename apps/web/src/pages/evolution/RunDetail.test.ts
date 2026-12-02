@@ -65,7 +65,7 @@ class TestEventSource {
 function run(overrides: Partial<EvolutionRunCard> = {}): EvolutionRunCard {
   return {
     runId: "evo-full-1",
-    controlState: "running", canPause: false, canResume: false,
+    controlState: "running", canCancel: false, canPause: false, canResume: false,
     title: "deep-research v2.0.0 自进化",
     mode: "full",
     target: {
@@ -464,18 +464,18 @@ afterAll(() => {
 
 describe("evolution run detail page", () => {
   it("pauses and continues the existing run through the workspace API without losing reached steps", async () => {
-    let snapshot = detail(run({ status: "running", canPause: true }));
+    let snapshot = detail(run({ status: "running", canCancel: false, canPause: true }));
     let resumes = 0;
     server.use(
       http.get(`${evolutionBase}/runs/:runId`, () => HttpResponse.json(snapshot)),
       http.get(`${evolutionBase}/runs/:runId/steps/:step`, () => HttpResponse.json(iterationStep)),
       http.post(`${evolutionBase}/runs/:runId/pause`, () => {
-        snapshot = { ...snapshot, controlState: "paused", canPause: false, canResume: true };
+        snapshot = { ...snapshot, controlState: "paused", canCancel: false, canPause: false, canResume: true };
         return HttpResponse.json(snapshot, { status: 202 });
       }),
       http.post(`${evolutionBase}/runs/:runId/resume`, () => {
         resumes++;
-        snapshot = { ...snapshot, controlState: "running", canPause: true, canResume: false };
+        snapshot = { ...snapshot, controlState: "running", canCancel: false, canPause: true, canResume: false };
         return HttpResponse.json(snapshot);
       }),
     );

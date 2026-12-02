@@ -158,8 +158,7 @@ class JobRunner:
         its historical fresh-reference retry because it has no run checkpoint;
         evolution stages and attribution batches resume from persisted facts.
         """
-        await self.repository.requeue_running_kind(_ATTRIBUTION_KIND)
-        restarted = await self.repository.mark_running_interrupted("process restarted")
+        restarted = await self.repository.recover_running("process restarted")
         restarted_ids = {job.id for job in restarted}
         for job in restarted:
             try:
@@ -441,14 +440,12 @@ class JobRunner:
         job = await self.get(job_id)
         if job.status not in {"queued", "running"}:
             return job
-        cancelled = await self.repository.request_cancel(job_id)
+        await self.repository.request_cancel(job_id)
         task = self._tasks.get(job_id)
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        if cancelled is None:
-            return await self.get(job_id)
-        return cancelled
+        return await self.get(job_id)
 
     async def retry(
         self,
@@ -636,6 +633,9 @@ class JobRunner:
                 if current is not None:
                     self._active_tasks.discard(current)
                 terminal = await self.repository.get(job.id)
+                if terminal and terminal.cancel_requested and terminal.status == "running":
+                    await self.repository.interrupt(job.id, "cancelled by user", owner=self._owner)
+                    terminal = await self.repository.get(job.id)
                 if terminal is not None:
                     await self._notify_terminal(terminal)
 
@@ -708,7 +708,14 @@ class JobRunner:
 
     async def _notify_terminal(self, job: JobRunRecord) -> None:
         """Run terminal lifecycle handling without masking the job outcome."""
-        if self._control and job.ref_id and job.kind in _KIND_TO_STAGE:
+        if (
+            self._control
+            and job.ref_id
+            and (
+                job.kind in _KIND_TO_STAGE
+                or (job.kind == _ATTRIBUTION_KIND and job.cancel_requested)
+            )
+        ):
             await self._control.acknowledge(job.ref_id)
         if self._on_terminal is None:
             return
