@@ -879,7 +879,7 @@ class EvolutionTargetService:
             "primary_metric_key": values.primary_metric_key,
             "enabled": values.enabled,
             "attribution_package_id": values.attribution_package_id,
-            "candidate_policy": values.candidate_policy.model_dump()
+            "candidate_policy": values.candidate_policy.model_dump(exclude_none=True)
             if values.candidate_policy
             else None,
             "object_type": first["object_type"],

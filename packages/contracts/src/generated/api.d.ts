@@ -5577,6 +5577,16 @@ export interface components {
             selfCount: number;
         };
         /**
+         * SourceLabelCount
+         * @description One selectable report label and how many reports carry it.
+         */
+        SourceLabelCount: {
+            /** Count */
+            count: number;
+            /** Label */
+            label: string | null;
+        };
+        /**
          * SourceListResponse
          * @description Source distribution ordered by total descending, then object name.
          */
@@ -5607,6 +5617,8 @@ export interface components {
         SourceReportPage: {
             /** Items */
             items: components["schemas"]["SourceReport"][];
+            /** Labelcounts */
+            labelCounts: components["schemas"]["SourceLabelCount"][];
             /** Labels */
             labels: (string | null)[];
             /** Sourcetotal */
@@ -5630,13 +5642,24 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** SourceRule */
+        /**
+         * SourceRule
+         * @description One target-owned candidate source rule.
+         *
+         *     ``labels=None`` keeps every label (including unlabelled), so policies
+         *     written before the field existed keep their behavior. An explicit list
+         *     narrows the rule to those exact labels; ``None`` elements mean unlabelled.
+         *     An empty list is rejected because it would match nothing and is never a
+         *     meaningful saved rule.
+         */
         SourceRule: {
             /**
              * Kind
              * @enum {string}
              */
             kind: "skill" | "agent";
+            /** Labels */
+            labels?: (string | null)[] | null;
             /** Name */
             name: string;
             /**

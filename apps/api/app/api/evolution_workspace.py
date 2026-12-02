@@ -215,7 +215,7 @@ async def save_candidate_policy(
 ) -> CandidatePolicy:
     """Update only source rules under the target lock, preserving concurrent metadata edits."""
     saved = await EvolutionTargetRepository(request.app.state.database).save_policy(
-        wid, targetId, body.model_dump()
+        wid, targetId, body.model_dump(exclude_none=True)
     )
     return CandidatePolicy.model_validate(saved)
 

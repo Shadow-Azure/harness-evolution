@@ -395,8 +395,9 @@ function submit(): void {
   }
   const candidatePolicy = policy.value.mode === "default" ? { mode: "default" as const, rules: [] } : policy.value;
   if (!props.target && candidatePolicy.mode !== "default" &&
-      (!candidatePolicy.rules?.length || candidatePolicy.rules.some((rule) => !rule.name || !rule.types.length))) {
-    policyError.value = "请选择来源名称和上报类型。";
+      (!candidatePolicy.rules?.length || candidatePolicy.rules.some((rule) =>
+        !rule.name || !rule.types.length || rule.labels?.length === 0))) {
+    policyError.value = "请选择来源名称、上报类型，并至少保留一个标签。";
     return;
   }
   emit("submit", {

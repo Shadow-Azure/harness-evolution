@@ -21,7 +21,7 @@ def _name(session: AsyncSession) -> Any:
     )
 
 
-def _report_label(session: AsyncSession) -> Any:
+def report_label_expression(session: AsyncSession) -> Any:
     """Catalog routing owns catalog_label; direct reports may supply metaData.label."""
     c = bad_cases.c
     raw = c.meta_data["label"].as_string()
@@ -51,13 +51,20 @@ def _scope(workspace: str) -> Any:
     )
 
 
+def _label_sort_key(label: str | None) -> tuple[bool, str]:
+    """Sort real labels alphabetically and put the unlabelled bucket last."""
+    return (label is None, label or "")
+
+
 def normalize_sources(policy: dict[str, Any]) -> dict[str, Any]:
-    """Keep the first rule for each exact source, report-type set and relation."""
+    """Keep the first rule for each source, report-type set, relation and labels."""
     seen = set()
     rules = []
     for rule in policy["rules"]:
         types = tuple(kind for kind in ("self", "discovery") if kind in rule["types"])
-        key = (rule["kind"], rule["name"], types, rule["relation"])
+        raw_labels = rule.get("labels")
+        labels = tuple(raw_labels) if raw_labels is not None else None
+        key = (rule["kind"], rule["name"], types, rule["relation"], labels)
         if key not in seen:
             seen.add(key)
             rules.append({**rule, "types": list(types)})
@@ -133,12 +140,16 @@ class CandidateSourcesRepository:
                 c.created_at >= start,
                 c.created_at < end,
             )
-            label = _report_label(session)
-            counts = (
+            label_expr = report_label_expression(session)
+            count_rows = (
                 await session.execute(
-                    select(label, func.count()).where(scope).group_by(label).order_by(label)
+                    select(label_expr, func.count())
+                    .where(scope)
+                    .group_by(label_expr)
+                    .order_by(label_expr)
                 )
             ).all()
+            counts = sorted(count_rows, key=lambda row: _label_sort_key(row[0]))
             filtered = scope
             if filter_type:
                 filtered = and_(filtered, c.bad_case_type == filter_type)
@@ -146,8 +157,8 @@ class CandidateSourcesRepository:
                 filtered = and_(
                     filtered,
                     or_(
-                        label.in_(labels),
-                        label.is_(None) if unlabelled else false(),
+                        label_expr.in_(labels),
+                        label_expr.is_(None) if unlabelled else false(),
                     ),
                 )
             total = (
@@ -158,7 +169,7 @@ class CandidateSourcesRepository:
                     c.bad_case_id.label("id"),
                     c.title,
                     c.bad_case_type.label("report_type"),
-                    label.label("label"),
+                    label_expr.label("label"),
                     c.created_at,
                 )
                 .where(filtered)
@@ -170,6 +181,7 @@ class CandidateSourcesRepository:
             return dict(
                 items=[{**row, "created_at": as_shanghai(row["created_at"])} for row in rows],
                 labels=[label for label, _ in counts],
-                source_total=sum(n for _, n in counts),
+                label_counts=[{"label": label, "count": count} for label, count in counts],
+                source_total=sum(count for _, count in counts),
                 total=total,
             )

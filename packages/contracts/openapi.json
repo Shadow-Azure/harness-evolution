@@ -8505,6 +8505,33 @@
         "title": "SourceCount",
         "type": "object"
       },
+      "SourceLabelCount": {
+        "additionalProperties": false,
+        "description": "One selectable report label and how many reports carry it.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "required": [
+          "label",
+          "count"
+        ],
+        "title": "SourceLabelCount",
+        "type": "object"
+      },
       "SourceListResponse": {
         "additionalProperties": false,
         "description": "Source distribution ordered by total descending, then object name.",
@@ -8579,6 +8606,13 @@
             "title": "Items",
             "type": "array"
           },
+          "labelCounts": {
+            "items": {
+              "$ref": "#/components/schemas/SourceLabelCount"
+            },
+            "title": "Labelcounts",
+            "type": "array"
+          },
           "labels": {
             "items": {
               "anyOf": [
@@ -8605,6 +8639,7 @@
         "required": [
           "items",
           "labels",
+          "labelCounts",
           "total",
           "sourceTotal"
         ],
@@ -8652,6 +8687,7 @@
       },
       "SourceRule": {
         "additionalProperties": false,
+        "description": "One target-owned candidate source rule.\n\n``labels=None`` keeps every label (including unlabelled), so policies\nwritten before the field existed keep their behavior. An explicit list\nnarrows the rule to those exact labels; ``None`` elements mean unlabelled.\nAn empty list is rejected because it would match nothing and is never a\nmeaningful saved rule.",
         "properties": {
           "kind": {
             "enum": [
@@ -8660,6 +8696,28 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Labels"
           },
           "name": {
             "maxLength": 128,

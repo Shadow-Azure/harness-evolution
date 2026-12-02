@@ -1051,6 +1051,9 @@ class PotentialMatcher:
                         case.object_name,
                     ) or case.bad_case_type not in rule.types:
                         continue
+                    # ``labels=None`` means every label, including unlabelled.
+                    if rule.labels is not None and case.label not in rule.labels:
+                        continue
                     for occurrence in session.object_entries:
                         entry = occurrence.entry
                         order = _source_order(anchor, entry)
