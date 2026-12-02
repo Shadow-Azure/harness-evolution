@@ -690,6 +690,8 @@ async def latest_candidate_reports(
                 owner.target_revision,
                 ids,
                 generation=generation,
+                evolution_object_id=condition.evolution_object_id,
+                member_id=owner.member_id,
             )
         )
     return found
@@ -702,6 +704,8 @@ def _preview_cache_key(
 ) -> str:
     """Build the cache identity of one case under its owning member."""
     target = target_for_case(condition, item)
+    evolution_object_id = condition.evolution_object_id
+    member_id = target.member_id
     if legacy_rule:
         return attribution_cache_key(
             condition.workspace_id,
@@ -711,6 +715,8 @@ def _preview_cache_key(
             target.target_revision,
             policy_version(condition.candidate_policy),
             ATTRIBUTION_ENGINE,
+            evolution_object_id,
+            member_id,
         )
     return default_execution_manifest(
         workspace_id=condition.workspace_id,
@@ -727,6 +733,8 @@ def _preview_cache_key(
         order_state=item.order_state,
         object_trigger_at=item.object_trigger.triggered_at,
         case_trigger_at=(item.case_trigger.triggered_at if item.case_trigger is not None else None),
+        evolution_object_id=evolution_object_id,
+        member_id=member_id,
     ).content_hash
 
 

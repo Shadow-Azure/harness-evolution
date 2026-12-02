@@ -198,6 +198,8 @@ class AttributionInput:
     legacy_rule: bool = False
     case_object_name: str | None = None
     case_object_version: str | None = None
+    evolution_object_id: str | None = None
+    member_id: str | None = None
 
     def evidence_signals(self) -> EvidenceSignals:
         """Return the three deterministic evidence checks for this input."""
@@ -231,6 +233,8 @@ class AttributionInput:
                 self.object_version,
                 self.policy_version,
                 self.attribution_engine,
+                self.evolution_object_id,
+                self.member_id,
             )
         return self.execution_manifest.content_hash
 
@@ -252,6 +256,8 @@ class AttributionInput:
             order_state=self.order_state,
             object_trigger_at=self.object_trigger_at,
             case_trigger_at=self.case_trigger_at,
+            evolution_object_id=self.evolution_object_id,
+            member_id=self.member_id,
             skill_key=self.attribution_skill_key,
             skill_revision=self.attribution_skill_revision,
             skill_content_hash=self.attribution_skill_content_hash,
@@ -697,6 +703,7 @@ class AttributionTarget:
     target_revision: str
     sub_dir: str = ""
     definition: GitDefinitionRef | None = None
+    member_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -717,6 +724,7 @@ class BindingBatch:
     definition: GitDefinitionRef | None = None
     targets: tuple[AttributionTarget, ...] = ()
     candidate_policy: CandidatePolicy | None = None
+    evolution_object_id: str | None = None
 
 
 def _batch_targets(run: EvolutionRunRecord | BindingBatch) -> tuple[AttributionTarget, ...]:
@@ -742,6 +750,7 @@ def _batch_targets(run: EvolutionRunRecord | BindingBatch) -> tuple[AttributionT
                 item.target_version,
                 item.target_revision or "",
                 item.sub_dir,
+                member_id=item.member_id,
             )
             for item in run.targets
         )
@@ -804,6 +813,8 @@ class AttributionStore(Protocol):
         cases: Sequence[str],
         *,
         generation: str | None = None,
+        evolution_object_id: str | None = None,
+        member_id: str | None = None,
     ) -> dict[str, tuple[str, str, str]]:
         """Find latest completed reports for cache-only runs."""
 
@@ -937,6 +948,8 @@ class AttributionRunner:
                         or target_revision
                         or batch_target.target_version,
                         target_cases,
+                        evolution_object_id=run.evolution_object_id,
+                        member_id=batch_target.member_id,
                     ),
                 )
             for case_id, (probe_id, _, _) in reports.items():
@@ -1108,6 +1121,8 @@ class AttributionRunner:
                         created_run_id=None if isinstance(run, BindingBatch) else run.id,
                         created_at=now,
                         updated_at=now,
+                        evolution_object_id=item.evolution_object_id,
+                        member_id=item.member_id,
                     ),
                     None if isinstance(run, BindingBatch) else run.id,
                     now,
@@ -1324,6 +1339,8 @@ class AttributionRunner:
             legacy_rule=legacy_rule,
             case_object_name=evidence.object_name,
             case_object_version=evidence.object_version,
+            evolution_object_id=run.evolution_object_id,
+            member_id=target.member_id,
         )
 
     async def _resolve_skill_snapshot(

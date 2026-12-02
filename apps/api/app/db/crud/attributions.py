@@ -61,15 +61,19 @@ def attribution_cache_key(
     object_version: str | None,
     policy_version: str,
     attribution_engine: str,
+    evolution_object_id: str | None = None,
+    member_id: str | None = None,
 ) -> str:
-    """Return the stable seven-part attribution cache key.
+    """Return the stable attribution cache key.
 
-    The fields are concatenated in the order above with no separator, and a
-    missing object version collapses to the empty string. PostgreSQL-style
+    The legacy seven fields are concatenated in the order above with no
+    separator, and a missing object version collapses to the empty string.
+    Evolution-object and member parts are appended only when both are supplied,
+    so legacy probes without ownership keep their historical hash. PostgreSQL-style
     delimiter ambiguity does not matter here because every caller builds the
     tuple from the persisted columns.
     """
-    parts = (
+    parts = [
         workspace_id,
         bad_case_id,
         probe_type,
@@ -77,7 +81,9 @@ def attribution_cache_key(
         object_version or "",
         policy_version,
         attribution_engine,
-    )
+    ]
+    if evolution_object_id is not None and member_id is not None:
+        parts.extend((evolution_object_id, member_id))
     return hashlib.sha256("".join(parts).encode("utf-8")).hexdigest()
 
 
@@ -111,6 +117,8 @@ class ProbeWrite:
     execution_manifest: Mapping[str, object] | None = None
     execution_manifest_hash: str | None = None
     legacy_rule: bool = False
+    evolution_object_id: str | None = None
+    member_id: str | None = None
 
     def __post_init__(self) -> None:
         """Reject malformed identities and normalize an empty object version."""
@@ -143,6 +151,8 @@ class ProbeWrite:
             self.object_version,
             self.policy_version,
             self.attribution_engine,
+            self.evolution_object_id,
+            self.member_id,
         )
 
 
@@ -154,7 +164,7 @@ def _chunks(values: Sequence[str], size: int = _QUERY_CHUNK) -> Iterator[tuple[s
 
 @dataclass(frozen=True, slots=True)
 class ProbeCacheRecord:
-    """One cached probe row keyed by its seven-part identity."""
+    """One cached probe row keyed by its object-scoped identity."""
 
     probe_id: str
     workspace_id: str
@@ -179,6 +189,8 @@ class ProbeCacheRecord:
     reused_count: int
     created_at: datetime
     updated_at: datetime
+    evolution_object_id: str | None = None
+    member_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,6 +262,8 @@ class AttributionRecord:
     analysis_result: object | None
     created_at: datetime
     updated_at: datetime
+    evolution_object_id: str | None = None
+    member_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -350,6 +364,8 @@ def _row_attribution(mapping: RowMapping) -> AttributionRecord:
         analysis_result=mapping["analysis_result"],
         created_at=as_shanghai(mapping["created_at"]),
         updated_at=as_shanghai(mapping["updated_at"]),
+        evolution_object_id=_text(mapping["evolution_object_id"]),
+        member_id=_text(mapping["member_id"]),
     )
 
 
@@ -379,6 +395,8 @@ def _row_probe_cache(mapping: RowMapping) -> ProbeCacheRecord:
         reused_count=int(mapping["reused_count"]),
         created_at=as_shanghai(mapping["created_at"]),
         updated_at=as_shanghai(mapping["updated_at"]),
+        evolution_object_id=_text(mapping["evolution_object_id"]),
+        member_id=_text(mapping["member_id"]),
     )
 
 
@@ -425,8 +443,14 @@ class AttributionRepository:
         cases: Sequence[str],
         *,
         generation: str | None = None,
+        evolution_object_id: str | None = None,
+        member_id: str | None = None,
     ) -> dict[str, tuple[str, str, str]]:
-        """Return one successful analysis per case, ignoring reuse timestamps."""
+        """Return one successful analysis per case, ignoring reuse timestamps.
+
+        When an evolution-object or member id is supplied, only probes owned by
+        that identity participate so two objects never share a cache hit.
+        """
         p = probe_reports.c
         case = bad_case_analysis.c.bad_case_id
         result: dict[str, tuple[str, str, str]] = {}
@@ -446,6 +470,10 @@ class AttributionRepository:
                 )
                 if generation:
                     statement = statement.where(p.binding_generation == generation)
+                if evolution_object_id is not None:
+                    statement = statement.where(p.evolution_object_id == evolution_object_id)
+                if member_id is not None:
+                    statement = statement.where(p.member_id == member_id)
                 rank = (
                     func.row_number()
                     .over(
@@ -780,6 +808,8 @@ class AttributionRepository:
             ),
             "execution_manifest_hash": write.execution_manifest_hash,
             "created_run_id": write.created_run_id,
+            "evolution_object_id": write.evolution_object_id,
+            "member_id": write.member_id,
             "last_reused_run_id": None,
             "reused_count": 0,
             "created_at": write.created_at,
@@ -804,6 +834,8 @@ class AttributionRepository:
                 dict(write.execution_manifest) if write.execution_manifest is not None else None
             ),
             "execution_manifest_hash": write.execution_manifest_hash,
+            "evolution_object_id": write.evolution_object_id,
+            "member_id": write.member_id,
             "updated_at": write.updated_at,
         }
         if write.created_run_id is not None:
