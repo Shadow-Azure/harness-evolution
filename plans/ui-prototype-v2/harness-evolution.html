@@ -1747,9 +1747,19 @@
   .evo-app .cl-types .btn { margin-left: auto; }
   .evo-app .cl-relation { display: block; }
   .evo-app .cl-rule-tag-field { margin-top: 9px; }
-  .evo-app .cl-rule-tag-field .cl-label-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .evo-app .cl-rule-tag-field .cl-label-opt { padding: 4px 5px; }
-  .evo-app .cl-rule-tag-field .cl-label-count { font-size: 8.5px; }
+  .evo-app .cl-label-picker { position: relative; margin-top: 4px; }
+  .evo-app .cl-label-trigger { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-card); color: var(--text-dim); font-size: 11px; cursor: pointer; text-align: left; }
+  .evo-app .cl-label-trigger:hover,
+  .evo-app .cl-label-trigger[aria-expanded="true"] { border-color: var(--blue); }
+  .evo-app .cl-label-trigger:disabled { color: var(--text-faint); cursor: not-allowed; }
+  .evo-app .cl-label-trigger .caret { margin-left: auto; color: var(--text-faint); font-size: 10px; }
+  .evo-app .cl-label-menu { position: absolute; top: calc(100% + 5px); left: 0; right: 0; z-index: 30; padding: 5px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); box-shadow: 0 10px 28px rgba(20,30,50,.16); }
+  .evo-app .cl-label-menu .search { width: 100%; height: 26px; padding: 0 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-inset); color: var(--text); font-size: 11px; }
+  .evo-app .cl-label-options { display: grid; gap: 3px; max-height: 150px; margin-top: 4px; overflow-y: auto; }
+  .evo-app .cl-label-options .cl-label-opt { padding: 4px 6px; }
+  .evo-app .cl-label-options .cl-label-count { font-size: 8.5px; }
+  .evo-app .cl-label-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; padding-top: 5px; border-top: 1px solid var(--border); color: var(--text-faint); font-size: 9.5px; }
+  .evo-app .cl-label-actions { display: flex; gap: 6px; }
   .evo-app .cl-tag-summary { margin: 10px 0 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-inset); color: var(--text-dim); font-size: 10px; }
   .evo-app .cl-tag-summary b { color: var(--text); font-weight: 600; }
   .evo-app .cl-tag-summary span { margin-left: 5px; color: var(--text-faint); }
@@ -8544,7 +8554,7 @@ document.addEventListener('keydown', e => {
 const V2_CL_DATA = {
   window: { from: '2026-09-04', to: '2026-12-02' },
   sources: [
-    { kind: 'agent', name: 'claude-code', self: 3, discovery: 2 },
+    { kind: 'agent', name: 'claude-code', self: 6, discovery: 4 },
     { kind: 'agent', name: 'Explore', self: 1, discovery: 2 },
     { kind: 'agent', name: 'review-bot', self: 0, discovery: 1 },
     { kind: 'skill', name: 'code-review', self: 2, discovery: 0 },
@@ -8554,16 +8564,21 @@ const V2_CL_DATA = {
     { id: 'BC-2141', title: 'Session 重放时工具调用顺序错位', source: 'claude-code', kind: 'agent', type: 'self', label: null, date: '2026-11-25' },
     { id: 'BC-2142', title: '子 Agent 退出后上下文未回收', source: 'claude-code', kind: 'agent', type: 'discovery', label: 'review', date: '2026-11-24' },
     { id: 'BC-2143', title: '检索结果引用缺失的证据行', source: 'claude-code', kind: 'agent', type: 'self', label: 'tool-use', date: '2026-11-23' },
-    { id: 'BC-2144', title: '评测报告缺少失败原因', source: 'claude-code', kind: 'agent', type: 'self', label: null, date: '2026-11-22' },
-    { id: 'BC-2145', title: '工作流重试后状态未收敛', source: 'claude-code', kind: 'agent', type: 'discovery', label: 'review', date: '2026-11-21' },
-    { id: 'BC-2146', title: '浏览器选择器在动态 DOM 上失效', source: 'Explore', kind: 'agent', type: 'discovery', label: 'review', date: '2026-11-25' },
-    { id: 'BC-2147', title: '摘要生成遗漏处理结论', source: 'Explore', kind: 'agent', type: 'self', label: 'tool-use', date: '2026-11-24' },
-    { id: 'BC-2148', title: '多标签页共享了错误的上下文', source: 'Explore', kind: 'agent', type: 'discovery', label: null, date: '2026-11-20' },
-    { id: 'BC-2149', title: '发布前检查漏掉未跟踪文件', source: 'review-bot', kind: 'agent', type: 'discovery', label: 'review', date: '2026-11-19' },
-    { id: 'BC-2150', title: '代码审查规则误报', source: 'code-review', kind: 'skill', type: 'self', label: 'review', date: '2026-11-26' },
-    { id: 'BC-2151', title: '审查结论缺少证据链接', source: 'code-review', kind: 'skill', type: 'self', label: null, date: '2026-11-23' },
-    { id: 'BC-2152', title: '研究摘要把推断写成事实', source: 'deep-research', kind: 'skill', type: 'discovery', label: 'tool-use', date: '2026-11-22' },
-    { id: 'BC-2153', title: '引用页码与原文不一致', source: 'deep-research', kind: 'skill', type: 'self', label: null, date: '2026-11-18' },
+    { id: 'BC-2144', title: '评测报告缺少失败原因', source: 'claude-code', kind: 'agent', type: 'self', label: 'security', date: '2026-11-22' },
+    { id: 'BC-2145', title: '工作流重试后状态未收敛', source: 'claude-code', kind: 'agent', type: 'discovery', label: 'perf', date: '2026-11-21' },
+    { id: 'BC-2146', title: '文档引用与实现不一致', source: 'claude-code', kind: 'agent', type: 'self', label: 'docs', date: '2026-11-20' },
+    { id: 'BC-2147', title: '缺少回归用例导致重复失败', source: 'claude-code', kind: 'agent', type: 'self', label: 'test', date: '2026-11-19' },
+    { id: 'BC-2148', title: '空态文案未覆盖窄屏', source: 'claude-code', kind: 'agent', type: 'discovery', label: 'ux', date: '2026-11-18' },
+    { id: 'BC-2149', title: '代码审查结论未附证据链接', source: 'claude-code', kind: 'agent', type: 'self', label: 'review', date: '2026-11-17' },
+    { id: 'BC-2150', title: '工具权限声明缺失', source: 'claude-code', kind: 'agent', type: 'discovery', label: 'tool-use', date: '2026-11-16' },
+    { id: 'BC-2151', title: '浏览器选择器在动态 DOM 上失效', source: 'Explore', kind: 'agent', type: 'discovery', label: 'review', date: '2026-11-25' },
+    { id: 'BC-2152', title: '摘要生成遗漏处理结论', source: 'Explore', kind: 'agent', type: 'self', label: 'tool-use', date: '2026-11-24' },
+    { id: 'BC-2153', title: '多标签页共享了错误的上下文', source: 'Explore', kind: 'agent', type: 'discovery', label: null, date: '2026-11-20' },
+    { id: 'BC-2154', title: '发布前检查漏掉未跟踪文件', source: 'review-bot', kind: 'agent', type: 'discovery', label: 'review', date: '2026-11-19' },
+    { id: 'BC-2155', title: '代码审查规则误报', source: 'code-review', kind: 'skill', type: 'self', label: 'review', date: '2026-11-26' },
+    { id: 'BC-2156', title: '审查结论缺少证据链接', source: 'code-review', kind: 'skill', type: 'self', label: null, date: '2026-11-23' },
+    { id: 'BC-2157', title: '研究摘要把推断写成事实', source: 'deep-research', kind: 'skill', type: 'discovery', label: 'tool-use', date: '2026-11-22' },
+    { id: 'BC-2158', title: '引用页码与原文不一致', source: 'deep-research', kind: 'skill', type: 'self', label: null, date: '2026-11-18' },
   ],
 };
 const V2_CL = {
@@ -8573,6 +8588,8 @@ const V2_CL = {
   active: 0,
   reportType: '',
   tags: null,
+  labelsOpen: null,
+  labelQuery: '',
   error: '',
 };
 function v2ClSources(kind) { return V2_CL_DATA.sources.filter(s => s.kind === kind); }
@@ -8606,12 +8623,20 @@ function v2ClSelectedKeys(rule, keys) {
   return rule.labels.filter(key => keys.includes(key));
 }
 function v2ClKindLabel(kind) { return kind === 'agent' ? 'Agent' : 'Skill'; }
+function v2ClFilterLabelOptions() {
+  const query = (V2_CL.labelQuery || '').trim().toLowerCase();
+  document.querySelectorAll('[data-cl-label-option]').forEach(element => {
+    element.style.display = !query || element.dataset.clLabelOption.toLowerCase().includes(query) ? '' : 'none';
+  });
+}
 function v2ClInit(variant) {
   V2_CL.variant = variant === 'before' ? 'before' : 'after';
   V2_CL.mode = 'custom';
   V2_CL.active = 0;
   V2_CL.reportType = '';
   V2_CL.tags = null;
+  V2_CL.labelsOpen = null;
+  V2_CL.labelQuery = '';
   V2_CL.error = '';
   V2_CL.rules = [{
     kind: 'agent',
@@ -8640,24 +8665,32 @@ function v2ClRuleHtml(rule, i) {
   const keys = v2ClTagKeys(base);
   const selected = v2ClSelectedKeys(rule, keys);
   const active = V2_CL.active === i;
+  const labelTrigger = rule.labels === null ? '全部标签' : (selected.length ? `已选 ${selected.length} 个标签` : '未选择标签');
+  const labelQuery = (V2_CL.labelQuery || '').trim().toLowerCase();
   const labelField = V2_CL.variant === 'after' ? `
     <div class="cl-field cl-rule-tag-field">
       <span class="cl-field-label">标签 <b>已选 ${selected.length} / ${keys.length}</b></span>
-      <div class="cl-label-tools">
-        <button type="button" class="cl-link" data-cl-label-all="${i}">全选</button>
-        <button type="button" class="cl-link" data-cl-label-none="${i}">清空</button>
-        <span class="cl-hint">默认全选</span>
+      <div class="cl-label-picker">
+        <button type="button" class="cl-label-trigger" data-cl-label-menu="${i}" aria-expanded="${V2_CL.labelsOpen === i}" aria-haspopup="listbox" ${keys.length ? '' : 'disabled'}>
+          <span>${keys.length ? labelTrigger : '当前对象没有可用标签'}</span><span class="caret" aria-hidden="true">⌄</span>
+        </button>
+        ${V2_CL.labelsOpen === i && keys.length ? `<div class="cl-label-menu" role="listbox" aria-multiselectable="true">
+          <input class="search" type="search" placeholder="搜索标签" value="${v2Esc(V2_CL.labelQuery)}" data-cl-label-search>
+          <div class="cl-label-options">
+            ${keys.map(key => {
+              const on = selected.includes(key);
+              const label = v2ClTagLabel(key);
+              const hidden = labelQuery && !label.toLowerCase().includes(labelQuery);
+              return `<label class="cl-label-opt ${on ? 'on' : ''}" data-cl-label-option="${v2Esc(label)}" style="${hidden ? 'display:none' : ''}">
+                <input type="checkbox" ${on ? 'checked' : ''} value="${v2Esc(key)}" data-cl-rule-tag="${i}" aria-label="选择标签 ${v2Esc(label)}">
+                <span class="cl-label-name">${v2Esc(label)}</span>
+                <span class="cl-label-count">${v2ClCount(base, key)} 条</span>
+              </label>`;
+            }).join('')}
+          </div>
+          <div class="cl-label-foot"><span>默认全选</span><span class="cl-label-actions"><button type="button" class="cl-link" data-cl-label-all="${i}">全选</button><button type="button" class="cl-link" data-cl-label-none="${i}">清空</button></span></div>
+        </div>` : ''}
       </div>
-      ${keys.length ? `<div class="cl-label-list">
-        ${keys.map(key => {
-          const on = selected.includes(key);
-          return `<label class="cl-label-opt ${on ? 'on' : ''}">
-            <input type="checkbox" ${on ? 'checked' : ''} value="${v2Esc(key)}" data-cl-rule-tag="${i}" aria-label="选择标签 ${v2Esc(v2ClTagLabel(key))}">
-            <span class="cl-label-name">${v2Esc(v2ClTagLabel(key))}</span>
-            <span class="cl-label-count">${v2ClCount(base, key)} 条</span>
-          </label>`;
-        }).join('')}
-      </div>` : '<div class="cl-hint" style="margin-top:3px">当前对象在该时段没有可用的上报标签。</div>'}
       ${keys.length && selected.length === 0 ? '<div class="cl-error">至少选择一个标签</div>' : ''}
     </div>` : '';
   return `<fieldset class="cl-rule ${active ? 'current' : ''}">
@@ -8835,6 +8868,8 @@ document.addEventListener('change', e => {
     rule.labels = null;
     V2_CL.active = Number(target.dataset.clKind);
     V2_CL.tags = null;
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
     V2_CL.error = '';
     v2ClRender();
     return;
@@ -8846,6 +8881,8 @@ document.addEventListener('change', e => {
     rule.labels = null;
     V2_CL.active = Number(target.dataset.clName);
     V2_CL.tags = null;
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
     V2_CL.error = '';
     v2ClRender();
     return;
@@ -8860,6 +8897,8 @@ document.addEventListener('change', e => {
     const type = target.value;
     rule.types = target.checked ? [...new Set([...rule.types, type])] : rule.types.filter(item => item !== type);
     rule.labels = null;
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
     V2_CL.error = '';
     v2ClRender();
     return;
@@ -8870,15 +8909,35 @@ document.addEventListener('change', e => {
     rule.relation = target.value;
   }
 });
+document.addEventListener('input', e => {
+  if (e.target && e.target.dataset && e.target.dataset.clLabelSearch !== undefined) {
+    V2_CL.labelQuery = e.target.value;
+    v2ClFilterLabelOptions();
+  }
+});
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-cl-close],[data-cl-add],[data-cl-remove],[data-cl-label-all],[data-cl-label-none],[data-cl-view],[data-cl-tag-all],[data-cl-tag-none],[data-cl-tag],[data-cl-type],[data-cl-save]');
+  const el = e.target.closest('[data-cl-close],[data-cl-add],[data-cl-remove],[data-cl-label-menu],[data-cl-label-all],[data-cl-label-none],[data-cl-view],[data-cl-tag-all],[data-cl-tag-none],[data-cl-tag],[data-cl-type],[data-cl-save]');
   if (!el) return;
   if (el.dataset.clClose !== undefined) { v2CloseModal(); return; }
+  if (el.dataset.clLabelMenu !== undefined) {
+    const index = Number(el.dataset.clLabelMenu);
+    V2_CL.active = index;
+    V2_CL.labelsOpen = V2_CL.labelsOpen === index ? null : index;
+    V2_CL.labelQuery = '';
+    V2_CL.error = '';
+    v2ClRender();
+    if (V2_CL.labelsOpen === index) {
+      requestAnimationFrame(() => document.querySelector('[data-cl-label-search]')?.focus());
+    }
+    return;
+  }
   if (el.dataset.clAdd !== undefined) {
     const kind = 'agent';
     V2_CL.rules.push({ kind, name: v2ClSources(kind)[0]?.name || '', labels: null, types: ['self', 'discovery'], relation: 'any' });
     V2_CL.active = V2_CL.rules.length - 1;
     V2_CL.tags = null;
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
     V2_CL.error = '';
     v2ClRender();
     return;
@@ -8887,6 +8946,8 @@ document.addEventListener('click', e => {
     V2_CL.rules.splice(Number(el.dataset.clRemove), 1);
     V2_CL.active = Math.max(0, Math.min(V2_CL.active, V2_CL.rules.length - 1));
     V2_CL.tags = null;
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
     V2_CL.error = '';
     v2ClRender();
     return;
@@ -8912,6 +8973,8 @@ document.addEventListener('click', e => {
   if (el.dataset.clView !== undefined) {
     V2_CL.active = Number(el.dataset.clView);
     V2_CL.tags = null;
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
     V2_CL.error = '';
     v2ClRender();
     return;
@@ -8921,6 +8984,18 @@ document.addEventListener('click', e => {
   if (el.dataset.clTag !== undefined) { v2ClTogglePreviewTag(el.dataset.clTag); return; }
   if (el.dataset.clType !== undefined) { V2_CL.reportType = el.dataset.clType; v2ClRender(); return; }
   if (el.dataset.clSave !== undefined) { v2ClSave(); return; }
+});
+document.addEventListener('click', e => {
+  if (V2_CL.labelsOpen === null) return;
+  if (e.target.closest('.cl-label-picker')) return;
+  if (document.querySelector('.cl-modal')) {
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
+    v2ClRender();
+  } else {
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
+  }
 });
 
 /* ── 启动 ── */

@@ -59,6 +59,21 @@ async function waitUntil(session, expression, label) {
 }
 
 /**
+ * Click one element through the page's own click handling.
+ * @param {object} session CDP session.
+ * @param {string} selector CSS selector.
+ * @returns {Promise<void>} Resolves after the click dispatched.
+ */
+async function click(session, selector) {
+  const found = await evaluate(
+    session,
+    `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`,
+  );
+  if (!found) throw new Error(`element not found: ${selector}`);
+  await sleep(250);
+}
+
+/**
  * Open the prototype with one candidate-rule variant and wait for the dialog.
  * @param {object} session CDP session.
  * @param {string} variant before or after.
@@ -107,6 +122,48 @@ async function shoot(session, selector, name, margin = 14) {
   console.log(`wrote ${path.relative(process.cwd(), target)}`);
 }
 
+/**
+ * Capture the union of one field wrapper and its open popover.
+ * @param {object} session CDP session.
+ * @param {string} fieldSelector Wrapper around the trigger.
+ * @param {string} menuSelector Open popover inside the wrapper.
+ * @param {string} name Output file stem.
+ * @returns {Promise<void>} Resolves after the PNG is written.
+ */
+async function shootUnion(session, fieldSelector, menuSelector, name) {
+  const rects = await evaluate(
+    session,
+    `(() => {
+      const field = document.querySelector(${JSON.stringify(fieldSelector)});
+      const menu = document.querySelector(${JSON.stringify(menuSelector)});
+      if (!field) return null;
+      const pick = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+      const a = pick(field);
+      const b = menu ? pick(menu) : a;
+      field.scrollIntoView({ block: 'center', inline: 'nearest' });
+      const aa = pick(field); const bb = menu ? pick(menu) : aa;
+      return { left: Math.min(aa.left, bb.left), top: Math.min(aa.top, bb.top), right: Math.max(aa.right, bb.right), bottom: Math.max(aa.bottom, bb.bottom) };
+    })()`,
+  );
+  if (!rects) throw new Error(`element not found for capture: ${fieldSelector}`);
+  await sleep(250);
+  const { data } = await session.send("Page.captureScreenshot", {
+    format: "png",
+    fromSurface: true,
+    captureBeyondViewport: true,
+    clip: {
+      x: Math.max(0, rects.left - 10),
+      y: Math.max(0, rects.top - 10),
+      width: rects.right - rects.left + 20,
+      height: rects.bottom - rects.top + 20,
+      scale: 2,
+    },
+  });
+  const target = path.join(evidenceDir, `${phase}-${name}.png`);
+  await writeFile(target, Buffer.from(data, "base64"));
+  console.log(`wrote ${path.relative(process.cwd(), target)}`);
+}
+
 await mkdir(evidenceDir, { recursive: true });
 const page = await createBrowserPage();
 const errors = [];
@@ -125,7 +182,17 @@ try {
   });
   await open(page.session, phase);
   await shoot(page.session, "#v2Modal .cl-modal", "candidate-rules");
-  await shoot(page.session, "#v2Modal .cl-rule", "source-field");
+  if (phase === "after") {
+    await click(page.session, "#v2Modal .cl-label-trigger");
+    await evaluate(
+      page.session,
+      "document.querySelector('#v2Modal .cl-rule-tag-field')?.scrollIntoView({ block: 'center', inline: 'nearest' })",
+    );
+    await sleep(300);
+    await shootUnion(page.session, "#v2Modal .cl-rule-tag-field", "#v2Modal .cl-label-menu", "source-field");
+  } else {
+    await shoot(page.session, "#v2Modal .cl-rule", "source-field");
+  }
   await shoot(page.session, phase === "after" ? "#v2Modal .cl-tag-summary" : "#v2Modal .cl-tag-filter", "tag-filter", 4);
   if (errors.length) {
     console.error(`console errors:\n${errors.join("\n")}`);
