@@ -9,7 +9,7 @@ milestone: bugfix
 depends:
   - bugfix-88
 priority: P2
-status: in-progress
+status: done
 scope:
   - apps/api/**
   - .agents/**
