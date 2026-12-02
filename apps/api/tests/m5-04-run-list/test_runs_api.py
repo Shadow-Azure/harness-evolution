@@ -193,6 +193,7 @@ async def test_admin_and_member_read_the_same_grouped_camel_case_payload(
         "targetRevision": None,
         "subDir": "skills/deep-research",
         "matchByName": False,
+        "memberId": None,
     }
     assert card["targets"] == []
     assert card["progress"] == {
