@@ -15,7 +15,7 @@ scope:
   - packages/contracts/**
   - plans/**
   - tests/**
-  - .agents/flow/issues/bugfix-source-label-multi*
+  - .agents/flow/issues/**
   - .agents/flow/issues/bugfix-cluster-waiting-state-ux*
   - .agents/flow/issues/bugfix-attribution-skip-unavailable-trace*
   - .agents/notes/proposed/feature/2026-12-02-candidate-source-label-multi*
