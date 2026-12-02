@@ -35,7 +35,7 @@ github:
 
 ## 原型检视
 
-可将 [单文件交互原型](https://github.com/Shadow-Azure/harness-evolution/blob/3e137b19d4633104ebf9c4fcbf2034ebfa0aa0ef/plans/ui-prototype-v2/attribution-feedback.html?raw=true) 保存为 HTML 并用 Chrome 打开。截图与原型使用同一组合成数据。
+右键将 [单文件交互原型](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/3e137b19d4633104ebf9c4fcbf2034ebfa0aa0ef/plans/ui-prototype-v2/attribution-feedback.html) 另存为 HTML，用 Chrome 打开即可体验。截图与原型使用同一组合成数据。
 
 ### 1. Session 错误查看 · 归因分析
 

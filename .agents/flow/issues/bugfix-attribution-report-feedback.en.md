@@ -35,7 +35,7 @@ Offer “Accurate” and “Incorrect” at both result surfaces. One click reco
 
 ## Prototype review
 
-Save the [standalone prototype](https://github.com/Shadow-Azure/harness-evolution/blob/3e137b19d4633104ebf9c4fcbf2034ebfa0aa0ef/plans/ui-prototype-v2/attribution-feedback.html?raw=true) as HTML and open it in Chrome. The screenshots use the same synthetic fixture.
+Right-click the [standalone prototype](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/3e137b19d4633104ebf9c4fcbf2034ebfa0aa0ef/plans/ui-prototype-v2/attribution-feedback.html), save it as HTML and open it in Chrome. The screenshots use the same synthetic fixture.
 
 ### 1. Session error detail and attribution analysis
 
