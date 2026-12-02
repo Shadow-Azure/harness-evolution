@@ -52,10 +52,18 @@ class EvolutionControlService:
         repository: EvolutionControlRepository,
         events: EvolutionRunEventService,
         schedule: Callable[[str], None],
+        request_pause: Callable[[str, tuple[str, ...]], int] | None = None,
     ) -> None:
         self.repository = repository
         self._events = events
         self._schedule = schedule
+        self._request_pause = request_pause
+
+    def set_pause_requester(
+        self, request_pause: Callable[[str, tuple[str, ...]], int] | None
+    ) -> None:
+        """Bind the local runner after both services share the same process."""
+        self._request_pause = request_pause
 
     def _publish(self, change: ControlChange) -> EvolutionRunControl:
         for event in change.events:
@@ -63,7 +71,15 @@ class EvolutionControlService:
         return control_view(change.run)
 
     async def pause(self, run_id: str, wid: str, actor: str) -> EvolutionRunControl:
-        return self._publish(await self.repository.pause(run_id, wid, actor))
+        change = await self.repository.pause(run_id, wid, actor)
+        view = self._publish(change)
+        # The transaction has committed ``pause_requested``; cancelling the
+        # selected local tasks lets their cancellation handler complete as
+        # ``yielded`` and acknowledge ``paused`` without waiting for the next
+        # cooperative checkpoint.
+        if self._request_pause is not None and change.active_jobs:
+            self._request_pause(run_id, tuple(job.id for job in change.active_jobs))
+        return view
 
     async def resume(self, run_id: str, wid: str, actor: str) -> EvolutionRunControl:
         change = await self.repository.resume(run_id, wid, actor)

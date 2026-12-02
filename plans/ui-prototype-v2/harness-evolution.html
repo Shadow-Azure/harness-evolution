@@ -5530,10 +5530,14 @@ function evCanEdit() { return !window.V2 || !window.V2.canManage || window.V2.ca
 function evRunsOfWs() { return EV_RUNS.filter(r => r.workspace === evCurrentWs()); }
 function evTargetsOfWs() { return (EV_TARGETS[evCurrentWs()] || []).filter(t => t.enabled); }
 
+function evPauseOperation(run) {
+  const index = Math.min(Math.max(evStageIndex(run), 0), EV_STEPS.length - 1);
+  return `第 ${index + 1}/7 步 · ${EV_STEPS[index]}`;
+}
 function evControlActions(run) {
   if (evIsDone(run) || run.failed) return '';
   const state = run.controlState || 'running';
-  const copy = state === 'paused' ? '已暂停 · 进度已保留，已提交的外部评测可能继续运行' : state === 'pause_requested' ? '暂停中 · 等待当前操作结束' : '';
+  const copy = state === 'paused' ? '已暂停 · 进度已保留，已提交的外部评测可能继续运行' : state === 'pause_requested' ? `暂停中 · 正在中断：${evPauseOperation(run)}…` : '';
   return `<span style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px">${copy ? `<span style="font-size:12px;color:var(--text-faint)">${copy}</span>` : ''}${evCanEdit() ? `<button class="btn ${state === 'paused' ? 'primary' : ''}" data-action="${state === 'paused' ? 'ev-resume' : 'ev-pause'}" data-id="${run.id}" ${state === 'pause_requested' ? 'disabled' : ''}>${state === 'paused' ? '继续执行' : state === 'pause_requested' ? '暂停中…' : '暂停'}</button>` : ''}</span>`;
 }
 function evStatusBadge(run) {
@@ -6619,8 +6623,9 @@ document.addEventListener('click', e => {
     if (a === 'ev-resume' && run.controlState === 'paused') run.controlState = 'running';
     else if (a === 'ev-pause' && (!run.controlState || run.controlState === 'running')) {
       run.controlState = 'pause_requested';
-      // Prototype-only safe-checkpoint acknowledgement; production is worker-owned.
-      setTimeout(() => { if (run.controlState === 'pause_requested') { run.controlState = 'paused'; evRoute(); } }, 800);
+      // Prototype-only pause acknowledgement; production cancels the in-flight
+      // task and confirms once its cleanup finishes.
+      setTimeout(() => { if (run.controlState === 'pause_requested') { run.controlState = 'paused'; evRoute(); } }, 2400);
     }
     evRoute();
   }

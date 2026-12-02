@@ -850,11 +850,11 @@ async def test_unbound_production_target_computes_cache_misses_and_reuses_them(
         assert history.items[0].observation.created == summary["fresh"]
 
 
-async def test_prepare_joins_paused_attribution_and_resumes_only_missing_cases(
+async def test_prepare_pauses_attribution_and_resumes_missing_cases_with_one_redo(
     launch_api: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Pause finishes the in-flight case, prevents new calls, and resumes its missing tail."""
+    """Pause cancels the in-flight case; resume redoes it once and fills the tail."""
     started = asyncio.Event()
     release = asyncio.Event()
     calls: list[str] = []
@@ -889,6 +889,7 @@ async def test_prepare_joins_paused_attribution_and_resumes_only_missing_cases(
     yielded = await app.state.jobs.wait(result.json()["jobId"])
     assert yielded.result["yielded"] is True
     assert len(calls) == 1
+    first = calls[0]
     resumed = await launch_api.post(f"{path}/resume")
     assert resumed.status_code == 200, resumed.text
     async with asyncio.timeout(10):
@@ -898,7 +899,10 @@ async def test_prepare_joins_paused_attribution_and_resumes_only_missing_cases(
                 break
             await asyncio.sleep(0.05)
     assert len(calls) > 1
-    assert len(set(calls)) == len(calls)
+    # The cancelled case has no persisted probe, so exactly one redo is expected;
+    # every other candidate is attributed once.
+    assert calls.count(first) == 2
+    assert len(calls) == len(set(calls)) + 1
 
 
 async def test_start_run_accepts_and_snapshots_query(

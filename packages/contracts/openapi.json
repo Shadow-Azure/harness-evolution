@@ -20136,7 +20136,7 @@
     },
     "/api/workspaces/{wid}/evolution/runs/{run_id}/pause": {
       "post": {
-        "description": "Request a cooperative pause at the next durable checkpoint.",
+        "description": "Cancel the in-flight job and acknowledge pause after its cleanup.",
         "operationId": "pause_run_api_workspaces__wid__evolution_runs__run_id__pause_post",
         "parameters": [
           {
