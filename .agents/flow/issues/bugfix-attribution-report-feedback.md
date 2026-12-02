@@ -36,33 +36,33 @@ github:
 
 ## 原型检视
 
-右键将 [单文件交互原型](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/a210c18c31df7908cf32f2af12607fac4624d50b/plans/ui-prototype-v2/attribution-feedback.html) 另存为 HTML，用 Chrome 打开即可体验。截图与原型使用同一组合成数据。打开原型后点顶部「自进化」。示例运行已开启聚类前人工复核。
+在 Chrome 打开 [Harness Evolution V2 原型](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/af03bce2390672fea59eb277547ae007c00d65c6/plans/ui-prototype-v2/harness-evolution.html)。从 GitHub 查看时，先将链接另存为 `harness-evolution.html`。在原型登录页选「林澈」并登录，在「Harness 核心研发」空间进入「自进化」，打开标有「待人工复核」的 `agent-skills 2 个对象 v2.4.0 自进化`（`EV-20261109-01`）。第 4 步中的报告 ID 可打开对应的 Session 归因分析。以下五张截图均来自这份原型。
 
 ### 1. Session 错误查看 · 归因分析
 
-在当前报告推理过程下方评价。示例中 `BC-2417` 有两份报告，当前评的是 `deep-research@v2.4.1`。切换到 `workflow@v1.8.2` 可以独立评价。
+点 `BC-HC-024` 这一行的报告 `AR-0901-002`，Session 侧栏会选中对应报告。可以在推理过程下方评价 `deep-research@v2.4.0`，也可以切换到同一 bad case 的另一份报告分别评价。
 
-![Session 中评价当前版本的归因报告](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/a210c18c31df7908cf32f2af12607fac4624d50b/plans/ui-prototype-v2/evidence/attribution-feedback/session-attribution.png)
+![Session 中评价当前版本的归因报告](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/af03bce2390672fea59eb277547ae007c00d65c6/plans/ui-prototype-v2/evidence/attribution-feedback/session-attribution.png)
 
 ### 2. 点踩后的补充面板
 
-选择「有误」即记录，关闭面板也保留这一票。用户可多选归因对象、问题分类、证据或推理方面的错误，填写预期结论、适用的分类和判断依据。图中评审人认为事件 `#31` 已验证原链接，事件 `#36` 显示链接由下游 `workflow` 截断，因此预期为「非该对象问题」。点赞后也可以补充认可的理由。
+选择「有误」即记录，直接关闭面板也会保留。可多选原因并补充预期结论和证据。截图里，评审人对「检索索引读取失败」选择了「证据不支持结论」，预期为「证据不足」。点赞后也可以补充认可的理由。
 
-![点踩后选填判错原因、预期结论和轨迹依据](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/a210c18c31df7908cf32f2af12607fac4624d50b/plans/ui-prototype-v2/evidence/attribution-feedback/feedback-detail.png)
+![点踩后选填判错原因、预期结论和轨迹依据](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/af03bce2390672fea59eb277547ae007c00d65c6/plans/ui-prototype-v2/evidence/attribution-feedback/feedback-detail.png)
 
 ### 3. 自进化 · 七步详情 · 第 4 步「对象归因」
 
 **点「准确」或「有误」都立即打开补充面板。** 面板随即显示评价的保存状态，原因与依据均为选填。写入失败可原地重试。关闭面板保留已记录的评价。
 
-![在对象归因列表点赞后立即打开补充面板](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/a210c18c31df7908cf32f2af12607fac4624d50b/plans/ui-prototype-v2/evidence/attribution-feedback/run-feedback-accurate.png)
+![在对象归因列表点赞后立即打开补充面板](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/af03bce2390672fea59eb277547ae007c00d65c6/plans/ui-prototype-v2/evidence/attribution-feedback/run-feedback-accurate.png)
 
 **点踩后可以勾选「从本次运行移出这条归因」。** 选项默认不勾选。点「保存并移出」后，本次 run 的聚类与后续迭代跳过该条归因。移出前直接关闭面板仍只记录点踩。同一票在 Session 和复用该报告的其他运行中回显，移出只对当前运行生效。
 
-![点踩后勾选移出本次运行，底部显示保存并移出](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/a210c18c31df7908cf32f2af12607fac4624d50b/plans/ui-prototype-v2/evidence/attribution-feedback/run-feedback-exclude.png)
+![点踩后勾选移出本次运行，底部显示保存并移出](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/af03bce2390672fea59eb277547ae007c00d65c6/plans/ui-prototype-v2/evidence/attribution-feedback/run-feedback-exclude.png)
 
-**在「本次聚类」列核对结果。** 示例有 4 份报告，1 份结论为「非该对象问题」，3 份可聚类。将 `BC-2417` 对 `deep-research` 的归因移出后，4 份报告都可回看，待聚类变为 2 份。名单锁定前可点「恢复」。改票与撤回评价分别独立记录，范围调整对本次运行的所有操作者生效。
+**在「本次聚类」列核对结果。** 示例共 10 条候选，4 条有归因报告，其中 3 条可聚类。移出 `BC-HC-024` 对 `deep-research` 的归因后，待聚类由 3 条变为 2 条。报告仍可打开，确认名单前可在该行点「恢复」。改票或撤回只更新个人评价，运行范围对本次运行的操作者共享。
 
-![第四步的已移出状态、恢复按钮和剩余两条的聚类确认](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/a210c18c31df7908cf32f2af12607fac4624d50b/plans/ui-prototype-v2/evidence/attribution-feedback/run-attribution.png)
+![第四步的已移出状态、恢复按钮和剩余两条的聚类确认](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/af03bce2390672fea59eb277547ae007c00d65c6/plans/ui-prototype-v2/evidence/attribution-feedback/run-attribution.png)
 
 ## 设计依据
 
@@ -80,7 +80,7 @@ github:
 | 人工判断 | 从服务端登录身份确定评价人。存赞/踩、结构化原因、人工预期结论和分类、可选说明、创建与更新时间。以「工作区 + 平台报告 ID + 报告版本 + 评价人」约束当前评价唯一，另记改票和撤回历史。 |
 | 本次运行的聚类输入 | 以工作区、run、候选记录和报告版本关联移出或恢复，保留操作者、时间、关联反馈与名单版本。候选规则原来是否命中、报告原文、个人评价分别留存。冻结时保存最终输入及版本。 |
 
-支持按 Skill/prompt 版本、赞踩、原因、上报来源与被归因对象筛选。例如按 `attribute-badcases@r12`、`workflow · discovery` 和「归因对象有误」找到样本，可一起读到当时的输出、人工预期与证据。缓存复用同一快照，重新归因产生的新版本独立收集反馈。
+支持按 Skill/prompt 版本、赞踩、原因、上报来源与被归因对象筛选。图中样本可以按 `attribute-badcases`、该报告的 prompt 内容哈希、`deep-research · self` 和「证据不支持结论」检索，并回读原报告和人工判断。缓存复用同一快照，重算生成的新版本独立收集反馈。
 
 ## 实施步骤
 
@@ -95,9 +95,9 @@ github:
 
 ## 独立验证
 
-在原型中，给 `BC-2417` 的 `deep-research` 报告点踩，先直接关闭，再补充预期结论。切换到七步详情查看同一行，刷新页面，再切换到 `workflow` 的独立报告。正式实现使用同一夹具执行 `pnpm test:api`、`pnpm test:db:mysql` 和 `pnpm test:e2e --pattern attribution-feedback`，核对响应与数据库样本。下列复核路径应纳入 CI。
+在原型中给 `BC-HC-024` 的 `AR-0901-002` 点踩，直接关闭，再次点击补充预期结论。在 Session 与第 4 步之间切换，刷新后核对同一票，再切换到另一份报告检验评价独立性。正式实现使用同一组用例执行 `pnpm test:api`、`pnpm test:db:mysql` 和 `pnpm test:e2e --pattern attribution-feedback`，核对响应与数据库样本。下列复核路径应纳入 CI。
 
-在七步列表分别点「准确」「有误」并直接关闭，检查一票落库且名单不变。再勾选移出 `BC-2417` 并保存，核对待聚类由 3 变为 2 后可以恢复。在另一个窗口先确认聚类，验证打开着的面板仍能保存反馈，冻结的成员与数量保持一致。
+在七步列表分别点「准确」「有误」并直接关闭，检查一票落库且名单不变。再勾选移出 `BC-HC-024` 并保存，核对待聚类由 3 变为 2 后可以恢复。在另一个窗口先确认聚类，验证打开着的面板仍能保存反馈，冻结的成员与数量保持一致。
 
 ## 验收标准
 
