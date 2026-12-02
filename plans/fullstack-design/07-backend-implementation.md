@@ -520,9 +520,9 @@ stateDiagram-v2
 
 ### 5.1.1 协作式暂停
 
-用户控制状态独立于执行状态：`running → pause_requested → paused → running`。控制服务统一暂停请求、检查点确认及继续入队。暂停先持久化意图，当前不可分的模型调用、Git 操作或提交操作可结束；worker 在阶段及批次边界保存产物并退出，不持有串行执行锁等待用户。确认暂停后不得开始新的外部副作用；其他 run 可以使用 worker。
+用户控制状态独立于执行状态：`running → pause_requested → paused → running`。控制服务统一暂停请求、检查点确认及继续入队。暂停事务先持久化意图，同时选出该 run 正在执行的 stage job 与 `attribution_batch` 子 job；事务提交后由进程内 runner 取消这些 task。取消沿当前 await 展开，`claude_cli`、git 子进程与 httpx 请求按各自清理路径收尾，handler 以 `yielded` 完成，`acknowledge` 随即确认 `paused`，不再等待 1800 秒级模型调用或 Git 推送自然结束。已提交、不可撤回的远端评测不取消，只继续观测。检查点保留为协作兜底；`complete`、`interrupt`、`acknowledge` 等终态收尾不被暂停取消吞掉，停机、lease 丢失与显式取消仍走 `interrupted`。确认暂停后不得开始新的外部副作用；其他 run 可以使用 worker。
 
-prepare、advance、apply/final、blocked sweeper、eval poller、重启恢复和清理统一检查控制状态。继续在行锁事务内检查现有 queued/running job，使用冻结快照、unit、轮次状态、候选提交与远端评测 ID 确定唯一后续工作。候选提交、推送和提交评测均沿用持久化产物，禁止因继续而重做。暂停不等价于 blocked 或 interrupted，终态竞争应保留真实执行结果。
+prepare、advance、apply/final、blocked sweeper、eval poller、重启恢复和清理统一检查控制状态。继续在行锁事务内检查现有 queued/running job，使用冻结快照、unit、轮次状态、候选提交与远端评测 ID 确定唯一后续工作。候选提交、推送和提交评测均沿用持久化产物，禁止因继续而重做。暂停取消只中止等待，不把 job 记为 `failed`/`interrupted`：job 以 `completed` 结束且 `result.yielded=true`；blocked 与暂停交错时保留真实执行结果。
 
 已提交评测暂停期间仍可由 poller 观测与落库，但不能 apply 或推进后续轮次；继续时先查询远端结果，再判定超时。暂停等待从本地评测等待预算扣除。暂停及待确认运行跨进程重启保留控制状态和工作区，已执行产物作为恢复依据；控制转换只在状态改变时发出持久化事件。
 

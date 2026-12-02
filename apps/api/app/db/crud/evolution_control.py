@@ -28,7 +28,26 @@ from app.utils.ids import new_id
 from app.utils.time import as_shanghai, now_shanghai
 
 ACTIVE_RUN = ("preparing", "running")
+ATTRIBUTION_JOB_KIND = "attribution_batch"
+# A prepare handler awaits its attribution child, so pausing must stop both.
+PAUSE_JOB_KINDS = (*EVOLUTION_JOB_KINDS, ATTRIBUTION_JOB_KIND)
+_JOB_STAGE = {
+    "evolution_prepare": "prepare",
+    "evolution_advance": "step",
+    "evolution_apply": "apply",
+    "evolution_finalize": "final",
+    "evolution_retry": "step",
+    ATTRIBUTION_JOB_KIND: "prepare",
+}
 type ControlEvent = Literal["run_pause_requested", "run_paused", "run_continued"]
+
+
+@dataclass(frozen=True)
+class ControlJob:
+    """One active job the pause transaction selected for cancellation."""
+
+    id: str
+    kind: str
 
 
 @dataclass(frozen=True)
@@ -36,6 +55,7 @@ class ControlChange:
     run: EvolutionRunRecord
     events: tuple[RunEventRecord, ...] = ()
     job_id: str | None = None
+    active_jobs: tuple[ControlJob, ...] = ()
 
 
 async def _locked_run(
@@ -60,6 +80,7 @@ async def _audit(
     events: tuple[ControlEvent, ...],
     actor: str | None,
     job_id: str | None = None,
+    pause_jobs: tuple[ControlJob, ...] = (),
 ) -> ControlChange:
     messages = {
         "run_pause_requested": "已请求暂停",
@@ -69,6 +90,13 @@ async def _audit(
     seq = await next_run_event_sequence(session, run.id)
     records = []
     for offset, event in enumerate(events):
+        payload: dict[str, Any] = {"actor": actor}
+        if event == "run_pause_requested" and pause_jobs:
+            payload.update(
+                jobIds=[job.id for job in pause_jobs],
+                jobKinds=sorted({job.kind for job in pause_jobs}),
+                jobStages=sorted({_JOB_STAGE.get(job.kind, "step") for job in pause_jobs}),
+            )
         records.append(
             await insert_run_event(
                 session,
@@ -80,12 +108,12 @@ async def _audit(
                     "level": "info",
                     "stage": "step",
                     "message": messages[event],
-                    "payload": {"actor": actor},
+                    "payload": payload,
                     "created_at": now_shanghai(),
                 },
             )
         )
-    return ControlChange(run, tuple(records), job_id)
+    return ControlChange(run, tuple(records), job_id, pause_jobs)
 
 
 async def _active(session: AsyncSession, run_id: str) -> str | None:
@@ -102,6 +130,22 @@ async def _active(session: AsyncSession, run_id: str) -> str | None:
     ).scalar_one_or_none()
 
 
+async def _active_pause_jobs(session: AsyncSession, run_id: str) -> tuple[ControlJob, ...]:
+    """Select every active stage and attribution job a pause must cancel."""
+    rows = (
+        await session.execute(
+            select(job_runs.c.id, job_runs.c.kind)
+            .where(
+                job_runs.c.ref_id == run_id,
+                job_runs.c.kind.in_(PAUSE_JOB_KINDS),
+                job_runs.c.status.in_(ACTIVE_JOB_STATUSES),
+            )
+            .order_by(job_runs.c.created_at, job_runs.c.id)
+        )
+    ).all()
+    return tuple(ControlJob(id=row.id, kind=row.kind) for row in rows)
+
+
 def _conflict(run: EvolutionRunRecord) -> AppError:
     return AppError(
         status_code=409,
@@ -111,13 +155,19 @@ def _conflict(run: EvolutionRunRecord) -> AppError:
     )
 
 
-async def _retire_queued(session: AsyncSession, run_id: str, now: datetime) -> None:
+async def _retire_queued(
+    session: AsyncSession,
+    run_id: str,
+    now: datetime,
+    *,
+    kinds: tuple[str, ...] = EVOLUTION_JOB_KINDS,
+) -> None:
     """Fence pending worker callbacks before exposing an acknowledged pause."""
     await session.execute(
         update(job_runs)
         .where(
             job_runs.c.ref_id == run_id,
-            job_runs.c.kind.in_(EVOLUTION_JOB_KINDS),
+            job_runs.c.kind.in_(kinds),
             job_runs.c.status == "queued",
         )
         .values(
@@ -225,30 +275,36 @@ class EvolutionControlRepository:
             if run.control_state != "running":
                 return ControlChange(run)
             now = now_shanghai()
-            await _retire_queued(session, run_id, now)
-            active = await _active(session, run.id)
+            await _retire_queued(session, run_id, now, kinds=PAUSE_JOB_KINDS)
+            active_jobs = await _active_pause_jobs(session, run.id)
             await session.execute(
                 update(evolution_runs)
                 .where(evolution_runs.c.id == run_id)
                 .values(
-                    control_state="pause_requested" if active else "paused",
+                    control_state="pause_requested" if active_jobs else "paused",
                     pause_requested_at=now,
-                    paused_at=None if active else now,
+                    paused_at=None if active_jobs else now,
                     paused_by=actor,
                 )
             )
             events: tuple[ControlEvent, ...] = (
-                ("run_pause_requested",) if active else ("run_pause_requested", "run_paused")
+                ("run_pause_requested",) if active_jobs else ("run_pause_requested", "run_paused")
             )
-            return await _audit(session, await _locked_run(session, run_id), events, actor)
+            return await _audit(
+                session,
+                await _locked_run(session, run_id),
+                events,
+                actor,
+                pause_jobs=active_jobs,
+            )
 
     async def acknowledge(self, run_id: str) -> ControlChange | None:
         async with self._database.transaction() as session:
             run = await _locked_run(session, run_id)
             if run.control_state != "pause_requested" or run.status not in ACTIVE_RUN:
                 return None
-            await _retire_queued(session, run_id, now_shanghai())
-            if not await _active(session, run.id):
+            await _retire_queued(session, run_id, now_shanghai(), kinds=PAUSE_JOB_KINDS)
+            if not await _active_pause_jobs(session, run.id):
                 await session.execute(
                     update(evolution_runs)
                     .where(evolution_runs.c.id == run_id)

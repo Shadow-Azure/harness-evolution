@@ -25,6 +25,8 @@ scope:
   - apps/web/src/pages/evolution/**
   - plans/fullstack-design/05-api-design.md
   - plans/fullstack-design/07-backend-implementation.md
+  - plans/ui-prototype-v2/harness-evolution.html
+  - plans/2026-12-*-pr*-review.md
 adr: []
 github:
   number: 727
@@ -171,7 +173,7 @@ github:
 
 - 依赖：bugfix-02（暂停/继续与检查点）、bugfix-11（lease/heartbeat/drain）；bugfix-49 的启动恢复路径是取消后兜底的依据。三者均已 done。
 - 关联但不依赖：#583（部署侧子进程被杀的分类）与 #691（run 级取消入口）；本 issue 只改暂停确认时机，不实现取消功能，也不改部署 unit。
-- 交付边界：`service/jobs.py`、`service/evolution/**`、`db/crud/evolution_control.py`、`third_party_api/ai_agent/**`、`third_party_api/git/**`、对应测试、`apps/web/src/pages/evolution/**` 的暂停文案，以及 05/07 设计与 Agent Note。
+- 交付边界：`service/jobs.py`、`service/evolution/**`、`db/crud/evolution_control.py`、`third_party_api/ai_agent/**`、`third_party_api/git/**`、对应测试、`apps/web/src/pages/evolution/**` 的暂停文案，05/07 设计、UI 原型中的暂停文案与 Agent Note；检视文档按 [docs/review.md](../../../docs/review.md) 落 `plans/`。
 - 不改数据库 schema、冻结输入、评测平台、部署流水线或外部评测的暂停能力；不引入 anyio/trio 等新依赖，使用标准库 `asyncio`。
 - 当前执行器是单进程本地 worker，暂停取消通过进程内 task 通知即可；若未来改为多进程/CI executor，需要把「取消」改为可跨进程传递的持久信号并增加轮询兜底，不在本次范围。
 

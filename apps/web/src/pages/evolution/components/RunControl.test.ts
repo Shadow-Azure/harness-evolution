@@ -18,11 +18,15 @@ const running = {
   canPause: true, canResume: false,
 };
 const paused = { ...running, controlState: "paused" as const, canPause: false, canResume: true };
-function render(run = running as typeof running | typeof paused, canManage = true) {
+function render(
+  run = running as typeof running | typeof paused,
+  canManage = true,
+  operationLabel?: string,
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const invalidation = vi.spyOn(queryClient, "invalidateQueries");
   const wrapper = mount(RunControl, {
-    props: { wid: "ws-1", run, canManage },
+    props: { wid: "ws-1", run, canManage, operationLabel },
     global: { plugins: [[VueQueryPlugin, { queryClient }]] },
   });
   return { wrapper, invalidation };
@@ -31,18 +35,30 @@ function render(run = running as typeof running | typeof paused, canManage = tru
 describe("RunControl", () => {
   beforeEach(() => vi.resetAllMocks());
 
-  it("uses the acknowledged state and disables duplicate pause requests", async () => {
+  it("uses the acknowledged state and names the operation being interrupted", async () => {
     let accept!: (value: EvolutionRunControl) => void;
     vi.mocked(pauseEvolutionRun).mockImplementation(() => new Promise(resolve => { accept = resolve; }));
-    const { wrapper, invalidation } = render();
+    const { wrapper, invalidation } = render(running, true, "生成 patch");
     await wrapper.get("button").trigger("click");
     expect(wrapper.get("button").attributes("disabled")).toBeDefined();
     expect(pauseEvolutionRun).toHaveBeenCalledWith("ws-1", "run-1");
     accept({ ...running, controlState: "pause_requested", canPause: false });
     await flushPromises();
-    expect(wrapper.text()).toContain("等待当前操作结束");
+    expect(wrapper.text()).toContain("正在中断：生成 patch…");
+    expect(wrapper.text()).not.toContain("等待当前操作结束");
     expect(wrapper.text()).not.toContain("继续执行");
     expect(invalidation).toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("falls back to a generic operation label when none is known", async () => {
+    vi.mocked(pauseEvolutionRun).mockResolvedValue({
+      ...running, controlState: "pause_requested", canPause: false,
+    });
+    const { wrapper } = render();
+    await wrapper.get("button").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("正在中断：当前操作…");
     wrapper.unmount();
   });
 

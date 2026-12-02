@@ -25,6 +25,8 @@ scope:
   - apps/web/src/pages/evolution/**
   - plans/fullstack-design/05-api-design.md
   - plans/fullstack-design/07-backend-implementation.md
+  - plans/ui-prototype-v2/harness-evolution.html
+  - plans/2026-12-*-pr*-review.md
 adr: []
 github:
   number: 727
@@ -171,7 +173,7 @@ Mature systems do not make a long operation poll a pause flag on its own; they *
 
 - Dependencies: bugfix-02 (pause/resume and `checkpoint`s) and bugfix-11 (lease/heartbeat/drain); the startup recovery path from bugfix-49 is the fallback after cancellation. All three are done.
 - Related but not dependencies: #583 (classification of a child process killed by deploy) and #691 (run-level cancel entry). This issue changes only when pause is confirmed; it does not implement cancel and does not change the deployment unit.
-- Delivery boundary: `service/jobs.py`, `service/evolution/**`, `db/crud/evolution_control.py`, `third_party_api/ai_agent/**`, `third_party_api/git/**`, the corresponding tests, the pause copy in `apps/web/src/pages/evolution/**`, and the 05/07 design plus the Agent Note.
+- Delivery boundary: `service/jobs.py`, `service/evolution/**`, `db/crud/evolution_control.py`, `third_party_api/ai_agent/**`, `third_party_api/git/**`, the corresponding tests, the pause copy in `apps/web/src/pages/evolution/**`, the 05/07 design, the pause copy in the UI prototype, and the Agent Note; the review document lands in `plans/` per [docs/review.md](../../../docs/review.en.md).
 - No database schema, frozen-input, evaluation-platform, deployment-pipeline or external-evaluation pause changes; no new anyio/trio dependency; use the standard library `asyncio`.
 - The current executor is a single-process local worker, so pause cancellation can be an in-process task notification. If the executor later becomes multi-process or CI-based, cancellation must become a durable cross-process signal with polling fallback; that is out of scope here.
 
