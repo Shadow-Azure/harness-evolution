@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import and_, func, or_, select
 
 from app.db.base import Database
+from app.db.crud.candidate_sources import report_label_expression
 from app.db.crud.evolution_targets import EvolutionObjectType
 from app.db.crud.read_scope import WorkspaceReadScope
 from app.db.models.domain import (
@@ -48,6 +49,7 @@ class WindowCaseRecord:
     bad_case_agent_id: str | None
     created_at: datetime
     trigger_line: int | None = None
+    label: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,26 +128,28 @@ class PotentialRepository:
         Legacy catalog-sync rows may carry an out-of-contract type; excluding
         them keeps the potential denominator identical to the overview definition.
         """
-        statement = (
-            select(
-                bad_cases.c.bad_case_id,
-                bad_cases.c.bad_case_session_id,
-                bad_cases.c.bad_case_type,
-                bad_cases.c.object_name,
-                bad_cases.c.object_type,
-                bad_cases.c.bad_case_agent_id,
-                bad_cases.c.created_at,
-                bad_cases.c.trigger_line,
-            )
-            .where(
-                WorkspaceReadScope.for_workspace(workspace_id).case_condition(),
-                bad_cases.c.created_at >= window_start,
-                bad_cases.c.created_at < window_end,
-                bad_cases.c.bad_case_type.in_(("self", "discovery")),
-            )
-            .order_by(bad_cases.c.created_at, bad_cases.c.bad_case_id)
-        )
         async with self._database.session() as session:
+            label = report_label_expression(session)
+            statement = (
+                select(
+                    bad_cases.c.bad_case_id,
+                    bad_cases.c.bad_case_session_id,
+                    bad_cases.c.bad_case_type,
+                    bad_cases.c.object_name,
+                    bad_cases.c.object_type,
+                    bad_cases.c.bad_case_agent_id,
+                    bad_cases.c.created_at,
+                    bad_cases.c.trigger_line,
+                    label.label("label"),
+                )
+                .where(
+                    WorkspaceReadScope.for_workspace(workspace_id).case_condition(),
+                    bad_cases.c.created_at >= window_start,
+                    bad_cases.c.created_at < window_end,
+                    bad_cases.c.bad_case_type.in_(("self", "discovery")),
+                )
+                .order_by(bad_cases.c.created_at, bad_cases.c.bad_case_id)
+            )
             rows = (await session.execute(statement)).mappings().all()
         return tuple(
             WindowCaseRecord(
@@ -159,6 +163,7 @@ class PotentialRepository:
                 ),
                 created_at=as_shanghai(row["created_at"]),
                 trigger_line=row["trigger_line"],
+                label=str(row["label"]) if row["label"] is not None else None,
             )
             for row in rows
         )

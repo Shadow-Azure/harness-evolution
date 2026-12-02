@@ -309,16 +309,27 @@ function openRules(item: TargetOverviewItem | TargetOverviewDisabledItem) {
   const policy = target.candidatePolicy;
   ruleDraft.value = {
     mode: policy?.mode ?? "default",
-    rules: (policy?.rules ?? []).map((rule) => ({ ...rule, types: [...rule.types] })),
+    rules: (policy?.rules ?? []).map((rule) => ({
+      ...rule,
+      types: [...rule.types],
+      ...(rule.labels ? { labels: [...rule.labels] } : {}),
+    })),
   };
   ruleError.value = "";
   ruleTarget.value = target;
 }
+const rulesInvalid = computed(() => {
+  const draft = ruleDraft.value;
+  if (draft.mode === "default") return false;
+  return !draft.rules?.length || draft.rules.some((rule) =>
+    !rule.name || !rule.types.length || rule.labels?.length === 0);
+});
 async function saveRules() {
   if (!ruleTarget.value || ruleSaving.value) return;
   const policy = ruleDraft.value.mode === "default" ? { mode: "default", rules: [] } : ruleDraft.value;
-  if (policy.mode !== "default" && (!policy.rules?.length || policy.rules.some((rule) => !rule.name || !rule.types.length))) {
-    ruleError.value = "请选择来源名称和上报类型。";
+  if (policy.mode !== "default" && (!policy.rules?.length || policy.rules.some((rule) =>
+    !rule.name || !rule.types.length || rule.labels?.length === 0))) {
+    ruleError.value = "请选择来源名称、上报类型，并至少保留一个标签。";
     return;
   }
   ruleSaving.value = true;
@@ -762,6 +773,7 @@ watch(
           v-if="canManage"
           type="primary"
           :loading="ruleSaving"
+          :disabled="ruleSaving || rulesInvalid"
           @click="saveRules"
         >
           保存候选规则

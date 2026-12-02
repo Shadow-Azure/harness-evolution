@@ -34,6 +34,7 @@ from app.db.models.domain import (
 )
 from app.db.models.workspace import workspaces
 from app.main import create_app
+from app.service.evolution.candidate_policy import CandidatePolicy
 from app.service.evolution.potential import (
     ATTRIBUTION_ENGINE,
     POLICY_VERSION,
@@ -89,6 +90,7 @@ class Harness:
         target_version: str = TARGET_VERSION,
         window_from: date | None = None,
         window_to: date | None = None,
+        candidate_policy: CandidatePolicy | None = None,
     ) -> MatchCondition:
         """Build a match condition with the same day boundaries as production."""
         start, end = window_day_boundaries(
@@ -104,6 +106,7 @@ class Harness:
             target_revision=resolved_revision,
             window_start=start,
             window_end=end,
+            candidate_policy=candidate_policy,
         )
 
 
@@ -341,6 +344,7 @@ async def seed_case(
     object_version: str | None = TARGET_VERSION,
     agent_id: str | None = None,
     created_at: datetime = NOW,
+    label: str | None = None,
 ) -> None:
     """Insert one reported bad case."""
     async with database.transaction() as session:
@@ -356,6 +360,7 @@ async def seed_case(
                 bad_case_agent_id=agent_id,
                 title=f"case {case_id}",
                 bad_case_description=f"reason {case_id}",
+                catalog_label=label,
                 created_at=created_at,
                 updated_at=created_at,
             ),

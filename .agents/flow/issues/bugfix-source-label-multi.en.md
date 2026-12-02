@@ -10,12 +10,16 @@ depends: []
 priority: P2
 status: in-progress
 scope:
-  - plans/ui-prototype-v2/**
+  - apps/api/**
+  - apps/web/**
+  - packages/contracts/**
+  - plans/**
+  - tests/**
   - .agents/flow/issues/bugfix-source-label-multi*
-  - .agents/flow/issues/bugfix-candidate-rule-entry*
   - .agents/notes/proposed/feature/2026-12-02-candidate-source-label-multi*
+  - .agents/notes/implemented/feature/2026-12-02-candidate-source-label-multi*
 adr:
-  - ../../notes/proposed/feature/2026-12-02-candidate-source-label-multi.md
+  - ../../notes/implemented/feature/2026-12-02-candidate-source-label-multi.md
 github:
   number: 723
   url: https://github.com/Shadow-Azure/harness-evolution/issues/723
@@ -33,7 +37,7 @@ Here "label" means the bad case's report label (`catalog_label` / `metaData.labe
 - A new rule selects all these labels (including unlabelled) by default; label selection is a dropdown multi-select with search, select-all/clear and per-label toggling, and must keep at least one.
 - Save labels into the candidate rule and apply them to candidate matching; no label setting means all, compatible with existing policies.
 - Filter the right-hand "bad cases already reported by this source" preview by the rule labels; remove the separate second label filter so two states cannot diverge.
-- Deliver only the prototype, design note, issue and Agent Note; production frontend and backend implementation follows in a later issue.
+- Also deliver the production implementation: labels are saved into candidate rules, participate in candidate matching, and the production dialog provides the dropdown multi-select and preview following; the prototype remains the design reference.
 
 ## Current state
 
@@ -69,50 +73,51 @@ Here "label" means the bad case's report label (`catalog_label` / `metaData.labe
 
 - Data: add `labels: list[str | None] | None = None` to `SourceRule`. `None` means all labels (including unlabelled; the default and backward-compatible value); `[]` means none selected (rejected on save); an explicit list stores `catalog_label` / `metaData.label` values, with `None` representing unlabelled. Labels match exactly and case-sensitively, consistent with the preview endpoint.
 - Contract: the candidate-policy JSON gains `labels`; no database migration is needed (the policy lives in a JSON column). Update the Pydantic model, OpenAPI and generated types. `policy_version` serializes with `None` labels excluded so existing policies keep their version hash; explicit labels change the version and historical runs keep their own policy snapshot.
-- Matching: reuse the `_report_label` expression; `labels is None` adds no condition; otherwise filter by `label.in_(non-null labels)` or `label.is_(None)` when the list contains `None`. `types`, `relation` and source-object identity stay unchanged.
+- Matching: reuse the `report_label_expression` expression; `labels is None` adds no condition; otherwise filter by `label.in_(non-null labels)` or `label.is_(None)` when the list contains `None`. `types`, `relation` and source-object identity stay unchanged.
 - UI: the source object remains single-select. After it is selected, the source card uses a dropdown multi-select for that object's labels (including unlabelled and counts) for the current window and report types, all selected by default. The trigger stays one line and reads "all labels" or "N labels selected"; the popover has a search field, a checkbox list with select-all/clear at the bottom, and a capped scrolling area, so more labels do not grow the card. Switching the source object or report types resets to all for the new set. The right-hand preview filters by the rule labels and keeps only the type filter; the old label filter row becomes a read-only summary to avoid two sources of truth.
 - Compatibility: policies without `labels` read as `None` and behave as today. An explicit subset does not automatically include labels added later; keep "select all" (`None`) to include everything dynamically.
 - Rejected: multi-select the source names. That changes the source-object set, not the label dimension, and does not match "select an object, then select that object's labels"; a frontend-only preview filter also fails because candidate matching would not change; a separate label-vocabulary endpoint is unnecessary because the preview endpoint already returns labels.
 
 ## Implementation
 
-- Prototype `plans/ui-prototype-v2/harness-evolution.html`:
-  - Add a `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after` demo; `variant=before` backfills the current-implementation baseline.
-  - Before: single source name and a multi-select preview label filter (all / review / tool-use / unlabelled).
-  - After: single source name; the source card gains a "label" dropdown multi-select with all selected by default, a trigger reading "all labels / N selected", search, select-all/clear, per-label counts, a capped scrolling list and at-least-one validation; switching the source or report types resets to all. The right-hand preview filters by the rule labels, and the label row becomes a read-only "label: all / subset" summary with "adjust in the source rule".
-  - The save demo reports the saved label scope; it does not call the backend.
-- Design note `plans/ui-prototype-v2/design-v2.md`: record the source-card label multi-select, all-selected default, preview following the rule and the read-only summary.
-- Add the issue triple and a proposed Agent Note; place capture evidence and a re-runnable `capture.mjs` under `plans/ui-prototype-v2/evidence/candidate-source-labels/`.
-- Do not change `apps/**`, `packages/contracts/**`, the database or matching.
+- Prototype (already merged via #725): `plans/ui-prototype-v2/harness-evolution.html`'s `demo=candidate-labels` provides both the `variant=before` baseline and the `variant=after` label-dropdown design; `design-v2.md` §5.3 records the source-card label multi-select, all-selected default, preview following the rule and the read-only summary.
+- Production contract: `apps/api/app/service/evolution/candidate_policy.py` adds `labels: list[str | None] | None` to `SourceRule`; `None` means all and `[]` is rejected by Pydantic `min_length=1`. `policy_version` excludes `None` labels, keeping existing hashes and cache keys stable. The candidate-policy API and generated types follow the regenerated FastAPI OpenAPI.
+- Matching: `apps/api/app/db/crud/candidate_sources.py` exports `report_label_expression`; `potential.py` reads the window case label and filters a source-rule hit by the explicit labels. Rule identity includes the label list, so `normalize_sources` no longer merges rules that differ only by labels.
+- Preview endpoint: `candidate-source-reports` returns `labelCounts` (including unlabelled and counts) while reusing the existing `labels`/`unlabelled` query semantics.
+- Frontend: `CandidateRules.vue` implements the one-line trigger, searchable checkbox list, select-all/clear, per-label toggling, capped scrolling, source/type reset and at-least-one validation; the right-hand preview requests by the rule labels, the old label filter row becomes a read-only summary, and an empty selection stops the preview with a notice.
+- Tests: API coverage for the contract, version hash, rule dedupe, labelled/unlabelled matching, `combined` and `custom` semantics, endpoint read-back and `labelCounts`; web component coverage for the all-selected default, search, per-label toggling, clear/select-all, reset and preview following.
+- Move the Agent Note to `implemented/feature/2026-12-02-candidate-source-label-multi.md` and add the implemented facts.
+- No database schema change: policies stay in a JSON column, and old rows without `labels` mean all.
 
 ## Implementation steps
 
-1. Backfill the single source and right-hand preview label filter from the current implementation and capture the before baseline.
-2. Implement the source-card label dropdown multi-select, all-selected default, search, select-all/clear, source/type reset and validation; make the preview filter by the rule labels with a read-only summary.
-3. Capture the after state at the same viewport, theme and data state; check 1280px and 1440px for overflow.
-4. Add the design note, Agent Note, issue body and screenshots; run the documentation, flow and gate self-tests.
+1. The prototype and design note already merged via #725; this implementation follows their visual and interaction contract.
+2. Change the API first: `SourceRule`, the label expression, matching and version serialization, with contract and matcher tests.
+3. Regenerate OpenAPI and generated types; implement the label dropdown, all-selected default and preview-follows-rule behavior on the frontend.
+4. Add web component tests and an integration smoke test; run the API/web/contract/docs/flow gates.
+5. Put screenshots and smoke conclusions in the PR description instead of the repository; close the issue through the flow after merge.
 
 ## Dependencies and boundary
 
 - Depends on [#625](https://github.com/Shadow-Azure/harness-evolution/issues/625), which already provides per-target candidate sources, per-source reports and label reads; the preview endpoint already has `labels`/`unlabelled`.
-- Boundary: only the prototype, design note, issue and Agent Note; no production frontend/backend, API, migration, matcher or historical-data change.
-- Non-goals: do not change single-source selection, report types, trace relation or exact label matching; do not redesign the entry, charts or run detail.
+- Boundary: this issue lands the production frontend/backend and contract; it does not change database migrations, single-source selection, report types, trace relation or historical data.
+- Non-goals: do not change exact label matching; do not redesign the entry, charts or run detail.
 
 ## Verification
 
 ```sh
 node plans/ui-prototype-v2/evidence/candidate-source-labels/capture.mjs before
 node plans/ui-prototype-v2/evidence/candidate-source-labels/capture.mjs after
-pnpm lint:docs
-pnpm verify:flow
-pnpm verify:docs
-pnpm test:gates
+pnpm test:api tests/m10-02-potential-matcher
+pnpm test:web
+pnpm typecheck:api && pnpm typecheck:web && pnpm lint:api && pnpm lint:web
+pnpm contract:check
+pnpm verify:flow && pnpm lint:docs && pnpm verify:docs && pnpm test:gates
 ```
 
-- `capture.mjs` writes same-viewport, same-theme, same-data before/after PNGs; before is the prototype baseline backfilled from the implementation, after is the label multi-select design.
-- Open `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`: with claude-code the labels start at 8/8 (review 2, tool-use 2, security / perf / docs / test / ux 1 each, unlabelled 1) and the right side shows 10 reports; the dropdown shows a searchable checkbox list, and eight options scroll inside 150px. Deselecting review changes the count to 7/8 and the right side to 8 reports; clearing disables save with an at-least-one message; select-all restores 10; searching `re` keeps only review.
+- Open the candidate-rules dialog: with claude-code the labels start at 8/8 (review 2, tool-use 2, security / perf / docs / test / ux 1 each, unlabelled 1) and the right side shows 10 reports; deselecting review changes the count to 7/8 and the right side to 8 reports; clearing disables save with an at-least-one message; select-all restores 10; searching `re` keeps only review.
 - Switching the source to Explore resets labels to review / tool-use / unlabelled, all selected, and the right side shows 3 reports; deselecting discovery narrows the label set and the right side together.
-- Before: the right-hand "label" filter can multi-select the preview, but the source card has no label field, so saving carries no labels.
+- After saving an explicit subset and reopening, the subset reads back; a legacy policy (without `labels`) reads back `labels: null` and keeps the previous candidate scope.
 - At 1280px and 1440px the dialog does not overflow horizontally; the source card and report list scroll; label checkboxes and select-all/clear are keyboard focusable.
 
 ## Acceptance
@@ -121,8 +126,8 @@ pnpm test:gates
 - Labels are saved into the rule; no setting equals all, existing policies need no migration; an explicit subset applies to candidate matching and the preview.
 - Switching the source object or report types resets labels to all for the new set instead of keeping the previous object's labels.
 - The right-hand preview filters by the rule labels and keeps only the type filter; the label row is a read-only summary, with no second savable label state.
-- Before/after captures share viewport, theme and data state and label the baseline; production implementation is untouched.
-- `pnpm lint:docs`, `pnpm verify:flow`, `pnpm verify:docs` and `pnpm test:gates` pass, and the prototype has no console errors.
+- Before/after captures share viewport, theme and data state and label the baseline; smoke screenshots and the prototype comparison live in the PR description.
+- API, web, contract, docs and flow gates pass, and the prototype has no console errors.
 
 ## Gates and CI
 
@@ -130,7 +135,8 @@ pnpm test:gates
 - `pnpm lint:docs`: bilingual pairing, structural mirror and links for the issue and Agent Note.
 - `pnpm verify:docs`: document structure, dead links and pairing record.
 - `pnpm test:gates`: gate-script self-tests (scripts unchanged, expected green).
-- The capture script needs local Chrome; CI runs the documentation and flow gates, not the screenshots.
+- `pnpm test:api`, `pnpm test:web`, `pnpm typecheck:api`, `pnpm typecheck:web`, `pnpm lint:api`, `pnpm lint:web` and `pnpm contract:check`.
+- The capture script needs local Chrome; CI runs the code, contract, documentation and flow gates, not the screenshots.
 
 ## Non-goals
 

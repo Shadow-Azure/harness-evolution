@@ -30,6 +30,7 @@ async def test_report_source_and_later_target(preview_api: PreviewApi) -> None:
     )
     rule = {"kind": "skill", "name": "A", "types": ["self"], "relation": "after"}
     policy = {"mode": "custom", "rules": [rule]}
+    exposed = {"mode": "custom", "rules": [{**rule, "labels": None}]}
     body = {
         "members": [
             {"objectType": "skill", "objectName": "D", "subDir": "d"},
@@ -54,7 +55,7 @@ async def test_report_source_and_later_target(preview_api: PreviewApi) -> None:
     created = await client.post(
         base + "/targets", json={**body, "candidatePolicy": duplicates}, headers=api.admin
     )
-    assert created.status_code == 201 and created.json()["candidatePolicy"] == policy
+    assert created.status_code == 201 and created.json()["candidatePolicy"] == exposed
     url = base + "/targets/" + created.json()["id"] + "/candidate-policy"
     assert (await client.put(url, json=missing, headers=api.reader)).status_code == 403
     assert (await client.put(url, json=missing, headers=api.admin)).status_code == 422
@@ -81,6 +82,10 @@ async def test_report_source_and_later_target(preview_api: PreviewApi) -> None:
     any_order = {**both, "relation": "any"}
     legacy = {"mode": "custom", "rules": [reversed_types, rule, both, any_order, rule]}
     unique = {"mode": "custom", "rules": [both, rule, any_order]}
+    unique_exposed = {
+        "mode": "custom",
+        "rules": [{**item, "labels": None} for item in [both, rule, any_order]],
+    }
     target_id = created.json()["id"]
     async with api.database.transaction() as tx:
         await tx.execute(
@@ -90,10 +95,11 @@ async def test_report_source_and_later_target(preview_api: PreviewApi) -> None:
         )
     listing = (await client.get(base + "/targets", headers=api.reader)).json()
     assert (
-        next(row for row in listing["items"] if row["id"] == target_id)["candidatePolicy"] == unique
+        next(row for row in listing["items"] if row["id"] == target_id)["candidatePolicy"]
+        == unique_exposed
     )
     edited = await client.put(url, json=legacy, headers=api.admin)
-    assert edited.status_code == 200 and edited.json() == unique
+    assert edited.status_code == 200 and edited.json() == unique_exposed
     async with api.database.session() as tx:
         assert (
             await tx.scalar(
