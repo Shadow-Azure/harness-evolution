@@ -53,7 +53,7 @@ async def finalized_state(tmp_path: Any) -> AsyncIterator[tuple[Any, ...]]:
             "mode": "full",
             "engine_key": "full",
             "eval_config": {},
-            "target_config_id": None,
+            "evolution_object_id": None,
             "target_type": "skill",
             "target_name": "synthetic-review",
             "target_version": "synthetic-1",

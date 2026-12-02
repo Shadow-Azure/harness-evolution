@@ -723,7 +723,7 @@ async def test_target_routes_preserve_admin_and_error_envelopes(
                 mode="full",
                 engine_key="full",
                 eval_config={},
-                target_config_id=target.id,
+                evolution_object_id=target.id,
                 target_type="skill",
                 target_name=target.object_name,
                 target_version="v1",
@@ -829,7 +829,7 @@ async def test_target_delete_allows_history_and_clears_only_the_fk(
                 mode="full",
                 engine_key="full",
                 eval_config={},
-                target_config_id=target_id,
+                evolution_object_id=target_id,
                 target_type="skill",
                 target_name="deep-research",
                 target_version="v1",
@@ -856,7 +856,7 @@ async def test_target_delete_allows_history_and_clears_only_the_fk(
     async with target_http.database.session() as session:
         target_config_id: str | None = (
             await session.execute(
-                select(evolution_runs.c.target_config_id).where(
+                select(evolution_runs.c.evolution_object_id).where(
                     evolution_runs.c.id == "target-history-run",
                 ),
             )

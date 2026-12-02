@@ -7,14 +7,13 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
-from sqlalchemy import func, select, text
+from sqlalchemy import MetaData, Table, func, select, text
 
 from alembic import command
 from app.config import DatabaseDialect, Settings
 from app.db.base import Database
 from app.db.crud.evolution import EvolutionRepository
 from app.db.crud.evolution_targets import (
-    EvolutionTargetMemberConflict,
     EvolutionTargetMemberRecord,
     EvolutionTargetRepository,
 )
@@ -96,10 +95,10 @@ def _write(*names: str) -> EvolutionTargetWrite:
 
 
 @pytest.mark.asyncio
-async def test_repository_round_trips_members_and_rejects_cross_config_duplicates(
+async def test_repository_round_trips_members_and_allows_cross_object_reuse(
     tmp_path: Path,
 ) -> None:
-    """One configuration stores N members and a member may belong to only one."""
+    """One object stores N members and a member may belong to several objects."""
     database = create_database(_settings(tmp_path))
     await database.start()
     await upgrade_database(database)
@@ -138,27 +137,31 @@ async def test_repository_round_trips_members_and_rejects_cross_config_duplicate
         found = await repository.find_all("skill", "code-review")
         assert [row.id for row in found] == [created.id]
 
-        with pytest.raises(EvolutionTargetMemberConflict):
-            await repository.insert(
-                {
-                    "repo_url": "https://git.example.com/other.git",
-                    "default_ref": "main",
-                    "validation_project_id": "val",
-                    "test_project_id": "test",
-                    "primary_metric_key": "resolved_rate",
-                    "enabled": True,
-                    "object_type": "skill",
-                    "object_name": "code-review",
-                    "sub_dir": "skills/code-review",
-                    "members": [
-                        {
-                            "object_type": "skill",
-                            "object_name": "code-review",
-                            "sub_dir": "skills/code-review",
-                        },
-                    ],
-                },
-            )
+        reused = await repository.insert(
+            {
+                "repo_url": "https://git.example.com/other.git",
+                "default_ref": "main",
+                "validation_project_id": "val",
+                "test_project_id": "test",
+                "primary_metric_key": "resolved_rate",
+                "enabled": True,
+                "object_type": "skill",
+                "object_name": "code-review",
+                "sub_dir": "skills/code-review",
+                "members": [
+                    {
+                        "object_type": "skill",
+                        "object_name": "code-review",
+                        "sub_dir": "skills/code-review",
+                    },
+                ],
+            },
+        )
+        assert reused.id != created.id
+        assert {row.id for row in await repository.find_all("skill", "code-review")} == {
+            created.id,
+            reused.id,
+        }
 
         updated = await repository.update(
             created.id,
@@ -190,9 +193,17 @@ async def test_repository_round_trips_members_and_rejects_cross_config_duplicate
             "deep-research",
             "writer",
         ]
-        assert await repository.find_all("skill", "code-review") == ()
+        assert [row.id for row in await repository.find_all("skill", "code-review")] == [reused.id]
 
         assert await repository.delete(created.id) is True
+        async with database.session() as session:
+            remaining: list[str] = list(
+                (await session.execute(select(evolution_target_members.c.target_id)))
+                .scalars()
+                .all(),
+            )
+        assert remaining == [reused.id]
+        assert await repository.delete(reused.id) is True
         async with database.session() as session:
             count = (
                 await session.execute(
@@ -247,7 +258,7 @@ async def test_run_repository_snapshots_targets(tmp_path: Path) -> None:
                 "mode": "full",
                 "engine_key": "full",
                 "eval_config": {},
-                "target_config_id": None,
+                "evolution_object_id": None,
                 "target_type": "skill",
                 "target_name": "deep-research",
                 "target_version": "v2.4.0",
@@ -327,6 +338,10 @@ async def test_migration_backfills_members_and_run_targets(
     await database.start()
     try:
         await asyncio.to_thread(command.upgrade, alembic_config(database), "0034")
+        async with database.engine.connect() as connection:
+            legacy_runs = await connection.run_sync(
+                lambda sync: Table("evolution_runs", MetaData(), autoload_with=sync),
+            )
         now = now_shanghai()
         async with database.transaction() as session:
             await session.execute(
@@ -348,7 +363,7 @@ async def test_migration_backfills_members_and_run_targets(
                 ),
             )
             await session.execute(
-                evolution_runs.insert().values(
+                legacy_runs.insert().values(
                     id="legacy-run",
                     workspace_id="ws-default",
                     title="legacy",

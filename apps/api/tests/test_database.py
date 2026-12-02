@@ -411,15 +411,15 @@ def assert_evolution_schema(schema: dict[str, EvolutionTableSchema]) -> None:
     assert {
         "ix_evolution_runs_created_at",
         "ix_evolution_runs_status_next_retry",
-        "ix_evolution_runs_target_config",
+        "ix_evolution_runs_evolution_object",
     } <= schema["evolution_runs"]["indexes"]
     assert (
-        ("target_config_id",),
+        ("evolution_object_id",),
         "evolution_targets",
     ) in schema["evolution_runs"]["foreign_keys"]
-    assert schema["evolution_runs"]["columns"]["target_config_id"]["nullable"] is True
+    assert schema["evolution_runs"]["columns"]["evolution_object_id"]["nullable"] is True
     assert (
-        ("target_config_id",),
+        ("evolution_object_id",),
         "evolution_targets",
         "SET NULL",
     ) in schema["evolution_runs"]["foreign_key_rules"]
@@ -685,7 +685,7 @@ async def test_empty_sqlite_database_upgrades_to_head_idempotently(tmp_path: Pat
         async with database.session() as session:
             result = await session.execute(text("SELECT version_num FROM alembic_version"))
 
-        assert result.scalar_one() == "0041"
+        assert result.scalar_one() == "0042"
         async with database.engine.connect() as connection:
             columns = await connection.run_sync(
                 lambda sync_connection: inspect(sync_connection).get_columns("users")
@@ -884,6 +884,10 @@ async def test_v2_workspace_foundation_backfills_default_workspace(
     await database.start()
     try:
         await asyncio.to_thread(command.upgrade, alembic_config(database), "0013")
+        async with database.engine.connect() as connection:
+            legacy_runs = await connection.run_sync(
+                lambda sync: Table("evolution_runs", MetaData(), autoload_with=sync),
+            )
         async with database.transaction() as session:
             for user_id, username in (("u-admin", "admin"), ("u-viewer", "viewer")):
                 await session.execute(
@@ -928,7 +932,7 @@ async def test_v2_workspace_foundation_backfills_default_workspace(
                 ),
             )
             await session.execute(
-                insert(evolution_runs).values(
+                insert(legacy_runs).values(
                     id="run-1",
                     title="workspace foundation",
                     mode="full",
@@ -988,7 +992,7 @@ async def test_v2_workspace_foundation_backfills_default_workspace(
                     await session.execute(text("SELECT version_num FROM alembic_version"))
                 ).scalar_one(),
             )
-            assert revision == "0041"
+            assert revision == "0042"
             workspace_rows = (
                 (await session.execute(text("SELECT * FROM workspaces"))).mappings().all()
             )
@@ -1122,23 +1126,24 @@ async def test_v2_workspace_foundation_backfills_default_workspace(
             )
             assert defaulted_case == "ws-default"
 
-        with pytest.raises(IntegrityError):
-            async with database.transaction() as session:
-                await session.execute(
-                    insert(evolution_targets).values(
-                        id="target-duplicate",
-                        workspace_id="ws-default",
-                        object_type="skill",
-                        object_name="deep-research",
-                        repo_url="https://example.invalid/duplicate.git",
-                        sub_dir="skills/duplicate",
-                        default_ref="v1",
-                        enabled=True,
-                        created_by=None,
-                        created_at=now,
-                        updated_at=now,
-                    ),
-                )
+        # Revision 0042 removes cross-object uniqueness: a second object may
+        # reference the same member identity.
+        async with database.transaction() as session:
+            await session.execute(
+                insert(evolution_targets).values(
+                    id="target-duplicate",
+                    workspace_id="ws-default",
+                    object_type="skill",
+                    object_name="deep-research",
+                    repo_url="https://example.invalid/duplicate.git",
+                    sub_dir="skills/duplicate",
+                    default_ref="v1",
+                    enabled=True,
+                    created_by=None,
+                    created_at=now,
+                    updated_at=now,
+                ),
+            )
 
         async with database.transaction() as session:
             await session.execute(
@@ -1242,7 +1247,7 @@ async def test_bad_case_title_migration_backfills_legacy_rows(tmp_path: Path) ->
                     await session.execute(text("SELECT version_num FROM alembic_version"))
                 ).scalar_one(),
             )
-        assert revision == "0041"
+        assert revision == "0042"
         assert [dict(row) for row in rows] == [
             {
                 "bad_case_id": "legacy-long",
@@ -1266,7 +1271,7 @@ async def test_bad_case_title_migration_downgrade_restores_column_names(
     database = create_database(sqlite_settings(tmp_path))
     await database.start()
     try:
-        await upgrade_database(database)
+        await asyncio.to_thread(command.upgrade, alembic_config(database), "0013")
         created_at = datetime(2026, 10, 28, 9, tzinfo=UTC)
         async with database.transaction() as session:
             await session.execute(
@@ -1342,7 +1347,7 @@ class RepositoryContract:
                     "mode": "full",
                     "engine_key": "full",
                     "eval_config": {},
-                    "target_config_id": None,
+                    "evolution_object_id": None,
                     "target_type": "skill",
                     "target_name": "demo",
                     "target_version": "frozen",
@@ -1468,7 +1473,7 @@ async def test_empty_mysql_database_upgrades_to_head_idempotently() -> None:
         await upgrade_database(database)
         async with database.session() as session:
             result = await session.execute(text("SELECT version_num FROM alembic_version"))
-        assert result.scalar_one() == "0041"
+        assert result.scalar_one() == "0042"
         async with database.engine.connect() as connection:
             mysql_columns = await connection.run_sync(
                 lambda sync_connection: inspect(sync_connection).get_columns("users")
@@ -2378,7 +2383,7 @@ async def test_mysql_evolution_repository_round_trip() -> None:
                 "mode": "full",
                 "engine_key": "full",
                 "eval_config": {"gateway": "mock"},
-                "target_config_id": target_id,
+                "evolution_object_id": target_id,
                 "target_type": "skill",
                 "target_name": "mysql-evolution",
                 "target_version": "v1",
@@ -2656,7 +2661,7 @@ async def test_mysql_evolution_target_repository_contract() -> None:
                         mode="full",
                         engine_key="full",
                         eval_config={},
-                        target_config_id=target.id,
+                        evolution_object_id=target.id,
                         target_type="skill",
                         target_name=target.object_name,
                         target_version="main",

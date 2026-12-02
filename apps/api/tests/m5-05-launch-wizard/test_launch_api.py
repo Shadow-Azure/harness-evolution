@@ -945,7 +945,7 @@ async def test_start_run_accepts_and_snapshots_query(
     assert row["branch_name"].startswith("evo/")
     assert row["base_commit"] == "a" * 40
     assert row["progress_unit"] == 5
-    assert row["target_config_id"] == "target-enabled"
+    assert row["evolution_object_id"] == "target-enabled"
     assert row["target_name"] == "deep-research"
     assert row["target_version"] == "v2.0.0"
     assert row["repo_url"] == "https://git.example.com/agent-skills.git"

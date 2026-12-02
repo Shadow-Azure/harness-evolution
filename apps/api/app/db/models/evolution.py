@@ -57,7 +57,7 @@ evolution_runs = Table(
     Column("attribution_skill_revision", Integer, nullable=True),
     Column("attribution_skill_content_hash", String(64), nullable=True),
     Column(
-        "target_config_id",
+        "evolution_object_id",
         String(36),
         ForeignKey("evolution_targets.id", ondelete="SET NULL"),
         nullable=True,
@@ -135,7 +135,7 @@ evolution_runs = Table(
         "target_name",
         "target_version",
     ),
-    Index("ix_evolution_runs_target_config", "target_config_id"),
+    Index("ix_evolution_runs_evolution_object", "evolution_object_id"),
 )
 Index("ix_evolution_runs_created_at", evolution_runs.c.created_at.desc())
 Index(
@@ -156,7 +156,7 @@ evolution_run_targets = Table(
     ),
     Column("seq", Integer, nullable=False),
     Column(
-        "target_config_id",
+        "evolution_object_id",
         String(36),
         ForeignKey("evolution_targets.id", ondelete="SET NULL"),
         nullable=True,
@@ -203,6 +203,8 @@ evolution_run_candidates = Table(
     Column("object_type", String(16), nullable=True),
     Column("object_name", String(128), nullable=True),
     Column("object_revision", String(96), nullable=True),
+    Column("evolution_object_id", String(36), nullable=True),
+    Column("member_id", String(36), nullable=True),
     Column("case_trigger_agent_id", String(64), nullable=True),
     Column("case_trigger_event_index", Integer, nullable=True),
     Column("case_anchor_kind", String(16), nullable=True),
@@ -232,6 +234,11 @@ evolution_run_candidates = Table(
     Index("ix_evolution_run_candidates_case", "bad_case_id"),
     Index("ix_evolution_run_candidates_probe", "probe_id"),
     Index("ix_evolution_run_candidates_session", "session_id"),
+    Index(
+        "ix_evolution_run_candidates_evolution_object",
+        "evolution_object_id",
+        "bad_case_id",
+    ),
 )
 
 
@@ -411,6 +418,11 @@ class EvolutionRunTargetRecord:
     base_commit: str | None = None
     match_by_name: bool = False
 
+    @property
+    def evolution_object_id(self) -> str | None:
+        """Deprecated field name retained for one release."""
+        return self.target_config_id
+
 
 @dataclass(frozen=True, slots=True)
 class EvolutionRunRecord:
@@ -471,6 +483,11 @@ class EvolutionRunRecord:
     resumed_at: datetime | None = None
     targets: tuple[EvolutionRunTargetRecord, ...] = ()
 
+    @property
+    def evolution_object_id(self) -> str | None:
+        """Deprecated field name retained for one release."""
+        return self.target_config_id
+
 
 @dataclass(frozen=True, slots=True)
 class ProbeClusterRecord:
@@ -523,6 +540,8 @@ class EvolutionRunCandidateRecord:
     object_type: str | None = None
     object_name: str | None = None
     object_revision: str | None = None
+    evolution_object_id: str | None = None
+    member_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -709,7 +728,7 @@ def record_from_evolution_run(row: Mapping[str, Any]) -> EvolutionRunRecord:
         mode=_required_text(row["mode"]),
         engine_key=_required_text(row["engine_key"]),
         eval_config=_json_dict(row["eval_config"]),
-        target_config_id=_optional_text(row["target_config_id"]),
+        target_config_id=_optional_text(row["evolution_object_id"]),
         target_type=_required_text(row["target_type"]),
         target_name=_required_text(row["target_name"]),
         target_version=_required_text(row["target_version"]),
@@ -833,6 +852,8 @@ def record_from_evolution_run_candidate(
         object_type=_optional_text(row.get("object_type")),
         object_name=_optional_text(row.get("object_name")),
         object_revision=_optional_text(row.get("object_revision")),
+        evolution_object_id=_optional_text(row.get("evolution_object_id")),
+        member_id=_optional_text(row.get("member_id")),
     )
 
 
@@ -849,7 +870,7 @@ def record_from_evolution_run_target(
         target_version=_required_text(row["target_version"]),
         target_revision=_optional_text(row["target_revision"]),
         sub_dir=_required_text(row["sub_dir"]),
-        target_config_id=_optional_text(row.get("target_config_id")),
+        target_config_id=_optional_text(row.get("evolution_object_id")),
         member_id=_optional_text(row.get("member_id")),
         base_commit=_optional_text(row.get("base_commit")),
         match_by_name=bool(row.get("match_by_name", False)),

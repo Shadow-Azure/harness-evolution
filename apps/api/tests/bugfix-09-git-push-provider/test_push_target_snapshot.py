@@ -89,7 +89,7 @@ async def _seed(repository: EvolutionRepository, database: Database) -> None:
                 "mode": "full",
                 "engine_key": "full",
                 "eval_config": {},
-                "target_config_id": None,
+                "evolution_object_id": None,
                 "target_type": "skill",
                 "target_name": "superpowers",
                 "target_version": "v6.4.1",

@@ -345,7 +345,7 @@ class EvolutionLaunchService:
             "attribution_skill_content_hash": (
                 effective_skill.content_hash if effective_skill is not None else None
             ),
-            "target_config_id": config.id,
+            "evolution_object_id": config.id,
             "target_type": query.target_type,
             "target_name": query.target_name,
             "target_version": resolved.target_version,
