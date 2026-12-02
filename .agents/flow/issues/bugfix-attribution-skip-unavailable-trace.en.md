@@ -57,7 +57,7 @@ The prototype covers step 4 "object attribution" of self-evolution: when some ba
 
 | Before · current prototype: a skipped row only carries a "skipped" badge and still shows a report ID, category, and confidence | After · trace-unavailable skip attribution: count, reason, and per-row state |
 | --- | --- |
-| ![Before · current prototype](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/27ef23c3/plans/ui-prototype-v2/evidence/skipped-attribution/before-attribution.png) | ![After · trace-unavailable skip attribution](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/27ef23c3/plans/ui-prototype-v2/evidence/skipped-attribution/after-attribution.png) |
+| ![Before · current prototype](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/2989df28/plans/ui-prototype-v2/evidence/skipped-attribution/before-attribution.png) | ![After · trace-unavailable skip attribution](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/2989df28/plans/ui-prototype-v2/evidence/skipped-attribution/after-attribution.png) |
 
 - Summary: add a "skipped · trace unavailable N" stat; it appears only when skips exist, and the normal attribution stats stay unchanged.
 - Explanation: a callout above the table states that the upstream trace cannot be refetched, no report is generated, the case does not enter clustering, the remaining cases continue, and a retry will attempt it again.
