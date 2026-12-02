@@ -8,7 +8,7 @@ id: bugfix-83
 milestone: bugfix
 depends: []
 priority: P2
-status: ready
+status: done
 scope:
   - .agents/flow/issues/bugfix-evolution-concurrency-lanes*
   - .agents/notes/**
