@@ -48,7 +48,7 @@ The requester decided to use Plan A first: relax `ReportUrlLocator` to accept th
 - [16 bad-case sync source factory](../../../plans/fullstack-design/16-bad-case-sync-source-factory.md): report sources freeze the snapshot on first claim; `_locator_for` derives the locator by kind.
 - [11 bad-case session sync](../../../plans/fullstack-design/11-bad-case-session-sync.md): report source selection, retry ladder, and root-sync state.
 - [05 API design §sessionSource](../../../plans/fullstack-design/05-api-design.md): `sessionSource` authorization is the template's own short-lived signature; the body accepts no headers/token.
-- Agent Note [`2026-12-01-payload-source-locator-store`](../../notes/implemented/feature/2026-12-01-payload-source-locator-store.md): this issue changes its "locators never contain a signed query string" decision.
+- Agent Note [`2026-12-01-payload-source-locator-store`](../../notes/implemented/feature/2026-12-01-payload-source-locator-store.en.md): this issue changes its "locators never contain a signed query string" decision.
 - External writer: `Shadow-Azure/ai-eval-platform` `backend/app/services/self_evolution.py#build_session_url_template`.
 - Upstream issues: [#703](https://github.com/Shadow-Azure/harness-evolution/issues/703) (locator and PayloadStore), [#709](https://github.com/Shadow-Azure/harness-evolution/pull/709) (implementation).
 
