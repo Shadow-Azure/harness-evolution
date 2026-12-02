@@ -60,8 +60,16 @@
             ],
             "title": "Nextrunat"
           },
+          "parserVersions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Parserversions",
+            "type": "object"
+          },
           "payloadTable": {
             "default": "trajectory_payloads",
+            "description": "索引表名；原文按定位符从上游重拉，不在此表",
             "title": "Payloadtable",
             "type": "string"
           },
@@ -88,6 +96,10 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "waived": {
+            "title": "Waived",
+            "type": "integer"
           }
         },
         "required": [
@@ -95,6 +107,8 @@
           "status",
           "pending",
           "processed",
+          "waived",
+          "parserVersions",
           "imported",
           "skipped",
           "lastRunAt",
@@ -1802,6 +1816,31 @@
         "title": "AttributionWarning",
         "type": "object"
       },
+      "BackfillLocatorsResponse": {
+        "additionalProperties": false,
+        "description": "Counters from one idempotent source-locator backfill pass.",
+        "properties": {
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "unresolved": {
+            "title": "Unresolved",
+            "type": "integer"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updated",
+          "unresolved",
+          "skipped"
+        ],
+        "title": "BackfillLocatorsResponse",
+        "type": "object"
+      },
       "BadCase": {
         "additionalProperties": false,
         "description": "Complete public problem card used by list and detail routes.\n\n``title`` is the short display title and ``reason`` the description body;\n``reason`` maps from the ``bad_cases.bad_case_description`` column.",
@@ -3160,7 +3199,8 @@
           "WINDOW_INVALID",
           "GRAIN_INVALID",
           "OBJECT_FILTER_TOO_LARGE",
-          "KNOWLEDGE_ROOTS_INVALID"
+          "KNOWLEDGE_ROOTS_INVALID",
+          "PAYLOAD_LOCATOR_UNRESOLVED"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -6942,6 +6982,29 @@
         "title": "RefreshResponse",
         "type": "object"
       },
+      "ReplayTriggerRequest": {
+        "additionalProperties": false,
+        "description": "Administrator-selected root sessions that must leave the waiver set.",
+        "properties": {
+          "rootIds": {
+            "description": "Root session ids to unwaive before the next replay batch.",
+            "items": {
+              "maxLength": 36,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Rootids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rootIds"
+        ],
+        "title": "ReplayTriggerRequest",
+        "type": "object"
+      },
       "RunAccepted": {
         "additionalProperties": false,
         "description": "Asynchronous acceptance returned by both launch endpoints.",
@@ -7800,6 +7863,18 @@
             },
             "title": "Badcases",
             "type": "array"
+          },
+          "parserVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Parser version of the root's main source record, if normalized.",
+            "title": "Parserversion"
           },
           "runtimeKey": {
             "title": "Runtimekey",
@@ -11690,6 +11765,53 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/acquisition/backfill-locators": {
+      "post": {
+        "description": "Derive source locators for every legacy payload row still missing one.",
+        "operationId": "trigger_backfill_locators_api_acquisition_backfill_locators_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackfillLocatorsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Admin role is required"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Trigger Backfill Locators",
+        "tags": [
+          "acquisition"
+        ]
+      }
+    },
     "/api/acquisition/pull": {
       "post": {
         "description": "Queue one administrator pull from the configured upstream source.",
@@ -11762,6 +11884,83 @@
           }
         ],
         "summary": "Trigger Pull",
+        "tags": [
+          "acquisition"
+        ]
+      }
+    },
+    "/api/acquisition/replay": {
+      "post": {
+        "description": "Unwaive explicit roots and queue one bounded replay for them.\n\nThe manual sync endpoint intentionally does not unwaive anything; this\nadministrator path is the explicit escape hatch for an old root that was\nskipped by a parser version bump.",
+        "operationId": "trigger_replay_api_acquisition_replay_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayTriggerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncTriggerResponse"
+                }
+              }
+            },
+            "description": "The requested roots have no pending payloads"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncTriggerResponse"
+                }
+              }
+            },
+            "description": "A sync job was queued or an active job was reused"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Admin role is required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Root id validation failed"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Trigger Replay",
         "tags": [
           "acquisition"
         ]

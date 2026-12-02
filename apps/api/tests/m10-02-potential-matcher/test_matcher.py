@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import update
@@ -15,7 +17,9 @@ from app.service.evolution.potential import (
     ATTRIBUTION_ENGINE,
     POLICY_VERSION,
     HitReason,
+    MatchCondition,
     PotentialMatch,
+    PotentialMatcher,
     PotentialPolicy,
     ResolvedPolicy,
     resolve_policy,
@@ -1033,3 +1037,233 @@ async def test_preview_paths_do_not_write_probe_or_candidate_rows(harness: Harne
     assert before == after
     assert after["candidates"] == 0
     assert match.potential == 1
+
+
+async def test_snapshot_path_matches_wrapper_path(harness: Harness) -> None:
+    """Snapshot evaluation and the compatibility wrappers return identical rows."""
+    from dataclasses import replace
+
+    from app.service.evolution.potential import MatchTarget
+
+    session_id = "session-snapshot-equivalence"
+    main_id = await seed_object_session(harness, session_id=session_id)
+    await seed_event(
+        harness.database,
+        agent_id=main_id,
+        event_index=1,
+        kind="skill",
+        name="other-skill",
+        triggered_at=CASE_AFTER,
+    )
+    await seed_event(
+        harness.database,
+        agent_id=main_id,
+        event_index=2,
+        kind="knowledge",
+        name="kb-doc",
+        object_version="rev1",
+        triggered_at=CASE_AFTER,
+    )
+    await seed_case(
+        harness.database,
+        case_id="case-snapshot-after",
+        session_id=session_id,
+        object_name="other-skill",
+        created_at=LATER,
+    )
+    await seed_case(
+        harness.database,
+        case_id="case-snapshot-self",
+        session_id=session_id,
+        case_type="self",
+        object_name=TARGET_NAME,
+        created_at=LATER,
+    )
+
+    base = harness.condition()
+    conditions = (
+        base,
+        replace(
+            base,
+            targets=(
+                MatchTarget(
+                    object_type="skill",
+                    object_name=TARGET_NAME,
+                    target_version=base.target_version,
+                    target_revision=base.target_revision,
+                    match_by_name=True,
+                ),
+            ),
+        ),
+        replace(
+            base,
+            targets=(
+                MatchTarget(
+                    object_type="skill",
+                    object_name=TARGET_NAME,
+                    target_version=base.target_version,
+                    target_revision=base.target_revision,
+                ),
+                MatchTarget(
+                    object_type="skill",
+                    object_name="other-skill",
+                    target_version=base.target_version,
+                    target_revision=base.target_revision,
+                ),
+            ),
+        ),
+        MatchCondition(
+            workspace_id=WORKSPACE_A,
+            target_type="knowledge",
+            target_name="kb-doc",
+            target_version="rev1",
+            target_revision="rev1",
+            window_start=base.window_start,
+            window_end=base.window_end,
+        ),
+    )
+
+    for condition in conditions:
+        legacy_association = await harness.matcher.associated_sessions(
+            condition,
+            observed_revisions=condition.revision_candidates,
+        )
+        legacy_match = await harness.matcher.potential_cases(
+            condition,
+            legacy_association,
+            default_policy(),
+        )
+        snapshot = await harness.matcher.load_snapshot(condition)
+        association = harness.matcher.associated_sessions_from(
+            condition,
+            snapshot,
+            observed_revisions=condition.revision_candidates,
+        )
+        match = harness.matcher.potential_cases_from(
+            condition,
+            association,
+            default_policy(),
+            snapshot,
+        )
+
+        assert [item.session_id for item in association.sessions] == [
+            item.session_id for item in legacy_association.sessions
+        ]
+        assert [item.bad_case_id for item in match.cases] == [
+            item.bad_case_id for item in legacy_match.cases
+        ]
+        assert [item.bad_case_id for item in match.included] == [
+            item.bad_case_id for item in legacy_match.included
+        ]
+        assert dict(match.by_reason) == dict(legacy_match.by_reason)
+
+
+class _CountingRepository:
+    """Count each matcher input query while returning one minimal window."""
+
+    def __init__(self) -> None:
+        """Start every query counter at zero."""
+        self.counts = {
+            "cases": 0,
+            "sessions": 0,
+            "events": 0,
+            "agents": 0,
+            "anchors": 0,
+        }
+
+    async def list_window_cases(self, **_: object) -> tuple[object, ...]:
+        """Return one case and count the load."""
+        self.counts["cases"] += 1
+        return (
+            SimpleNamespace(
+                bad_case_id="case-count",
+                session_id="session-count",
+                bad_case_type="discovery",
+                object_name="other-skill",
+                object_type="skill",
+                bad_case_agent_id=None,
+                created_at=NOW,
+                trigger_line=None,
+            ),
+        )
+
+    async def list_sessions(self, session_ids: object) -> dict[str, object]:
+        """Return the one Session and count the load."""
+        del session_ids
+        self.counts["sessions"] += 1
+        return {
+            "session-count": SimpleNamespace(
+                short_title="count",
+                title="count",
+                started_at=NOW,
+            ),
+        }
+
+    async def list_object_events(self, *_: object, **__: object) -> tuple[object, ...]:
+        """Return one observed version and count the load."""
+        self.counts["events"] += 1
+        return (
+            SimpleNamespace(
+                session_id="session-count",
+                agent_id="agent-count",
+                event_index=0,
+                tree_index=0,
+                object_version=TARGET_VERSION,
+                object_revision=None,
+                definition_hash=None,
+                document_revision=None,
+                triggered_at=OBJECT_ENTRY,
+                object_type="skill",
+                object_name=TARGET_NAME,
+            ),
+        )
+
+    async def list_agents(self, *_: object, **__: object) -> tuple[object, ...]:
+        """Return the main Agent and count the load."""
+        self.counts["agents"] += 1
+        return (
+            SimpleNamespace(
+                id="agent-count",
+                root_session_id="session-count",
+                parent_agent_id=None,
+                kind="main",
+                tool_use_id=None,
+                tree_index=0,
+            ),
+        )
+
+    async def list_anchor_events(self, *_: object, **__: object) -> tuple[()]:
+        """Return no anchors and count the load."""
+        self.counts["anchors"] += 1
+        return ()
+
+
+async def test_snapshot_loads_each_input_once_for_many_versions() -> None:
+    """Every matcher input query runs once, independent of the version count."""
+    repository = _CountingRepository()
+    matcher = PotentialMatcher(cast(Any, repository))
+    condition = MatchCondition(
+        workspace_id=WORKSPACE_A,
+        target_type="skill",
+        target_name=TARGET_NAME,
+        target_version=TARGET_VERSION,
+        target_revision=TARGET_VERSION,
+        window_start=datetime(2026, 11, 1),
+        window_end=datetime(2026, 12, 1),
+    )
+
+    snapshot = await matcher.load_snapshot(condition)
+    for version in ("v1", "v2", "v3", "v4", "v5"):
+        matcher.associated_sessions_from(
+            condition,
+            snapshot,
+            observed_revisions=frozenset({version}),
+        )
+
+    assert repository.counts == {
+        "cases": 1,
+        "sessions": 1,
+        "events": 1,
+        "agents": 1,
+        "anchors": 1,
+    }

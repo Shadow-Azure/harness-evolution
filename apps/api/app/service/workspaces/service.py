@@ -17,6 +17,7 @@ from app.db.crud.workspaces import (
     WorkspaceRepository,
 )
 from app.errors import AppError, ErrorCode
+from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.service.identity.schemas import PublicUser
 from app.service.workspaces.roles import (
     WorkspaceMemberRole,
@@ -78,9 +79,15 @@ class WorkspaceCredentialAccess:
 class WorkspaceService:
     """Own workspace visibility, role checks, administration, and credentials."""
 
-    def __init__(self, repository: WorkspaceRepository) -> None:
+    def __init__(
+        self,
+        repository: WorkspaceRepository,
+        *,
+        waiver: ReplayWaiverService | None = None,
+    ) -> None:
         """Bind workspace rules to their persistence boundary."""
         self._repository = repository
+        self._waiver = waiver
 
     async def authorize(
         self,
@@ -272,16 +279,27 @@ class WorkspaceService:
         if updated is None:
             raise self._not_found()
         if roots_changed:
-            cleared = await self._repository.invalidate_reported_root_parsers(
-                access.workspace_id,
-            )
-            logger.info(
-                "knowledge roots changed",
-                extra={
-                    "workspace_id": access.workspace_id,
-                    "replay_cursors_cleared": cleared,
-                },
-            )
+            if self._waiver is not None:
+                cleared, waived = await self._waiver.bound_workspace(access.workspace_id)
+                logger.info(
+                    "knowledge roots changed",
+                    extra={
+                        "workspace_id": access.workspace_id,
+                        "replay_cursors_cleared": cleared,
+                        "replay_rows_waived": waived,
+                    },
+                )
+            else:
+                cleared = await self._repository.invalidate_reported_root_parsers(
+                    access.workspace_id,
+                )
+                logger.info(
+                    "knowledge roots changed",
+                    extra={
+                        "workspace_id": access.workspace_id,
+                        "replay_cursors_cleared": cleared,
+                    },
+                )
         member_counts = await self._repository.member_counts([access.workspace_id])
         admins = await self._repository.list_space_admins([access.workspace_id])
         counts = member_counts.get(access.workspace_id)

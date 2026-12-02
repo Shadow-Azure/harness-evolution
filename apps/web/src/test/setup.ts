@@ -13,6 +13,7 @@ import {
   ElSelect,
 } from "element-plus/es/components/select/index";
 import ElSwitch from "element-plus/es/components/switch/index";
+import ElTag from "element-plus/es/components/tag/index";
 import { beforeEach } from "vitest";
 
 /** Element Plus controls mounted explicitly by tests that bypass Vite component transforms. */
@@ -28,6 +29,7 @@ export const elementPlusComponents = {
   ElRadioGroup,
   ElSelect,
   ElSwitch,
+  ElTag,
 };
 
 config.global.components = {

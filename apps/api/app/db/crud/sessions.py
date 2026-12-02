@@ -16,6 +16,7 @@ from app.db.models.domain import (
     agents,
     bad_cases,
     session_families,
+    source_records,
 )
 
 SessionStatusFilter = Literal["all", "ok", "partial", "fail", "problem"]
@@ -119,6 +120,7 @@ class SessionTreeSnapshot:
     """One consistent canonical and external read-model version for a tree."""
 
     session: SessionRecord
+    parser_version: int | None
     agents: tuple[AgentRecord, ...]
     events: tuple[EventRecord, ...]
     bad_cases: tuple[BadCaseRecord, ...]
@@ -430,6 +432,13 @@ class SessionRepository:
                 .mappings()
                 .all()
             )
+            parser_version = (
+                await session.execute(
+                    select(source_records.c.parser_version).where(
+                        source_records.c.id == family_row["main_record_id"],
+                    ),
+                )
+            ).scalar_one_or_none()
             agent_records = tuple(_agent_record(row) for row in agent_rows)
             agent_ids = [agent.id for agent in agent_records]
 
@@ -468,6 +477,7 @@ class SessionRepository:
 
             return SessionTreeSnapshot(
                 session=_session_record(family_row),
+                parser_version=int(parser_version) if parser_version is not None else None,
                 agents=agent_records,
                 events=tuple(_event_record(row) for row in event_rows),
                 bad_cases=tuple(_bad_case_record(row) for row in bad_case_rows),

@@ -13,6 +13,7 @@ from app.db.models.domain import source_records, trajectory_payloads
 
 if TYPE_CHECKING:
     from app.service.acquisition.local_sessions import LocalAgentPayload
+    from app.service.acquisition.payload_store import SourceLocator
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,10 +39,37 @@ async def write_local_payloads(
     payloads: tuple[LocalAgentPayload, ...],
     *,
     source_type: str = "script",
+    locator: SourceLocator | None = None,
 ) -> LocalImportWriteResult:
-    """Insert or update one source's payloads in a rollback-safe transaction."""
+    """Insert or update one source's payloads in a rollback-safe transaction.
+
+    ``locator`` overrides the row locator for every payload; otherwise a
+    payload-carried locator wins, then the local ``source_path`` as a
+    ``local_file`` locator, and finally ``unresolved`` for script sources.
+    """
+    # Imported lazily: payload_store depends on the payload dataclass above.
+    from app.service.acquisition.payload_store import (
+        UnresolvedLocator,
+        local_file_locator,
+        locator_document,
+    )
+
     if source_type not in {"script", "http_api"}:
         raise ValueError("unsupported payload source type")
+
+    def _resolved(payload: LocalAgentPayload) -> dict[str, object] | None:
+        if locator is not None:
+            return locator_document(locator)
+        if payload.locator is not None:
+            return locator_document(payload.locator)
+        if payload.source_path is not None:
+            return locator_document(
+                local_file_locator(payload.source_path, fetched_at=payload.source_updated_at),
+            )
+        if source_type == "script":
+            return locator_document(UnresolvedLocator())
+        return None
+
     inserted_payloads = 0
     updated_payloads = 0
     unchanged_payloads = 0
@@ -55,7 +83,19 @@ async def write_local_payloads(
                 trajectory_payloads.c.agent_id == payload.agent_id,
             )
             existing = (
-                (await session.execute(select(trajectory_payloads).where(*key)))
+                (
+                    await session.execute(
+                        select(
+                            trajectory_payloads.c.content_hash,
+                            trajectory_payloads.c.agent_kind,
+                            trajectory_payloads.c.line_count,
+                            trajectory_payloads.c.source_type,
+                            trajectory_payloads.c.source_locator,
+                            trajectory_payloads.c.updated_at,
+                            trajectory_payloads.c.agent_meta,
+                        ).where(*key),
+                    )
+                )
                 .mappings()
                 .one_or_none()
             )
@@ -64,21 +104,27 @@ async def write_local_payloads(
                 "root_session_id": payload.root_session_id,
                 "agent_id": payload.agent_id,
                 "agent_kind": payload.agent_kind,
-                "payload": payload.content,
                 "agent_meta": payload.agent_meta,
                 "content_hash": payload.content_hash,
                 "line_count": payload.line_count,
                 "source_type": source_type,
+                "source_locator": _resolved(payload),
                 "updated_at": payload.source_updated_at,
             }
             if existing is None:
                 await session.execute(trajectory_payloads.insert().values(**values))
                 inserted_payloads += 1
-            else:
+            elif existing["content_hash"] == payload.content_hash:
                 changed = {
                     name: value
                     for name, value in values.items()
-                    if name not in {"runtime_key", "root_session_id", "agent_id"}
+                    if name
+                    not in {
+                        "runtime_key",
+                        "root_session_id",
+                        "agent_id",
+                        "content_hash",
+                    }
                     and _comparable(existing[name]) != _comparable(value)
                 }
                 if changed:
@@ -88,6 +134,24 @@ async def write_local_payloads(
                     updated_payloads += 1
                 else:
                     unchanged_payloads += 1
+            else:
+                changed = {
+                    name: value
+                    for name, value in values.items()
+                    if name
+                    not in {
+                        "runtime_key",
+                        "root_session_id",
+                        "agent_id",
+                        "content_hash",
+                    }
+                    and _comparable(existing[name]) != _comparable(value)
+                }
+                changed["content_hash"] = payload.content_hash
+                await session.execute(
+                    trajectory_payloads.update().where(*key).values(**changed),
+                )
+                updated_payloads += 1
 
             source_key = (
                 source_records.c.runtime_key == payload.runtime_key,

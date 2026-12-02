@@ -23,7 +23,9 @@ from app.db.crud.sync import SyncLockConflict, SyncLockRepository
 from app.db.models.jobs import JobRunRecord
 from app.errors import AppError
 from app.service.acquisition.parsers import TraceParserFactory
+from app.service.acquisition.payload_store import PayloadStore
 from app.service.acquisition.replay import ReplayResult, replay_pending_payloads
+from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.service.jobs import JobRunner
 from app.utils.ids import new_id
 from app.utils.time import now_shanghai
@@ -48,6 +50,8 @@ class SyncStatus:
     status: str
     pending: int
     processed: int
+    waived: int
+    parser_versions: dict[str, int]
     imported: int
     skipped: int
     last_run_at: datetime | None
@@ -64,12 +68,17 @@ class SyncCoordinator:
         jobs: JobRunner,
         job_repository: JobRepository,
         settings: Settings,
+        *,
+        waiver: ReplayWaiverService | None = None,
+        payload_store: PayloadStore,
     ) -> None:
         """Wire one process-scoped coordinator into the existing job runner."""
         self.database = database
         self.jobs = jobs
         self.job_repository = job_repository
         self.settings = settings
+        self.waiver = waiver or ReplayWaiverService(database, settings)
+        self._payload_store = payload_store
         self.locks = SyncLockRepository(database)
         self._local_lock = asyncio.Lock()
         self._owner = f"{socket.gethostname()}:{os.getpid()}:{new_id()}"[:64]
@@ -87,6 +96,9 @@ class SyncCoordinator:
             owner=self._owner,
             ttl_seconds=self.settings.sync_lock_ttl_seconds,
         )
+        # A parser bump ships with a deploy, so startup is the first place that
+        # can compare the new version with the durable last-seen row.
+        await self.waiver.detect_and_apply()
         if self.settings.sync_interval_seconds == 0:
             self._next_run_at = None
             return
@@ -171,6 +183,8 @@ class SyncCoordinator:
             status=active.status if active is not None else "idle",
             pending=snapshot.pending,
             processed=snapshot.processed,
+            waived=snapshot.waived,
+            parser_versions=TraceParserFactory.versions(),
             imported=batch.imported if batch is not None else 0,
             skipped=batch.skipped if batch is not None else 0,
             last_run_at=self._batch_time(batch),
@@ -200,6 +214,7 @@ class SyncCoordinator:
 
     async def run_once(self) -> SyncTriggerResult:
         """Run one scheduler tick through the same single-flight trigger."""
+        await self.waiver.detect_and_apply()
         return await self.trigger("scheduler", None)
 
     async def _handle_sync(self, job: JobRunRecord) -> dict[str, object]:
@@ -217,6 +232,7 @@ class SyncCoordinator:
 
         result: ReplayResult = await replay_pending_payloads(
             self.database,
+            store=self._payload_store,
             on_progress=progress,
             sync_run_id=sync_run_id,
         )

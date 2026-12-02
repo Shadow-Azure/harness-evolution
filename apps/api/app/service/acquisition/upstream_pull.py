@@ -10,11 +10,14 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
+from app.config import Settings
 from app.db.base import Database
 from app.db.crud.local_sessions import write_local_payloads
 from app.db.crud.sync_errors import append_sync_error_records
 from app.db.models.jobs import JobRunRecord
 from app.errors import AppError
+from app.service.acquisition.local_sessions import LocalAgentPayload
+from app.service.acquisition.payload_store import PayloadStore
 from app.service.acquisition.replay import replay_pending_payloads
 from app.service.acquisition.upstream import package_to_payloads
 from app.service.jobs import JobRunner
@@ -85,11 +88,15 @@ class UpstreamPullService:
         database: Database,
         jobs: JobRunner,
         source: TrajectorySource | None,
+        payload_store: PayloadStore,
+        settings: Settings | None = None,
     ) -> None:
-        """Bind the lifespan-owned source and durable execution services."""
+        """Bind the lifespan-owned source, settings, and durable execution services."""
         self._database = database
         self._jobs = jobs
         self._source = source
+        self._settings = settings
+        self._payload_store = payload_store
 
     @property
     def available(self) -> bool:
@@ -146,10 +153,15 @@ class UpstreamPullService:
             total=len(session_ids),
             stage_label="storing",
         )
+        base_url = self._settings.upstream_base_url if self._settings is not None else None
         payloads = tuple(
             raw
             for package in fetched.packages
-            for raw in package_to_payloads(package, discovered_at=now_shanghai())
+            for raw in package_to_payloads(
+                package,
+                discovered_at=now_shanghai(),
+                base_url=base_url,
+            )
         )
         written = await write_local_payloads(
             self._database,
@@ -167,8 +179,17 @@ class UpstreamPullService:
                 stage_label="normalizing",
             )
 
+        in_memory: dict[tuple[str, str], tuple[LocalAgentPayload, ...]] = {}
+        for raw in payloads:
+            in_memory.setdefault(
+                (raw.runtime_key, raw.root_session_id),
+                (),
+            )
+            in_memory[(raw.runtime_key, raw.root_session_id)] += (raw,)
         replay = await replay_pending_payloads(
             self._database,
+            store=self._payload_store,
+            in_memory=in_memory,
             on_progress=replay_progress,
             sync_run_id=job.id,
             source_type="http_api",
