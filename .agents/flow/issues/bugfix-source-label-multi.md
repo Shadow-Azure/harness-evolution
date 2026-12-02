@@ -30,7 +30,7 @@ github:
 ## 目标
 
 - 在来源规则中，选定来源对象后增加该对象关联标签的多选；选项来自该对象在当前时间窗、当前上报类型下的上报。
-- 新增规则默认全选这些标签（含无标签）；可逐项取消、全选、清空；至少保留一个。
+- 新增规则默认全选这些标签（含无标签）；标签选择使用下拉框多选，带搜索、全选/清空和逐项取消；至少保留一个。
 - 标签写入候选规则并参与候选匹配；未设置标签时等同于全部，兼容已有策略。
 - 右侧「来源已上报的 bad case」按规则标签过滤；不再保留独立的第二个标签筛选，避免两处状态不一致。
 - 只交付原型、设计说明、issue 与 Agent Note；生产前端与后端实现由后续 issue 承接。
@@ -47,13 +47,13 @@ github:
 
 | 修改前 · 当前实现（来源单选 + 预览标签筛选） | 修改后 · 选定来源后多选该对象标签（默认全选） |
 | --- | --- |
-| ![修改前 · 候选规则](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence/plans/ui-prototype-v2/evidence/candidate-source-labels/before-candidate-rules.png) | ![修改后 · 候选规则](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence/plans/ui-prototype-v2/evidence/candidate-source-labels/after-candidate-rules.png) |
+| ![修改前 · 候选规则](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence-v2/plans/ui-prototype-v2/evidence/candidate-source-labels/before-candidate-rules.png) | ![修改后 · 候选规则](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence-v2/plans/ui-prototype-v2/evidence/candidate-source-labels/after-candidate-rules.png) |
 
 | 修改前 · 来源卡片与预览标签 | 修改后 · 来源卡片标签多选与预览摘要 |
 | --- | --- |
-| ![修改前 · 来源卡片](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence/plans/ui-prototype-v2/evidence/candidate-source-labels/before-source-field.png) ![修改前 · 预览标签](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence/plans/ui-prototype-v2/evidence/candidate-source-labels/before-tag-filter.png) | ![修改后 · 来源卡片](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence/plans/ui-prototype-v2/evidence/candidate-source-labels/after-source-field.png) ![修改后 · 预览摘要](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence/plans/ui-prototype-v2/evidence/candidate-source-labels/after-tag-filter.png) |
+| ![修改前 · 来源卡片](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence-v2/plans/ui-prototype-v2/evidence/candidate-source-labels/before-source-field.png) ![修改前 · 预览标签](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence-v2/plans/ui-prototype-v2/evidence/candidate-source-labels/before-tag-filter.png) | ![修改后 · 来源卡片](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence-v2/plans/ui-prototype-v2/evidence/candidate-source-labels/after-source-field.png) ![修改后 · 预览摘要](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/candidate-source-labels-evidence-v2/plans/ui-prototype-v2/evidence/candidate-source-labels/after-tag-filter.png) |
 
-[下载单文件交互原型](https://github.com/Shadow-Azure/harness-evolution/blob/candidate-source-labels-evidence/plans/ui-prototype-v2/harness-evolution.html?raw=true)。在浏览器打开后追加 `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`；把 `variant` 改成 `before` 可对照当前实现的基线。修改前截图是按当前实现回填的原型基线，不是生产截图；生产页面在后续实现 issue 合入前保持现状。
+[下载单文件交互原型](https://github.com/Shadow-Azure/harness-evolution/blob/candidate-source-labels-evidence-v2/plans/ui-prototype-v2/harness-evolution.html?raw=true)。在浏览器打开后追加 `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`；把 `variant` 改成 `before` 可对照当前实现的基线。修改前截图是按当前实现回填的原型基线，不是生产截图；生产页面在后续实现 issue 合入前保持现状。
 
 ## 设计依据
 
@@ -70,7 +70,7 @@ github:
 - 数据：`SourceRule` 增加 `labels: list[str | None] | None = None`。`None` 表示全部标签（含无标签，默认，兼容旧策略）；`[]` 表示未选择（保存时拒绝）；显式列表保存 `catalog_label` / `metaData.label` 值，`None` 元素代表无标签。标签精确匹配，大小写敏感，与预览端点现有语义一致。
 - 契约：候选策略 JSON 增加 `labels`，不需要数据库迁移（策略保存在 JSON 列）；更新 Pydantic 模型、OpenAPI 与生成类型。`policy_version` 序列化时排除为 `None` 的 `labels`，使旧策略的版本哈希保持稳定；显式标签改变版本，历史 run 仍读自己的策略快照。
 - 匹配：复用 `_report_label` 表达式；`labels is None` 不加条件；否则按 `label.in_(非空标签)` 或 `label.is_(None)`（列表含 `None` 时）过滤。`types`、`relation` 与来源对象身份不变。
-- 界面：来源对象仍是单选；选定对象后，在来源卡片内展示该对象在当前时间窗、当前上报类型下的标签（含无标签）及条数，默认全选。支持全选/清空/逐项取消；切换来源对象或上报类型时重置为新集合的全选。右侧预览按规则标签过滤，只保留类型筛选；原来的标签筛选行改为只读摘要，避免两处状态。
+- 界面：来源对象仍是单选；选定对象后，来源卡片内用下拉框多选该对象在当前时间窗、当前上报类型下的标签（含无标签及条数），默认全选。触发器只占一行，显示「全部标签」或「已选 N 个标签」；展开后是带搜索的复选列表，底部全选/清空，列表限高滚动，标签增多不会撑高卡片。切换来源对象或上报类型时重置为新集合的全选。右侧预览按规则标签过滤，只保留类型筛选；原来的标签筛选行改为只读摘要，避免两处状态。
 - 兼容：旧策略没有 `labels` 读取为 `None`，行为与现在一致；显式子集不会自动包含以后新增的标签，想始终包含全部时保留「全选」（`None`）。
 - 放弃的方案：把来源名称做多选。它改变的是来源对象集合，不是标签维度，和用户要的「选定对象后选该对象的标签」不符；前端只做预览筛选也不行，因为候选匹配不会变；单独新增标签词表端点没有必要，预览端点已经返回标签。
 
@@ -79,7 +79,7 @@ github:
 - 原型 `plans/ui-prototype-v2/harness-evolution.html`：
   - 新增 `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after` 演示；`variant=before` 按当前实现回填基线。
   - 修改前：来源名称单选，右侧「标签」筛选为多选预览（全部 / review / tool-use / 无标签）。
-  - 修改后：来源名称单选；来源卡片内新增「标签」多选，默认全选，带已选计数、全选/清空、每个标签的条数和至少一项校验；切换来源或上报类型时重置为全选。右侧预览按规则标签过滤，标签行改为「标签：全部 / 子集」的只读摘要，并提示「在来源规则中调整」。
+  - 修改后：来源名称单选；来源卡片内新增「标签」下拉多选，默认全选，触发器显示「全部标签 / 已选 N 个标签」，展开后带搜索、全选/清空、每个标签的条数和限高滚动；切换来源或上报类型时重置为全选。右侧预览按规则标签过滤，标签行改为「标签：全部 / 子集」的只读摘要，并提示「在来源规则中调整」。
   - 保存演示提示保存的标签范围；不连接后端。
 - 设计说明 `plans/ui-prototype-v2/design-v2.md`：记录来源卡片的标签多选、默认全选、预览跟随规则与只读摘要。
 - 新增 issue 三件套与 proposed Agent Note；截图证据放 `plans/ui-prototype-v2/evidence/candidate-source-labels/`，附可复跑的 `capture.mjs`。
@@ -88,7 +88,7 @@ github:
 ## 实施步骤
 
 1. 先按当前实现补齐来源单选与右侧标签预览筛选，截取修改前基线。
-2. 实现来源卡片内的标签多选、默认全选、全选/清空、对象/类型切换重置与校验；右侧预览改为按规则标签过滤并显示只读摘要。
+2. 实现来源卡片内的标签下拉多选、默认全选、搜索、全选/清空、对象/类型切换重置与校验；右侧预览改为按规则标签过滤并显示只读摘要。
 3. 用同一视口、主题与数据状态截取修改后对照，检查 1280px 与 1440px 不溢出。
 4. 补设计说明、Agent Note、issue 正文与截图，运行文档、流程与门禁自测试。
 
@@ -110,14 +110,14 @@ pnpm test:gates
 ```
 
 - `capture.mjs` 生成同视口、同主题、同数据状态的修改前/修改后 PNG；修改前是原型按实现回填的基线，修改后是标签多选设计。
-- 打开 `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`：来源为 claude-code 时标签默认全选 3/3（review 2 条、tool-use 1 条、无标签 2 条），右侧显示 5 条；取消 review 后变 2/3、右侧变 3 条；清空后保存禁用并提示至少选一个；全选恢复 5 条。
+- 打开 `?u=admin&page=overview&tab=targets&demo=candidate-labels&variant=after`：来源为 claude-code 时标签下拉默认全选 8/8（review 2 条、tool-use 2 条、security / perf / docs / test / ux 各 1 条、无标签 1 条），右侧显示 10 条；展开下拉可见带搜索的复选列表，8 项在 150px 高度内滚动。取消 review 后变 7/8、右侧变 8 条；清空后保存禁用并提示至少选一个；全选恢复 10 条；搜索 `re` 只保留 review。
 - 切换来源到 Explore 后标签重置为 review / tool-use / 无标签全选，右侧显示 3 条；取消 discovery 后标签集合与右侧同步收窄。
 - 修改前：右侧「标签」可多选过滤预览，但来源卡片没有标签字段，保存不会带上标签。
 - 1280px 与 1440px 视口下弹窗不横向溢出，来源卡片与上报列表可滚动，键盘可聚焦标签复选框与全选/清空按钮。
 
 ## 验收标准
 
-- 选定来源对象后，来源卡片展示该对象相关的标签（含无标签）与条数，默认全选；可逐项取消、全选、清空；至少一个标签才能保存。
+- 选定来源对象后，来源卡片用下拉框展示该对象相关的标签（含无标签）与条数，默认全选；可搜索、逐项取消、全选、清空；至少一个标签才能保存，标签增多时菜单内部滚动而不撑高卡片。
 - 标签写入规则；未设置等同于全部，旧策略无需迁移；显式标签子集参与候选匹配并在预览中生效。
 - 切换来源对象或上报类型时标签重置为新集合的全选，不保留上一个对象的标签。
 - 右侧预览按规则标签过滤，只保留类型筛选；标签行是只读摘要，不再出现第二个可保存的标签状态。
