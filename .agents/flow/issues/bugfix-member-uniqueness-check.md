@@ -19,8 +19,7 @@ scope:
   - apps/web/src/**
   - packages/contracts/**
   - tests/**
-  - plans/fullstack-design/**
-  - plans/ui-prototype-v2/**
+  - plans/**
   - .agents/**
 adr: []
 github:
