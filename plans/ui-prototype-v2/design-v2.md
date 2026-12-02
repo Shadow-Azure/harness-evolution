@@ -159,6 +159,7 @@ Content-Type: application/json
 - 趋势图支持多选进化对象、时间范围、粒度，以及多选查看信息（是该对象 / 非该对象 / 未分析）。
 - 不同进化对象分布按对象聚合潜在 bad case 数量，柱长按最大值归一，显示是该对象/非该对象/未分析三种状态。
 - 列表支持进化对象、上报来源、状态、时间段筛选；已分析记录展示归因报告 ID，可点击跳转归因分析。
+- 候选规则弹窗的「来源」支持 label 多选并默认全选：来源 label 取当前空间、当前时间窗内有上报的 Skill/Agent 名称，切换来源类型时重置为该类型的全部 label；至少保留一个。保存时按 label 展开为多条单来源规则，接口、匹配与历史策略不变；读取时按类型、上报类型和轨迹顺序聚合回一张卡片。右侧「来源已上报的 bad case」默认展示所选来源的并集，标签筛选保持多选且默认全部，全选/清空只影响显示。原型见 [候选来源 label 多选证据](evidence/candidate-source-labels/after-candidate-rules.png)，背景见 [#723](https://github.com/Shadow-Azure/harness-evolution/issues/723)。
 
 ## 6. Session 错误查看
 

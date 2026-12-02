@@ -1627,6 +1627,75 @@
   .trace-note { margin-top: 16px; padding: 12px 14px; border-left: 3px solid var(--border); color: var(--text-faint); font-size: 11.5px; line-height: 1.8; }
   .trace-note b { color: var(--text-dim); }
 
+  /* ── 候选规则来源 label 多选（原型对照） ── */
+  .evo-app .cl-modal { width: min(1080px, calc(100vw - 36px)); height: min(788px, calc(100dvh - 36px)); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; margin: 0 auto; }
+  .evo-app .cl-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 24px 14px; }
+  .evo-app .cl-head small { display: block; color: var(--text-faint); font-size: 10.5px; }
+  .evo-app .cl-head h2 { margin: 3px 0 4px; font-size: 17px; }
+  .evo-app .cl-head p { margin: 0; color: var(--text-dim); font-size: 11.5px; }
+  .evo-app .cl-head .x { margin-left: auto; }
+  .evo-app .cl-body { display: grid; grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr); min-height: 0; border-top: 1px solid var(--border); }
+  .evo-app .cl-editor,
+  .evo-app .cl-reports { min-width: 0; overflow-y: auto; padding: 16px 20px 18px; }
+  .evo-app .cl-reports { border-left: 1px solid var(--border); background: var(--bg-panel); }
+  .evo-app .cl-editor h3,
+  .evo-app .cl-reports h3 { margin: 0; font-size: 12.5px; }
+  .evo-app .cl-mode { display: flex; gap: 9px; align-items: flex-start; margin: 6px 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); cursor: pointer; }
+  .evo-app .cl-mode.on { border-color: color-mix(in srgb, var(--blue) 42%, var(--border)); background: color-mix(in srgb, var(--blue) 5%, var(--bg-card)); }
+  .evo-app .cl-mode input { margin-top: 2px; accent-color: var(--blue); }
+  .evo-app .cl-mode b { display: block; font-size: 11.8px; }
+  .evo-app .cl-mode span span { display: block; margin-top: 2px; color: var(--text-faint); font-size: 10.5px; line-height: 1.55; }
+  .evo-app .cl-rule-head { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 6px; }
+  .evo-app .cl-editor > small { display: block; color: var(--text-faint); font-size: 10.5px; line-height: 1.55; }
+  .evo-app .cl-rule { position: relative; margin: 8px 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); }
+  .evo-app .cl-rule.current { border-color: var(--blue); }
+  .evo-app .cl-rule legend { padding: 0 4px; color: var(--blue); font-size: 10.5px; }
+  .evo-app .cl-remove { position: absolute; right: 10px; top: -9px; border: 0; background: var(--bg-card); color: var(--blue); font-size: 10.5px; cursor: pointer; }
+  .evo-app .cl-fields { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; }
+  .evo-app .cl-field { min-width: 0; font-size: 10.5px; color: var(--text-dim); }
+  .evo-app .cl-field select { display: block; width: 100%; margin-top: 4px; }
+  .evo-app .cl-field-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .evo-app .cl-field-label b { color: var(--text-faint); font-weight: 500; }
+  .evo-app .cl-label-tools { display: flex; align-items: center; gap: 8px; margin: 3px 0 2px; }
+  .evo-app .cl-link { border: 0; padding: 0; background: none; color: var(--blue); font-size: 10px; cursor: pointer; }
+  .evo-app .cl-link:hover { text-decoration: underline; }
+  .evo-app .cl-hint { margin-left: auto; color: var(--text-faint); font-size: 9.5px; }
+  .evo-app .cl-label-list { display: grid; gap: 3px; margin-top: 3px; }
+  .evo-app .cl-label-opt { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 6px; border: 1px solid transparent; border-radius: 6px; background: var(--bg-inset); cursor: pointer; }
+  .evo-app .cl-label-opt:hover { border-color: var(--border); }
+  .evo-app .cl-label-opt.on { border-color: color-mix(in srgb, var(--blue) 32%, var(--border)); background: color-mix(in srgb, var(--blue) 6%, var(--bg-card)); }
+  .evo-app .cl-label-opt input { accent-color: var(--blue); }
+  .evo-app .cl-label-name { overflow: hidden; color: var(--text); font-family: var(--mono); font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
+  .evo-app .cl-label-count { margin-left: auto; color: var(--text-faint); font-size: 9px; white-space: nowrap; }
+  .evo-app .cl-types { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 11px 0 8px; font-size: 10.5px; color: var(--text-dim); }
+  .evo-app .cl-types label { display: inline-flex; align-items: center; gap: 3px; }
+  .evo-app .cl-types input { accent-color: var(--blue); }
+  .evo-app .cl-types .btn { margin-left: auto; }
+  .evo-app .cl-relation { display: block; }
+  .evo-app .cl-error { margin-top: 4px; color: var(--red); font-size: 10px; }
+  .evo-app .cl-reports header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .evo-app .cl-reports header span { color: var(--text-faint); font-family: var(--mono); font-size: 9.5px; }
+  .evo-app .cl-reports > small { display: block; margin-top: 3px; color: var(--text-faint); font-size: 10px; }
+  .evo-app .cl-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 12px 0 0; font-size: 10.5px; color: var(--text-dim); }
+  .evo-app .cl-filters + .cl-filters { margin-top: 8px; }
+  .evo-app .cl-chip { padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); color: var(--text-dim); font-size: 10px; cursor: pointer; }
+  .evo-app .cl-chip[aria-pressed="true"] { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 8%, var(--bg-card)); color: var(--blue); }
+  .evo-app .cl-chip:hover { border-color: var(--blue); }
+  .evo-app .cl-count { margin: 10px 0 8px; color: var(--text-faint); font-size: 10px; }
+  .evo-app .cl-report-list { display: grid; gap: 6px; }
+  .evo-app .cl-report { padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-card); }
+  .evo-app .cl-report header { display: flex; justify-content: space-between; gap: 8px; color: var(--text-faint); font-family: var(--mono); font-size: 9px; }
+  .evo-app .cl-report b { display: block; margin: 3px 0 2px; font-size: 11px; font-weight: 550; }
+  .evo-app .cl-report small { color: var(--text-faint); font-size: 9.5px; }
+  .evo-app .cl-empty { margin: 14px 0; padding: 16px; border: 1px dashed var(--border); border-radius: 8px; color: var(--text-faint); font-size: 11px; text-align: center; }
+  .evo-app .cl-foot { align-items: center; }
+  .evo-app .cl-scope { margin-right: auto; color: var(--text-faint); font-size: 10px; text-align: left; }
+  .evo-app .cl-foot-error { color: var(--red); font-size: 10.5px; }
+  @media (max-width: 1000px) {
+    .evo-app .cl-modal { height: auto; max-height: calc(100dvh - 36px); }
+    .evo-app .cl-body { grid-template-columns: 1fr; }
+    .evo-app .cl-reports { border-left: 0; border-top: 1px solid var(--border); }
+  }
   @media (max-width: 720px) { .evo-app .preview-stats { grid-template-columns: 1fr 1fr; } }
 </style>
 <link rel="stylesheet" href="https://unpkg.com/@xyflow/react@12.12.0/dist/style.css">
@@ -8217,6 +8286,378 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') v2CloseMenus();
 });
 
+/* ── 候选规则来源 label 多选：原型对照 ── */
+const V2_CL_DATA = {
+  window: { from: '2026-09-04', to: '2026-12-02' },
+  sources: [
+    { kind: 'agent', name: 'claude-code', self: 3, discovery: 2 },
+    { kind: 'agent', name: 'Explore', self: 1, discovery: 2 },
+    { kind: 'agent', name: 'review-bot', self: 0, discovery: 1 },
+    { kind: 'skill', name: 'code-review', self: 2, discovery: 0 },
+    { kind: 'skill', name: 'deep-research', self: 1, discovery: 1 },
+  ],
+  reports: [
+    { id: 'BC-2141', title: 'Session 重放时工具调用顺序错位', source: 'claude-code', kind: 'agent', type: 'self', label: null, date: '2026-11-25' },
+    { id: 'BC-2142', title: '子 Agent 退出后上下文未回收', source: 'claude-code', kind: 'agent', type: 'discovery', label: null, date: '2026-11-24' },
+    { id: 'BC-2143', title: '检索结果引用缺失的证据行', source: 'claude-code', kind: 'agent', type: 'self', label: null, date: '2026-11-23' },
+    { id: 'BC-2144', title: '评测报告缺少失败原因', source: 'claude-code', kind: 'agent', type: 'self', label: null, date: '2026-11-22' },
+    { id: 'BC-2145', title: '工作流重试后状态未收敛', source: 'claude-code', kind: 'agent', type: 'discovery', label: null, date: '2026-11-21' },
+    { id: 'BC-2146', title: '浏览器选择器在动态 DOM 上失效', source: 'Explore', kind: 'agent', type: 'discovery', label: 'review', date: '2026-11-25' },
+    { id: 'BC-2147', title: '摘要生成遗漏处理结论', source: 'Explore', kind: 'agent', type: 'self', label: 'tool-use', date: '2026-11-24' },
+    { id: 'BC-2148', title: '多标签页共享了错误的上下文', source: 'Explore', kind: 'agent', type: 'discovery', label: null, date: '2026-11-20' },
+    { id: 'BC-2149', title: '发布前检查漏掉未跟踪文件', source: 'review-bot', kind: 'agent', type: 'discovery', label: 'review', date: '2026-11-19' },
+    { id: 'BC-2150', title: '代码审查规则误报', source: 'code-review', kind: 'skill', type: 'self', label: 'review', date: '2026-11-26' },
+    { id: 'BC-2151', title: '审查结论缺少证据链接', source: 'code-review', kind: 'skill', type: 'self', label: null, date: '2026-11-23' },
+    { id: 'BC-2152', title: '研究摘要把推断写成事实', source: 'deep-research', kind: 'skill', type: 'discovery', label: 'tool-use', date: '2026-11-22' },
+    { id: 'BC-2153', title: '引用页码与原文不一致', source: 'deep-research', kind: 'skill', type: 'self', label: null, date: '2026-11-18' },
+  ],
+};
+const V2_CL = {
+  variant: 'after',
+  mode: 'custom',
+  rules: [],
+  active: 0,
+  reportType: '',
+  tags: null,
+  error: '',
+};
+function v2ClSources(kind) { return V2_CL_DATA.sources.filter(s => s.kind === kind); }
+function v2ClSource(kind, name) { return V2_CL_DATA.sources.find(s => s.kind === kind && s.name === name) || null; }
+function v2ClRule() { return V2_CL.rules[V2_CL.active] || null; }
+function v2ClBaseRows(rule) {
+  if (!rule) return [];
+  const selected = new Set(rule.labels || []);
+  return V2_CL_DATA.reports.filter(r => r.kind === rule.kind && selected.has(r.source) && rule.types.includes(r.type));
+}
+function v2ClRows(rule, base) {
+  let rows = base;
+  if (V2_CL.reportType) rows = rows.filter(r => r.type === V2_CL.reportType);
+  if (V2_CL.tags !== null) rows = rows.filter(r => V2_CL.tags.includes(v2ClTagKey(r.label)));
+  return rows;
+}
+function v2ClTagKey(label) { return label ?? '__none__'; }
+function v2ClTagLabel(key) { return key === '__none__' ? '无标签' : key; }
+function v2ClTagKeys(rows) {
+  const keys = [];
+  rows.forEach(r => { const key = v2ClTagKey(r.label); if (!keys.includes(key)) keys.push(key); });
+  keys.sort((a, b) => (a === '__none__' ? 1 : b === '__none__' ? -1 : a.localeCompare(b)));
+  return keys;
+}
+function v2ClKindLabel(kind) { return kind === 'agent' ? 'Agent' : 'Skill'; }
+function v2ClInit(variant) {
+  V2_CL.variant = variant === 'before' ? 'before' : 'after';
+  V2_CL.mode = 'custom';
+  V2_CL.active = 0;
+  V2_CL.reportType = '';
+  V2_CL.tags = null;
+  V2_CL.error = '';
+  const agentNames = v2ClSources('agent').map(s => s.name);
+  V2_CL.rules = [{
+    kind: 'agent',
+    labels: V2_CL.variant === 'before' ? ['claude-code'] : agentNames,
+    types: ['self', 'discovery'],
+    relation: 'any',
+  }];
+}
+function v2ClModeHtml() {
+  const modes = [
+    ['default', '默认规则', '纳入对象自身的 self，以及触发点在目标之后的 case。'],
+    ['combined', '默认规则 + 自定义来源', '在默认候选基础上，加入命中来源规则的 case。'],
+    ['custom', '仅自定义来源', '候选须命中至少一条来源规则。'],
+  ];
+  return `<h3>策略模式</h3>${modes.map(([value, title, desc]) => `
+    <label class="cl-mode ${V2_CL.mode === value ? 'on' : ''}">
+      <input type="radio" name="clMode" value="${value}" ${V2_CL.mode === value ? 'checked' : ''} data-cl-mode>
+      <span><b>${title}</b><span>${desc}</span></span>
+    </label>`).join('')}`;
+}
+function v2ClRuleHtml(rule, i) {
+  const sources = v2ClSources(rule.kind);
+  const selected = new Set(rule.labels || []);
+  const known = new Set(sources.map(s => s.name));
+  const extra = (rule.labels || []).filter(name => !known.has(name));
+  const active = V2_CL.active === i;
+  const nameField = V2_CL.variant === 'before' ? (() => {
+    const current = rule.labels[0] || '';
+    const src = v2ClSource(rule.kind, current);
+    return `<select class="inp" data-cl-name="${i}" aria-label="来源名称">
+      ${sources.map(s => `<option value="${v2Esc(s.name)}" ${current === s.name ? 'selected' : ''}>${v2Esc(s.name)}</option>`).join('')}
+    </select>
+    <div class="cl-hint" style="margin-top:4px">self ${src ? src.self : 0} · discovery ${src ? src.discovery : 0}</div>`;
+  })() : `
+    <div class="cl-label-tools">
+      <button type="button" class="cl-link" data-cl-label-all="${i}">全选</button>
+      <button type="button" class="cl-link" data-cl-label-none="${i}">清空</button>
+      <span class="cl-hint">新增来源默认全选</span>
+    </div>
+    <div class="cl-label-list">
+      ${sources.map(s => {
+        const on = selected.has(s.name);
+        return `<label class="cl-label-opt ${on ? 'on' : ''}">
+          <input type="checkbox" ${on ? 'checked' : ''} value="${v2Esc(s.name)}" data-cl-label="${i}" aria-label="选择来源 label ${v2Esc(s.name)}">
+          <span class="cl-label-name">${v2Esc(s.name)}</span>
+          <span class="cl-label-count">self ${s.self} · discovery ${s.discovery}</span>
+        </label>`;
+      }).join('')}
+      ${extra.map(name => `<label class="cl-label-opt on">
+        <input type="checkbox" checked value="${v2Esc(name)}" data-cl-label="${i}" aria-label="选择历史来源 ${v2Esc(name)}">
+        <span class="cl-label-name">${v2Esc(name)}</span>
+        <span class="cl-label-count">当前时段无上报</span>
+      </label>`).join('')}
+    </div>
+    ${selected.size === 0 ? '<div class="cl-error">至少选择一个来源 label</div>' : ''}`;
+  return `<fieldset class="cl-rule ${active ? 'current' : ''}">
+    <legend>来源 ${i + 1}${V2_CL.variant === 'after' ? ` · ${rule.labels.length} 个 label` : ''}</legend>
+    <button type="button" class="cl-remove" data-cl-remove="${i}">移除</button>
+    <div class="cl-fields">
+      <label class="cl-field">来源类型
+        <select class="inp" data-cl-kind="${i}" aria-label="来源类型">
+          <option value="skill" ${rule.kind === 'skill' ? 'selected' : ''}>Skill</option>
+          <option value="agent" ${rule.kind === 'agent' ? 'selected' : ''}>Agent</option>
+        </select>
+      </label>
+      <div class="cl-field">
+        <span class="cl-field-label">${V2_CL.variant === 'after' ? '来源 label' : '来源名称'} ${V2_CL.variant === 'after' ? `<b>已选 ${rule.labels.length} / ${sources.length}</b>` : ''}</span>
+        ${nameField}
+      </div>
+    </div>
+    <div class="cl-types">
+      <span>上报类型</span>
+      <label><input type="checkbox" value="self" ${rule.types.includes('self') ? 'checked' : ''} data-cl-typecheck="${i}">self</label>
+      <label><input type="checkbox" value="discovery" ${rule.types.includes('discovery') ? 'checked' : ''} data-cl-typecheck="${i}">discovery</label>
+      <button type="button" class="btn sm" data-cl-view="${i}" ${(!rule.labels.length || !rule.types.length) ? 'disabled' : ''}>查看 badcase</button>
+    </div>
+    ${rule.types.length === 0 ? '<div class="cl-error">至少选择一种上报类型</div>' : ''}
+    <label class="cl-field cl-relation">轨迹顺序
+      <select class="inp" data-cl-relation="${i}" aria-label="轨迹顺序">
+        <option value="any" ${rule.relation === 'any' ? 'selected' : ''}>同一 Session 内执行过目标</option>
+        <option value="before" ${rule.relation === 'before' ? 'selected' : ''}>目标在 case 锚点之前执行</option>
+        <option value="after" ${rule.relation === 'after' ? 'selected' : ''}>目标在 case 锚点之后执行</option>
+      </select>
+    </label>
+  </fieldset>`;
+}
+function v2ClEditorHtml() {
+  let html = v2ClModeHtml();
+  if (V2_CL.mode === 'default') {
+    return `${html}<p class="cl-empty" style="margin-top:14px">默认规则不额外配置来源。</p>`;
+  }
+  html += `<div class="cl-rule-head"><h3>来源规则</h3><button type="button" class="btn sm" data-cl-add>＋ 添加来源</button></div>
+    <small>${V2_CL.variant === 'after' ? '来源 label 取自当前工作区已有上报的 Skill 或 Agent；新增来源默认全选。' : '来源名称取自当前工作区已有上报的 Skill 或 Agent。'}</small>`;
+  html += V2_CL.rules.map((rule, i) => v2ClRuleHtml(rule, i)).join('');
+  if (!V2_CL.rules.length) html += '<div class="cl-error" style="margin-top:8px">至少添加一条来源规则</div>';
+  return html;
+}
+function v2ClTagFilterHtml(keys) {
+  const before = V2_CL.variant === 'before';
+  if (before) {
+    return `<div class="cl-filters cl-tag-filter">标签
+      <button type="button" class="cl-chip" data-cl-tag-all aria-pressed="${V2_CL.tags === null}">全部</button>
+      ${keys.map(key => `<button type="button" class="cl-chip" data-cl-tag="${v2Esc(key)}" aria-pressed="${V2_CL.tags !== null && V2_CL.tags.includes(key)}">${v2Esc(v2ClTagLabel(key))}</button>`).join('')}
+    </div>`;
+  }
+  return `<div class="cl-filters cl-tag-filter">标签
+    <button type="button" class="cl-link" data-cl-tag-all>全选</button>
+    <button type="button" class="cl-link" data-cl-tag-none>清空</button>
+    ${keys.map(key => `<button type="button" class="cl-chip" data-cl-tag="${v2Esc(key)}" aria-pressed="${V2_CL.tags === null || V2_CL.tags.includes(key)}">${v2Esc(v2ClTagLabel(key))}</button>`).join('')}
+  </div>`;
+}
+function v2ClReportsHtml() {
+  if (V2_CL.mode === 'default') {
+    return `<section class="cl-reports"><header><h3>来源已上报的 bad case</h3></header><div class="cl-empty">默认规则不额外配置来源。</div></section>`;
+  }
+  const rule = v2ClRule();
+  if (!rule) return `<section class="cl-reports"><header><h3>来源已上报的 bad case</h3></header><div class="cl-empty">添加来源后查看上报。</div></section>`;
+  const base = v2ClBaseRows(rule);
+  const rows = v2ClRows(rule, base);
+  const keys = v2ClTagKeys(base);
+  const sourceLabel = rule.labels.length > 1 ? `${rule.labels.length} 个来源` : (rule.labels[0] || '未选择来源');
+  const reportCards = rows.map(row => `<article class="cl-report">
+    <header><span>${v2Esc(row.id)}</span><time>${v2Esc(row.date)}</time></header>
+    <b>${v2Esc(row.title)}</b>
+    <small>${v2Esc(row.source)} · ${row.type} · ${v2Esc(row.label ?? '无标签')}</small>
+  </article>`).join('');
+  return `<section class="cl-reports">
+    <header><h3>来源已上报的 bad case</h3><span>${v2ClKindLabel(rule.kind)} · ${v2Esc(sourceLabel)}</span></header>
+    <small>${v2Esc(V2_CL_DATA.window.from)} 至 ${v2Esc(V2_CL_DATA.window.to)}</small>
+    <div class="cl-filters">类型
+      <button type="button" class="cl-chip" data-cl-type="" aria-pressed="${!V2_CL.reportType}">全部</button>
+      <button type="button" class="cl-chip" data-cl-type="self" aria-pressed="${V2_CL.reportType === 'self'}">self</button>
+      <button type="button" class="cl-chip" data-cl-type="discovery" aria-pressed="${V2_CL.reportType === 'discovery'}">discovery</button>
+    </div>
+    ${v2ClTagFilterHtml(keys)}
+    <p class="cl-count">显示 ${rows.length} / ${base.length} 条上报</p>
+    ${reportCards || '<div class="cl-empty">当前来源和筛选条件下没有上报记录。</div>'}
+  </section>`;
+}
+function v2ClRender() {
+  const rule = v2ClRule();
+  const invalid = V2_CL.mode !== 'default' && (!V2_CL.rules.length || V2_CL.rules.some(r => !r.labels.length || !r.types.length));
+  const saveDisabled = invalid;
+  v2Modal(`<div class="evov" data-v2-close-bg><div class="modal cl-modal">
+    <div class="modal-head cl-head">
+      <div><small>进化对象总览 / agent · Explore Agent</small><h2>潜在 bad case 候选规则</h2><p>选择来源，并查看该来源已经上报的问题。</p></div>
+      <button type="button" class="x" data-cl-close aria-label="关闭">✕</button>
+    </div>
+    <div class="cl-body">
+      <section class="cl-editor">${v2ClEditorHtml()}</section>
+      ${v2ClReportsHtml()}
+    </div>
+    <div class="modal-foot cl-foot">
+      <span class="cl-scope"><b>应用范围</b> 自动归因 · 进化对象总览 · 自进化向导</span>
+      ${V2_CL.error ? `<span class="cl-foot-error">${v2Esc(V2_CL.error)}</span>` : ''}
+      <button type="button" class="btn" data-cl-close>取消</button>
+      <button type="button" class="btn primary" data-cl-save ${saveDisabled ? 'disabled' : ''}>保存候选规则</button>
+    </div>
+  </div></div>`);
+}
+function v2ClToggleTag(key) {
+  const rule = v2ClRule();
+  if (!rule) return;
+  const keys = v2ClTagKeys(v2ClBaseRows(rule));
+  if (!keys.includes(key)) return;
+  if (V2_CL.tags === null) {
+    V2_CL.tags = V2_CL.variant === 'before' ? [key] : keys.filter(item => item !== key);
+  } else {
+    const index = V2_CL.tags.indexOf(key);
+    if (index >= 0) V2_CL.tags.splice(index, 1);
+    else V2_CL.tags.push(key);
+    if (V2_CL.tags.length === keys.length) V2_CL.tags = null;
+    else if (V2_CL.variant === 'before' && V2_CL.tags.length === 0) V2_CL.tags = null;
+  }
+  v2ClRender();
+}
+function v2ClSave() {
+  if (V2_CL.mode === 'default') {
+    v2CloseModal();
+    v2Toast('候选规则已保存：默认规则（原型演示）');
+    return;
+  }
+  if (!V2_CL.rules.length || V2_CL.rules.some(rule => !rule.labels.length || !rule.types.length)) {
+    V2_CL.error = V2_CL.rules.length ? '每条来源规则至少选择一个来源 label 和一种上报类型' : '至少添加一条来源规则';
+    v2ClRender();
+    return;
+  }
+  const expanded = V2_CL.rules.reduce((count, rule) => count + rule.labels.length, 0);
+  v2CloseModal();
+  v2Toast(`候选规则已保存：${V2_CL.rules.length} 张来源卡片展开为 ${expanded} 条单来源规则（原型演示）`);
+}
+function v2CandidateLabelDemo(variant) {
+  v2ClInit(variant);
+  v2ClRender();
+}
+document.addEventListener('change', e => {
+  const target = e.target;
+  if (!target || !target.dataset) return;
+  if (target.dataset.clMode !== undefined) {
+    V2_CL.mode = target.value;
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (target.dataset.clKind !== undefined) {
+    const rule = V2_CL.rules[Number(target.dataset.clKind)];
+    if (!rule) return;
+    rule.kind = target.value;
+    rule.labels = v2ClSources(rule.kind).map(s => s.name);
+    V2_CL.active = Number(target.dataset.clKind);
+    V2_CL.tags = null;
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (target.dataset.clName !== undefined) {
+    const rule = V2_CL.rules[Number(target.dataset.clName)];
+    if (!rule) return;
+    rule.labels = [target.value];
+    V2_CL.active = Number(target.dataset.clName);
+    V2_CL.tags = null;
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (target.dataset.clLabel !== undefined) {
+    const rule = V2_CL.rules[Number(target.dataset.clLabel)];
+    if (!rule) return;
+    const name = target.value;
+    rule.labels = target.checked ? [...new Set([...rule.labels, name])] : rule.labels.filter(item => item !== name);
+    V2_CL.active = Number(target.dataset.clLabel);
+    V2_CL.tags = null;
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (target.dataset.clTypecheck !== undefined) {
+    const rule = V2_CL.rules[Number(target.dataset.clTypecheck)];
+    if (!rule) return;
+    const type = target.value;
+    rule.types = target.checked ? [...new Set([...rule.types, type])] : rule.types.filter(item => item !== type);
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (target.dataset.clRelation !== undefined) {
+    const rule = V2_CL.rules[Number(target.dataset.clRelation)];
+    if (!rule) return;
+    rule.relation = target.value;
+    return;
+  }
+});
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-cl-close],[data-cl-add],[data-cl-remove],[data-cl-label-all],[data-cl-label-none],[data-cl-view],[data-cl-tag-all],[data-cl-tag-none],[data-cl-tag],[data-cl-type],[data-cl-save]');
+  if (!el) return;
+  if (el.dataset.clClose !== undefined) { v2CloseModal(); return; }
+  if (el.dataset.clAdd !== undefined) {
+    const kind = 'agent';
+    V2_CL.rules.push({ kind, labels: v2ClSources(kind).map(s => s.name), types: ['self', 'discovery'], relation: 'any' });
+    V2_CL.active = V2_CL.rules.length - 1;
+    V2_CL.tags = null;
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (el.dataset.clRemove !== undefined) {
+    V2_CL.rules.splice(Number(el.dataset.clRemove), 1);
+    V2_CL.active = Math.max(0, Math.min(V2_CL.active, V2_CL.rules.length - 1));
+    V2_CL.tags = null;
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (el.dataset.clLabelAll !== undefined) {
+    const rule = V2_CL.rules[Number(el.dataset.clLabelAll)];
+    if (!rule) return;
+    rule.labels = v2ClSources(rule.kind).map(s => s.name);
+    V2_CL.active = Number(el.dataset.clLabelAll);
+    V2_CL.tags = null;
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (el.dataset.clLabelNone !== undefined) {
+    const rule = V2_CL.rules[Number(el.dataset.clLabelNone)];
+    if (!rule) return;
+    rule.labels = [];
+    V2_CL.active = Number(el.dataset.clLabelNone);
+    V2_CL.tags = null;
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (el.dataset.clView !== undefined) {
+    V2_CL.active = Number(el.dataset.clView);
+    V2_CL.tags = null;
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (el.dataset.clTagAll !== undefined) { V2_CL.tags = null; v2ClRender(); return; }
+  if (el.dataset.clTagNone !== undefined) { V2_CL.tags = []; v2ClRender(); return; }
+  if (el.dataset.clTag !== undefined) { v2ClToggleTag(el.dataset.clTag); return; }
+  if (el.dataset.clType !== undefined) { V2_CL.reportType = el.dataset.clType; v2ClRender(); return; }
+  if (el.dataset.clSave !== undefined) { v2ClSave(); return; }
+});
+
 /* ── 启动 ── */
 /* 等比缩放：以 1440px 为设计基准，视口更宽时把页面内容整体放大（字号、间距、控件一起），最多 1.25× */
 function v2ApplyUiZoom() {
@@ -8287,6 +8728,8 @@ function v2Boot() {
       setTimeout(() => { V2.admin.tab = 'members'; v2SetPage('admin'); v2MemberModal(); }, 300);
     } else if (demo === 'run') {
       setTimeout(() => { location.hash = '#/run/EV-20261109-01'; }, 300);
+    } else if (demo === 'candidate-labels') {
+      setTimeout(() => v2CandidateLabelDemo(q.get('variant') === 'before' ? 'before' : 'after'), 300);
     }
   } else {
     v2ShowLogin(true);
