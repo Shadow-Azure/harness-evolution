@@ -12,7 +12,7 @@ depends:
   - bugfix-02
   - bugfix-11
 priority: P2
-status: done
+status: ready
 scope:
   - .agents/flow/issues/bugfix-evolution-pause-latency*
   - .agents/notes/**
