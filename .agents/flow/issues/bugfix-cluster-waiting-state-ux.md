@@ -4,7 +4,7 @@
 
 ```yaml flow
 kind: issue
-id: bugfix-89
+id: bugfix-90
 milestone: bugfix
 depends: []
 priority: P2
@@ -43,13 +43,13 @@ github:
 
 ## 原型截图对照
 
-同一 V2 原型、同一运行（`EV-20261109-01`，progress=4、clusters 为空）、1440×1400 CSS 视口、2× DPR、浅色主题；数据为原型合成 fixture。修改前取当前 main 原型（`0ab9c3c5`），修改后取本 issue 原型。点击图片可查看原尺寸。
+同一 V2 原型、同一运行（`EV-20261109-01`，progress=4、clusters 为空）、1440×1400 CSS 视口、2× DPR、浅色主题；数据为原型合成 fixture。修改前取基线 main 原型（`0ab9c3c5`），修改后取本 issue 原型。点击图片可查看原尺寸。
 
 | 修改前（main 原型） | 修改后（本 issue 原型） |
 | --- | --- |
 | [![修改前：0 个聚类问题、0% 平均置信度，虚线框只有「没有可聚类的归因结论」](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-waiting-ux-evidence-20261202/cluster-waiting-before.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-waiting-ux-evidence-20261202/cluster-waiting-before.png) | [![修改后：显示运行进度 67%、归因→聚类→严重度三阶段清单、两张问题簇骨架与日志/刷新入口](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-waiting-ux-evidence-20261202/cluster-waiting-after.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-waiting-ux-evidence-20261202/cluster-waiting-after.png) |
 
-左图是当前原型的零簇形态：统计全部为 0（0/0/0%/0.0），没有运行进度、没有阶段说明，也没有内容形态提示；右图保留同一页头、信息面板与 stepper，只把步骤卡改为等待态。生产同位置当前显示的是「当前运行还没有生成问题簇」，与本原型左侧是同一类空白等待。
+左图是基线原型的零簇形态：统计全部为 0（0/0/0%/0.0），没有运行进度、没有阶段说明，也没有内容形态提示；右图保留同一页头、信息面板与 stepper，只把步骤卡改为等待态。生产同位置当前显示的是「当前运行还没有生成问题簇」，与本原型左侧是同一类空白等待。
 
 ## 实现内容
 
