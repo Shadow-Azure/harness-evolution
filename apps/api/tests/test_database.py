@@ -28,7 +28,6 @@ from sqlalchemy import (
     inspect,
     select,
     text,
-    update,
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -226,8 +225,8 @@ async def test_payload_writes_never_bind_a_payload_key(tmp_path: Path) -> None:
         await database.dispose()
 
 
-async def test_drop_payload_migration_requires_backfilled_locators(tmp_path: Path) -> None:
-    """0041 refuses to run while any row still lacks a source locator."""
+async def test_drop_payload_migration_allows_null_locators(tmp_path: Path) -> None:
+    """0041 drops payload even when historical rows keep a NULL source locator."""
     settings = sqlite_settings(tmp_path)
     database = create_database(settings)
     await database.start()
@@ -247,22 +246,19 @@ async def test_drop_payload_migration_requires_backfilled_locators(tmp_path: Pat
                 ),
                 {"content_hash": "0" * 64},
             )
-
-        with pytest.raises(RuntimeError, match="backfill-locators"):
-            await asyncio.to_thread(command.upgrade, config, "0041")
-
-        async with database.transaction() as session:
             await session.execute(
-                update(trajectory_payloads)
-                .values(
-                    source_locator={
-                        "kind": "unresolved",
-                    },
-                )
-                .where(
-                    trajectory_payloads.c.root_session_id == "66666666-6666-6666-8666-666666666601",
+                text(
+                    "INSERT INTO trajectory_payloads ("
+                    "runtime_key, root_session_id, agent_id, agent_kind, payload,"
+                    " agent_meta, content_hash, line_count, source_type,"
+                    " source_locator, updated_at) VALUES ("
+                    "'claude-code', '66666666-6666-6666-8666-666666666602', 'main',"
+                    " 'main', 'backfilled bytes', NULL, :content_hash, 1, 'http_api',"
+                    " '{\"kind\": \"unresolved\"}', '2026-10-20 01:00:00')"
                 ),
+                {"content_hash": "1" * 64},
             )
+
         await asyncio.to_thread(command.upgrade, config, "0041")
 
         async with database.engine.connect() as connection:
@@ -273,7 +269,20 @@ async def test_drop_payload_migration_requires_backfilled_locators(tmp_path: Pat
             )
         assert "payload" not in {column["name"] for column in columns}
         async with database.session() as session:
+            locators = cast(
+                list[object],
+                (
+                    await session.execute(
+                        select(trajectory_payloads.c.source_locator).order_by(
+                            trajectory_payloads.c.root_session_id,
+                        ),
+                    )
+                )
+                .scalars()
+                .all(),
+            )
             result = await session.execute(text("SELECT version_num FROM alembic_version"))
+        assert locators == [None, {"kind": "unresolved"}]
         assert result.scalar_one() == "0041"
     finally:
         await database.dispose()

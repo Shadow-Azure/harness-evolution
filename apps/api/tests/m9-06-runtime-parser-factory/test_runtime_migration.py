@@ -112,7 +112,8 @@ async def test_runtime_migration_backfills_and_allows_per_runtime_identity(
     try:
         await asyncio.to_thread(command.upgrade, alembic_config(database), "0014")
         await insert_legacy_rows(database)
-        # Deploy order for #701: reach 0040, run backfill-locators, then migrate.
+        # Deploy order for #701: reach 0040, backfill-locators (optional since
+        # 0041 tolerates NULL locators), then migrate.
         await asyncio.to_thread(command.upgrade, alembic_config(database), "0040")
         from app.service.acquisition.payload_store import backfill_source_locators
 
