@@ -10,7 +10,7 @@ id: bugfix-91
 milestone: bugfix
 depends: []
 priority: P2
-status: ready
+status: done
 scope:
   - apps/api/**
   - apps/web/**
