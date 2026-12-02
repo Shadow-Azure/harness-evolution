@@ -6,7 +6,7 @@ English | [中文](bugfix-candidate-rule-entry-impl.md)
 
 ```yaml flow
 kind: issue
-id: bugfix-92
+id: bugfix-93
 milestone: bugfix
 depends:
   - bugfix-89
