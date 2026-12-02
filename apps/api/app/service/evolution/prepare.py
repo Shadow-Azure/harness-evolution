@@ -836,6 +836,21 @@ class EvolutionPrepareService:
                 job_id=job_id,
                 payload={"count": reused, "offset": offset},
             )
+        if summary.evidence_skipped:
+            await self._record(
+                run.id,
+                "attribution_skipped",
+                level="warn",
+                stage="prepare",
+                step_index=3,
+                message=f"取证不可用跳过：{summary.evidence_skipped} 条",  # noqa: RUF001,
+                job_id=job_id,
+                payload={
+                    "count": summary.evidence_skipped,
+                    "reasons": dict(summary.evidence_skip_reasons),
+                    "truncated": summary.evidence_skips_truncated,
+                },
+            )
 
     async def _final_stats(self, run: EvolutionRunRecord) -> dict[str, Any]:
         """Return the complete persisted V2 stats after a successful prepare."""

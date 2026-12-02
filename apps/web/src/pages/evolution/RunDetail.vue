@@ -174,8 +174,22 @@ function resetRunSnapshot(): void {
   void refetchRun();
 }
 
+/**
+ * Marks the clusters step stale so the next view of step 5 re-reads clusters
+ * even inside the shared staleTime, covering progress landed while the user
+ * was on another step.
+ * @returns No value; invalidation is fire-and-forget.
+ */
+function invalidateClustersStep(): void {
+  void queryClient.invalidateQueries({
+    queryKey: queryKeys.evolutionRunStep(workspaceId.value, runId.value, "clusters"),
+  });
+}
+
 useRunEvents(workspaceId, runId, loadedSeq, isActive, {
   onEvent: appendLiveEvent,
+  onProgress: invalidateClustersStep,
+  onCompleted: invalidateClustersStep,
   onReset: resetRunSnapshot,
 });
 
@@ -272,6 +286,38 @@ const {
   stepPageParam,
   stepPageSize,
 );
+
+// Step 5 is a live wait while its payload holds zero clusters: every run
+// snapshot advance (SSE-driven refetch or REST polling) re-reads the step so
+// freshly created clusters appear without a manual reload.
+watch(runUpdatedAt, () => {
+  const clustersStep = steps.value.find((step) => step.key === "clusters");
+  if (
+    activeTab.value === "steps" && selectedKey.value === "clusters" &&
+    clustersStep?.clickable === true && stepData.value?.key === "clusters" &&
+    stepData.value.payload.clusters.length === 0 && !stepData.value.payload.failure
+  ) {
+    void refetchStep({ cancelRefetch: false });
+  }
+});
+
+/**
+ * Ready attribution conclusions feeding the clusters waiting checklist: the
+ * step-4 rows when loaded, else the run snapshot's normalized count.
+ * @returns Attribution conclusion count for the current run.
+ */
+const clustersAttributed = computed(() => {
+  if (attributionData.value?.key === "attribution") {
+    return attributionData.value.payload.rows.length;
+  }
+  return run.value?.stats.attributed ?? 0;
+});
+
+/** Manual refresh keeps the run snapshot and the visible step in one beat. */
+function refreshClustersStep(): void {
+  void refetchRun();
+  void refetchStep({ cancelRefetch: false });
+}
 
 const statusLabel = computed(() => {
   if (run.value?.controlState === "paused") return "已暂停";
@@ -1045,10 +1091,14 @@ function clearMissingClusterFocus(): void {
           :focus-cluster="focusCluster"
           :can-write="canManage"
           :case-sessions="caseSessions"
+          :attributed-count="clustersAttributed"
           :shared-project="sharedProject"
           :sub-dirs="run.workspace.subDirs"
           @page-change="stepPage = $event"
           @missing-cluster-focus="clearMissingClusterFocus"
+          @open-logs="openTab('logs')"
+          @refresh-step="refreshClustersStep"
+          @goto-attribution="selectStep('attribution')"
         />
       </template>
       <RunLogPanel

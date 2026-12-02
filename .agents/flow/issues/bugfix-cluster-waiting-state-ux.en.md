@@ -8,13 +8,15 @@ id: bugfix-90
 milestone: bugfix
 depends: []
 priority: P2
-status: ready
+status: done
 scope:
   - plans/ui-prototype-v2/**
+  - apps/web/**
+  - tests/e2e/**
   - .agents/flow/**
   - .agents/notes/**
 adr:
-  - ../../notes/proposed/feature/2026-12-02-cluster-waiting-state.md
+  - ../../notes/implemented/feature/2026-12-02-cluster-waiting-state.md
 github:
   number: 722
   url: https://github.com/Shadow-Azure/harness-evolution/issues/722
@@ -39,7 +41,7 @@ The current V2 prototype does not model this intermediate state: when Step 5 is 
 - [08 §10.2 Live progress](../../../plans/fullstack-design/08-frontend-implementation.md#102-交互): `run.progress` updates over SSE and polling; the page never invents background progress.
 - [V2 design §7.1.1 Cluster waiting state](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/design-v2.md#711-聚类等待态与零结果): how waiting, paused, and empty results divide responsibility.
 - [V2 prototype](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/harness-evolution.html): the `demo=clustering` waiting-state demo and `cw-*` components.
-- [Agent Note](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/proposed/feature/2026-12-02-cluster-waiting-state.en.md): why waiting and empty results are separated, and the rejected options.
+- [Agent Note](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/implemented/feature/2026-12-02-cluster-waiting-state.en.md): why waiting and empty results are separated, and the rejected options.
 
 ## Prototype screenshot comparison
 

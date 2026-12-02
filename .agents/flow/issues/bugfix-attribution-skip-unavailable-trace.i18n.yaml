@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/flow/issues/bugfix-attribution-skip-unavailable-trace.md
+bugfix-attribution-skip-unavailable-trace.md: 9bb178774e064187e3de847db385f26e958737d2
+bugfix-attribution-skip-unavailable-trace.en.md: 396579b7807b76f3888251ddc75d3ba6753a64ae

@@ -30,9 +30,11 @@ from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.service.evolution.attribution import (
     AttributionCategory,
     AttributionEngine,
+    AttributionEvidenceUnavailable,
     AttributionInput,
     AttributionResult,
     AttributionSkillSnapshot,
+    EvidenceUnavailableReason,
     InputPreparer,
     resolve_attribution_engine,
 )
@@ -59,6 +61,18 @@ from app.utils.redaction import sanitize_value
 logger = logging.getLogger(__name__)
 
 ENGINE = "local-agent-skill-v1"
+
+EVIDENCE_UNAVAILABLE_CODES = frozenset(
+    {
+        ErrorCode.PAYLOAD_LOCATOR_UNRESOLVED.value,
+        ErrorCode.UPSTREAM_NOT_AVAILABLE.value,
+        ErrorCode.UPSTREAM_INVALID_RESPONSE.value,
+        ErrorCode.SESSION_QUERY_UNAVAILABLE.value,
+        ErrorCode.SESSION_SOURCE_REQUEST_FAILED.value,
+        ErrorCode.SESSION_SOURCE_TIMEOUT.value,
+    },
+)
+
 INSTRUCTIONS = """
 ## Local execution contract
 Read the one supplied input_badcase.json and its adjacent session_tree.json, traces.json
@@ -345,13 +359,24 @@ class LocalAttribution:
             item.session_id, WorkspaceReadScope.for_workspace(item.workspace_id)
         )
         if tree is None:
-            raise ValueError("attribution Session tree unavailable")
-        payloads = await self._payload_store.get_root(
-            RootIdentity(
-                runtime_key=tree.session.runtime_key,
-                root_session_id=item.session_id,
-            ),
-        )
+            raise AttributionEvidenceUnavailable(
+                "SESSION_TREE_UNAVAILABLE",
+                "normalized Session tree is missing",
+            )
+        try:
+            payloads = await self._payload_store.get_root(
+                RootIdentity(
+                    runtime_key=tree.session.runtime_key,
+                    root_session_id=item.session_id,
+                ),
+            )
+        except AppError as exc:
+            if exc.code.value not in EVIDENCE_UNAVAILABLE_CODES:
+                raise
+            raise AttributionEvidenceUnavailable(
+                cast(EvidenceUnavailableReason, exc.code.value),
+                exc.message,
+            ) from exc
         nodes = {node.id for node in tree.agents}
         with_trace = {payload.agent_id for payload in payloads if payload.content.strip()}
         missing = nodes - with_trace

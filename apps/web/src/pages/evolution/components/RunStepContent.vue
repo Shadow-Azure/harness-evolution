@@ -22,6 +22,8 @@ defineProps<{
   focusCluster?: string;
   canWrite?: boolean;
   caseSessions?: Record<string, string>;
+  /** Ready attribution conclusions feeding the clusters waiting checklist. */
+  attributedCount?: number;
   sharedProject?: {
     validationProjectId: string;
     testProjectId: string;
@@ -32,6 +34,9 @@ defineProps<{
 defineEmits<{
   "missing-cluster-focus": [];
   "page-change": [page: number];
+  "open-logs": [];
+  "refresh-step": [];
+  "goto-attribution": [];
 }>();
 </script>
 
@@ -78,9 +83,14 @@ defineEmits<{
     v-else-if="step?.key === 'clusters'"
     :wid="wid"
     :step="step"
+    :run="run"
+    :attributed-count="attributedCount"
     :focus-cluster="focusCluster"
     :case-sessions="caseSessions"
     @missing-focus="$emit('missing-cluster-focus')"
+    @open-logs="$emit('open-logs')"
+    @refresh-step="$emit('refresh-step')"
+    @goto-attribution="$emit('goto-attribution')"
   />
   <StepIterations
     v-else-if="step?.key === 'iteration'"

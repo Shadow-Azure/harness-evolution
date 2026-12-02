@@ -38,6 +38,32 @@ const summary = computed(() => props.step.payload.summary);
 const targetLabel = computed(
   () => `${props.run.target.name}@${props.run.target.version}`,
 );
+const evidenceSkipped = computed(
+  () => latestJob.value?.observation.evidenceSkipped ?? 0,
+);
+const skipReasonSummary = computed(() => {
+  const buckets = Object.entries(
+    latestJob.value?.observation.evidenceSkipReasons ?? {},
+  ).filter(([, count]) => count > 0);
+  if (!buckets.length) return "取证不可用";
+  return buckets
+    .sort((a, b) => b[1] - a[1])
+    .map(([reason, count]) => `${evidenceSkipReasonLabel(reason)} ${count}`)
+    .join(" · ");
+});
+
+function evidenceSkipReasonLabel(reason: string): string {
+  const labels: Record<string, string> = {
+    SESSION_TREE_UNAVAILABLE: "Session 树缺失",
+    PAYLOAD_LOCATOR_UNRESOLVED: "轨迹定位符无效",
+    UPSTREAM_NOT_AVAILABLE: "上游不可用",
+    UPSTREAM_INVALID_RESPONSE: "上游响应非法",
+    SESSION_QUERY_UNAVAILABLE: "Session 查询不可用",
+    SESSION_SOURCE_REQUEST_FAILED: "上游请求失败",
+    SESSION_SOURCE_TIMEOUT: "上游超时",
+  };
+  return labels[reason] ?? "取证不可用";
+}
 
 function categoryLabel({ category, conclusion }: StepAttributionRow): string {
   if (conclusion === "inconclusive") return "证据不足";
@@ -114,6 +140,28 @@ async function cancelJob(jobId: string): Promise<void> {
       <span class="st"><b>{{ summary.reused }}</b><span>复用缓存</span></span>
       <span class="st accent"><b>{{ summary.fresh }}</b><span>本次新增</span></span>
       <span class="st"><b>{{ summary.nonTarget }}</b><span>非该对象问题</span></span>
+      <span
+        v-if="evidenceSkipped"
+        class="st warn"
+        data-testid="attribution-skipped-count"
+      ><b>{{ evidenceSkipped }}</b><span>跳过 · 取证不可用</span></span>
+    </div>
+    <div
+      v-if="evidenceSkipped"
+      class="skip-banner"
+      data-testid="attribution-skip-banner"
+      role="status"
+    >
+      <span
+        class="skip-mark"
+        aria-hidden="true"
+      >!</span>
+      <div class="skip-copy">
+        <b>本次跳过 {{ evidenceSkipped }} 个 bad case 的归因</b>
+        <p>
+          取证不可用（{{ skipReasonSummary }}），未生成归因报告，也不会进入聚类；批次会继续处理其余 case，跳过项在轨迹恢复后的重试中重新尝试。
+        </p>
+      </div>
     </div>
     <section
       v-if="latestJob"
@@ -332,6 +380,47 @@ async function cancelJob(jobId: string): Promise<void> {
 
 .st.accent b {
   color: var(--blue);
+}
+
+.st.warn b {
+  color: var(--orange);
+}
+
+.skip-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--orange) 35%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--orange) 6%, var(--bg-card));
+}
+
+.skip-mark {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--orange);
+  color: var(--bg-card);
+  font: 700 11px/1 var(--mono);
+}
+
+.skip-copy b {
+  display: block;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.skip-copy p {
+  margin: 2px 0 0;
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .runtime-panel,

@@ -27,9 +27,14 @@ from app.db.crud.attributions import AttributionRepository
 from app.db.crud.problems import ProblemRepository
 from app.db.crud.read_scope import WorkspaceReadScope
 from app.db.models.domain import evolution_targets, probe_reports
+from app.errors import AppError, ErrorCode
 from app.service.bad_cases.attribution import AttributionReadService
 from app.service.evolution import local_attribution
-from app.service.evolution.attribution import AttributionRunner
+from app.service.evolution.attribution import (
+    AttributionEvidenceUnavailable,
+    AttributionInput,
+    AttributionRunner,
+)
 from app.service.evolution.attribution_skill_packages import AttributionSkillPackageService
 from app.service.evolution.attribution_skills import AttributionSkillService
 from app.service.evolution.engine.contracts import RunBlocked
@@ -729,3 +734,146 @@ def test_canonical_report_retains_detail_and_proposal_for_verified_input(tmp_pat
         with pytest.raises(ValueError, match=reason):
             canonical_report(writer, original, {**report, **invalid}, tmp_path)
         assert json.loads((tmp_path / "probe_report.json").read_bytes()) == report
+
+
+def runtime_service(
+    db: Any,
+    tmp_path: Path,
+    payload_store: StubRootPayloadStore,
+) -> LocalAttribution:
+    """Build the real local-Agent runtime without a paid provider."""
+    settings = Settings(
+        attribution_package_dir=tmp_path / "attribute",
+        ai_agent_provider="fake",
+    )
+    return LocalAttribution(
+        settings,
+        AttributionSkillPackageService(
+            AttributionSkillPackageRepository(db),
+            settings.attribution_package_dir,
+            settings.attribution_default_skill_path,
+        ),
+        AttributionSkillService(AttributionSkillRepository(db)),
+        db,
+        Source(),
+        FakeAIAgentProvider(settings),
+        payload_store,
+    )
+
+
+def evidence_item(session_id: str = "attribution-session") -> AttributionInput:
+    """Build the minimal input consumed by the evidence classifier."""
+    return AttributionInput(
+        bad_case_id="case-skip",
+        workspace_id="ws-default",
+        session_id=session_id,
+        probe_type="skill",
+        probe_object="deep-research",
+        object_version="tag:v2.0.0",
+        policy_version="v1",
+        attribution_engine=ENGINE,
+        bad_case_type="self",
+        title="synthetic case",
+        description="synthetic description",
+        hit_reason="self_report",
+        order_state="comparable",
+    )
+
+
+async def test_session_evidence_maps_a_missing_tree_to_evidence_unavailable(
+    attribution_harness: Harness,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing normalized tree is a skip, never a generic attribution failure."""
+    service = runtime_service(attribution_harness.database, tmp_path, StubRootPayloadStore())
+
+    async def missing(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(service.sessions, "tree_snapshot", missing)
+
+    with pytest.raises(AttributionEvidenceUnavailable) as raised:
+        await service._session_evidence(evidence_item())
+
+    assert raised.value.reason == "SESSION_TREE_UNAVAILABLE"
+    assert "Session tree" in raised.value.detail
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        ErrorCode.PAYLOAD_LOCATOR_UNRESOLVED,
+        ErrorCode.UPSTREAM_NOT_AVAILABLE,
+        ErrorCode.UPSTREAM_INVALID_RESPONSE,
+        ErrorCode.SESSION_QUERY_UNAVAILABLE,
+        ErrorCode.SESSION_SOURCE_REQUEST_FAILED,
+        ErrorCode.SESSION_SOURCE_TIMEOUT,
+    ],
+)
+async def test_session_evidence_maps_upstream_codes_to_evidence_unavailable(
+    code: ErrorCode,
+    attribution_harness: Harness,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every locator/upstream-unavailable code becomes a bounded skip reason."""
+    store = StubRootPayloadStore()
+    service = runtime_service(attribution_harness.database, tmp_path, store)
+    tree = await service.sessions.tree_snapshot(
+        "96000000-0000-4000-8000-000000000001",
+        WorkspaceReadScope.for_workspace("ws-default"),
+    )
+    assert tree is not None
+
+    async def available(*_args: object, **_kwargs: object) -> object:
+        return tree
+
+    async def unavailable(_root: object) -> tuple[object, ...]:
+        raise AppError(
+            status_code=502,
+            code=code,
+            message="upstream trace is gone",
+        )
+
+    monkeypatch.setattr(service.sessions, "tree_snapshot", available)
+    monkeypatch.setattr(store, "get_root", unavailable)
+
+    with pytest.raises(AttributionEvidenceUnavailable) as raised:
+        await service._session_evidence(evidence_item("96000000-0000-4000-8000-000000000001"))
+
+    assert raised.value.reason == code.value
+    assert raised.value.detail == "upstream trace is gone"
+
+
+async def test_session_evidence_keeps_non_evidence_errors_as_failures(
+    attribution_harness: Harness,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the closed upstream set degrades to a skip; other AppErrors still fail."""
+    store = StubRootPayloadStore()
+    service = runtime_service(attribution_harness.database, tmp_path, store)
+    tree = await service.sessions.tree_snapshot(
+        "96000000-0000-4000-8000-000000000001",
+        WorkspaceReadScope.for_workspace("ws-default"),
+    )
+    assert tree is not None
+
+    async def available(*_args: object, **_kwargs: object) -> object:
+        return tree
+
+    async def not_found(_root: object) -> tuple[object, ...]:
+        raise AppError(
+            status_code=404,
+            code=ErrorCode.NOT_FOUND,
+            message="unexpected store failure",
+        )
+
+    monkeypatch.setattr(service.sessions, "tree_snapshot", available)
+    monkeypatch.setattr(store, "get_root", not_found)
+
+    with pytest.raises(AppError) as raised:
+        await service._session_evidence(evidence_item("96000000-0000-4000-8000-000000000001"))
+
+    assert raised.value.code == ErrorCode.NOT_FOUND
