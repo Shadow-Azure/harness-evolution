@@ -45,8 +45,9 @@ trajectory_payloads = Table(
     Column("content_hash", String(64), nullable=False),
     Column("line_count", Integer, nullable=False),
     Column("source_type", String(16), nullable=False),
-    # Where the raw bytes can be re-fetched from; NULL only on legacy rows
-    # before the locator backfill. Never carries credentials or query strings.
+    # Where the raw bytes can be re-fetched from; NULL on legacy rows whose
+    # locator could not be backfilled (reads treat it as unresolved). Never
+    # carries credentials or query strings.
     Column("source_locator", JSON, nullable=True),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Index("ix_trajectory_payloads_updated_at", "runtime_key", "updated_at"),

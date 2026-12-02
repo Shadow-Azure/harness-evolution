@@ -1,7 +1,8 @@
 """Drop the trajectory_payloads raw payload column.
 
 Database keeps only the index row and the source locator; raw bytes are
-re-fetched from upstream on demand (issue #701).
+re-fetched from upstream on demand (issue #701). Rows whose locator cannot be
+backfilled keep a NULL locator and lose refetching (issue #718).
 
 Revision ID: 0041
 Revises: 0040
@@ -25,17 +26,12 @@ def _existing_columns(bind: object, table: str) -> set[str]:
 
 
 def upgrade() -> None:
-    """Drop ``payload`` after asserting every row carries a source locator."""
+    """Drop ``payload``; legacy rows may keep a NULL source locator."""
     bind = op.get_bind()
     if not inspect(bind).has_table("trajectory_payloads"):
         return
     if "payload" not in _existing_columns(bind, "trajectory_payloads"):
         return
-    missing = bind.execute(
-        sa.text("SELECT COUNT(*) FROM trajectory_payloads WHERE source_locator IS NULL")
-    ).scalar_one()
-    if int(missing) > 0:
-        raise RuntimeError("run backfill-locators first")
     if bind.dialect.name == "mysql":
         op.execute("ALTER TABLE trajectory_payloads DROP COLUMN payload")
     else:
