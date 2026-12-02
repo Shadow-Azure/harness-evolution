@@ -51,8 +51,8 @@ The current V2 prototype does not contain this entry: the prototype comparison f
 - [Frontend design §6.2](../../../plans/fullstack-design/08-frontend-implementation.md#62-交互与-url): components and interaction boundary of the target overview's right column.
 - [API design §4.20](../../../plans/fullstack-design/05-api-design.md#420-自进化预览与启动v2): modes and source contract of target candidate rules.
 - [Database design §7.5](../../../plans/fullstack-design/06-database-design.md#75-v2-口径空间--触发点--潜在--归因三态): workspace, trigger and potential bad-case semantics.
-- [V2 design §5.3](../../../plans/ui-prototype-v2/design-v2.md#53-双视角bad-case--进化对象): information hierarchy and disabled-target rules of the target overview.
-- [Candidate-source Agent Note](../../notes/implemented/feature/2026-11-26-target-candidate-sources.en.md): data and interaction boundary of per-target candidate sources.
+- [V2 design §5.3](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/design-v2.md#53-双视角bad-case--进化对象): information hierarchy and disabled-target rules of the target overview.
+- [Candidate-source Agent Note](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/implemented/feature/2026-11-26-target-candidate-sources.en.md): data and interaction boundary of per-target candidate sources.
 
 ## Implementation
 

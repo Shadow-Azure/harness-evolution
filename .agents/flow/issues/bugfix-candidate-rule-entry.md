@@ -51,8 +51,8 @@ github:
 - [前端设计 §6.2](../../../plans/fullstack-design/08-frontend-implementation.md#62-交互与-url)：进化对象总览右栏的组件与交互边界。
 - [接口设计 §4.20](../../../plans/fullstack-design/05-api-design.md#420-自进化预览与启动v2)：对象候选规则的模式与来源契约。
 - [数据库设计 §7.5](../../../plans/fullstack-design/06-database-design.md#75-v2-口径空间--触发点--潜在--归因三态)：空间、触发点与潜在 bad case 的判定口径。
-- [V2 设计说明 §5.3](../../../plans/ui-prototype-v2/design-v2.md#53-双视角bad-case--进化对象)：进化对象总览的信息层级与停用对象规则。
-- [候选来源 Agent Note](../../notes/implemented/feature/2026-11-26-target-candidate-sources.md)：对象级候选来源的数据与交互边界。
+- [V2 设计说明 §5.3](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/design-v2.md#53-双视角bad-case--进化对象)：进化对象总览的信息层级与停用对象规则。
+- [候选来源 Agent Note](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/implemented/feature/2026-11-26-target-candidate-sources.md)：对象级候选来源的数据与交互边界。
 
 ## 实现内容
 
