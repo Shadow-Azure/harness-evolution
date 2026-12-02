@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date
 from typing import Any, Literal, Protocol, cast
 
@@ -316,9 +317,9 @@ class ProbeQueryService:
                 enabled objects, and `NO_PROBES_MATCHED` when the probe count is
                 zero.
         """
-        if body.target_id is not None:
+        if body.object_id is not None:
             config = await self._targets.enabled_object_by_id(
-                body.target_id,
+                body.object_id,
                 workspace_ids=workspace_ids,
             )
         elif body.target_type is not None and body.target_name is not None:
@@ -344,6 +345,7 @@ class ProbeQueryService:
             default_version=config.default_ref,
             workspace_ids=workspace_ids,
         )
+        query = replace(query, evolution_object_id=config.id)
         rows = await self._repository.list_hit_rows(query)
 
         grouped: OrderedDict[str, list[ProbeHitRow]] = OrderedDict()

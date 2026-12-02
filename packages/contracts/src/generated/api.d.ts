@@ -6351,6 +6351,11 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+            /**
+             * Memberid
+             * @description The evolution object member that matched the case; legacy members are null.
+             */
+            memberId?: string | null;
             /** Objectname */
             objectName: string;
             /**
@@ -6372,6 +6377,11 @@ export interface components {
              * @enum {string}
              */
             state: "attributed" | "nonTarget" | "unanalyzed";
+            /**
+             * Targetid
+             * @description The evolution object id this case belongs to.
+             */
+            targetId?: string | null;
             /** Title */
             title: string;
         };

@@ -10458,6 +10458,19 @@
             "title": "Createdat",
             "type": "string"
           },
+          "memberId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The evolution object member that matched the case; legacy members are null.",
+            "title": "Memberid"
+          },
           "objectName": {
             "maxLength": 128,
             "minLength": 1,
@@ -10496,6 +10509,19 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "targetId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The evolution object id this case belongs to.",
+            "title": "Targetid"
           },
           "title": {
             "title": "Title",
