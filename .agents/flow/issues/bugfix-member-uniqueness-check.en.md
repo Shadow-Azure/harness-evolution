@@ -57,7 +57,7 @@ Use `evolution_targets.id` as the evolution object id and add `evolution_object_
 - Use `evolution_targets.id` as the evolution object id; keep the `evolution_targets` and `evolution_target_members` table names, and add no `evolution_objects` or association table.
 - Add `evolution_object_id`, `member_id` to `evolution_run_candidates`; a candidate row expresses the potential association by `(evolution_object_id, bad_case_id)`, where `member_id` is the matched in-object member and one case may appear in multiple evolution objects.
 - Add `evolution_object_id`, `member_id` to `probe_reports`; attribution manifests, cache keys, and queries carry both columns; reports show "evolution object · member" and do not overwrite reports from another evolution object.
-- Unify the existing `target_config_id` / `target_id` columns as `evolution_object_id` (keeping a one-release alias/mapping); drop the member table's cross-object unique constraint while keeping `(target_id, object_type, object_name)` and `(target_id, seq)` (the `target_id` value is the evolution object id).
+- Unify the existing `target_config_id` column as `evolution_object_id` (keeping a one-release alias/mapping); keep `evolution_target_members.target_id` as the evolution object foreign key (its value is `evolution_targets.id`); drop the member table's cross-object unique constraint while keeping `(target_id, object_type, object_name)` and `(target_id, seq)`.
 - Change legacy object-to-evolution-object entries to `evolutionObjectId`; `enabled_objects` returns all matches and returns `EVOLUTION_OBJECT_AMBIGUOUS` for multiple matches instead of taking the first row; all new frontend entries send the evolution object id.
 - Binding, candidates, overview, and potential preview read per evolution object; one case in multiple evolution objects is counted per evolution object, and the workspace total is not deduplicated by default. Cover migration, service, API, contracts, frontend, and regression tests.
 
@@ -73,7 +73,7 @@ Use `evolution_targets.id` as the evolution object id and add `evolution_object_
 
 ### 1 Data model and migration
 
-- Add no table and rename no table: `evolution_targets.id` is the evolution object id; `evolution_run_candidates` gains `evolution_object_id`, `member_id`, and `probe_reports` gains `evolution_object_id`, `member_id` plus indexes; the `target_config_id` / `target_id` columns on `evolution_runs`, `evolution_run_targets`, and `evolution_target_members` are unified as `evolution_object_id` (keeping a one-release database alias/compatibility mapping), with table names unchanged.
+- Add no table and rename no table: `evolution_targets.id` is the evolution object id; `evolution_run_candidates` gains `evolution_object_id`, `member_id`, and `probe_reports` gains `evolution_object_id`, `member_id` plus indexes; the `target_config_id` column on `evolution_runs` and `evolution_run_targets` is unified as `evolution_object_id` (keeping a one-release database alias/compatibility mapping); `evolution_target_members.target_id` stays as the evolution object foreign key whose value is `evolution_targets.id`; table names unchanged.
 - Drop the two cross-object unique constraints `uq_evolution_target_members_workspace_object` and `uq_evolution_targets_workspace_object`; keep the member table's `(target_id, object_type, object_name)` and `(target_id, seq)`. The `target_id` value is `evolution_targets.id` and no longer implies "configuration".
 - Backfill: `probe_reports.evolution_object_id` from `created_run_id → evolution_runs.evolution_object_id`, `member_id` from the corresponding run's candidate/snapshot member; legacy probes without a run stay null; old `cache_key` values are neither migrated nor colliding. Backfill `evolution_run_candidates.evolution_object_id` from the run.
 - Add no `evolution_object_cases`-style association table: the potential association is expressed by candidate rows, computed per evolution object during binding and materialized when a run is created; cover SQLite and MySQL.
@@ -116,7 +116,7 @@ Use `evolution_targets.id` as the evolution object id and add `evolution_object_
 
 ## Implementation steps
 
-1. Migration: add `evolution_object_id`/`member_id` and indexes to `evolution_run_candidates`/`probe_reports`, change `target_config_id`/`target_id` to `evolution_object_id` (keeping aliases), drop the two cross-object unique constraints, and add backfills plus both-dialect tests.
+1. Migration: add `evolution_object_id`/`member_id` and indexes to `evolution_run_candidates`/`probe_reports`, change `target_config_id` to `evolution_object_id` (keeping aliases) while keeping the member table's `target_id`, drop the two cross-object unique constraints, and add backfills plus both-dialect tests.
 2. Repository/service: write candidates with evolution object/member; `enabled_objects` list plus `EVOLUTION_OBJECT_AMBIGUOUS`; remove the member-freedom validation; mechanically rename classes/fields.
 3. Attribution: manifests/cache keys/probe writes and queries carry evolution object+member; problem cards and overview read per evolution object.
 4. Frontend/contracts: remove the uniqueness error, allow member reuse, show evolution object+member, add `evolutionObjectId` entries and ambiguity prompts; generate OpenAPI/types.

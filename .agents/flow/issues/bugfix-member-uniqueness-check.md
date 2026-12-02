@@ -57,7 +57,7 @@ github:
 - 用 `evolution_targets.id` 作为进化对象 ID；保留 `evolution_targets` 与 `evolution_target_members` 表名，不新增 `evolution_objects` 或关联表。
 - `evolution_run_candidates` 增加 `evolution_object_id`、`member_id`；候选行以 `(evolution_object_id, bad_case_id)` 表达潜在关联，`member_id` 是命中的进化对象内成员，同一 case 可以出现在多个进化对象。
 - `probe_reports` 增加 `evolution_object_id`、`member_id`；归因 manifest、缓存键与查询带两列；报告展示「进化对象 · 成员」，不同进化对象的报告互不覆盖。
-- 现有 `target_config_id` / `target_id` 列统一为 `evolution_object_id`（保留一版别名/映射）；成员表的跨进化对象唯一约束删除，保留 `(target_id, object_type, object_name)` 与 `(target_id, seq)`（`target_id` 的值即进化对象 ID）。
+- 现有 `target_config_id` 列统一为 `evolution_object_id`（保留一版别名/映射）；成员表的 `target_id` 作为进化对象外键保留，值即 `evolution_targets.id`；跨进化对象唯一约束删除，保留 `(target_id, object_type, object_name)` 与 `(target_id, seq)`。
 - 旧的对象→进化对象入口改为 `evolutionObjectId`；`enabled_objects` 返回全部匹配，多条匹配返回 `EVOLUTION_OBJECT_AMBIGUOUS`，不再默认取第一条；新前端全部发进化对象 id。
 - 绑定、候选、总览与潜在预览按进化对象读取；同一 case 在多个进化对象下分别计数，workspace 总数不默认去重。覆盖迁移、服务、API、契约、前端与回归测试。
 
@@ -73,7 +73,7 @@ github:
 
 ### 1 数据模型与迁移
 
-- 不新增/重命名表：`evolution_targets.id` 就是进化对象 ID；`evolution_run_candidates` 增加 `evolution_object_id`、`member_id`，`probe_reports` 增加 `evolution_object_id`、`member_id` 与索引；`evolution_runs`、`evolution_run_targets`、`evolution_target_members` 的 `target_config_id` / `target_id` 统一改名为 `evolution_object_id`（保留一版数据库别名/兼容映射），表名不变。
+- 不新增/重命名表：`evolution_targets.id` 就是进化对象 ID；`evolution_run_candidates` 增加 `evolution_object_id`、`member_id`，`probe_reports` 增加 `evolution_object_id`、`member_id` 与索引；`evolution_runs`、`evolution_run_targets` 的 `target_config_id` 统一改名为 `evolution_object_id`（保留一版数据库别名/兼容映射）；`evolution_target_members.target_id` 保留为进化对象外键，值即 `evolution_targets.id`；表名不变。
 - 删除 `uq_evolution_target_members_workspace_object` 与 `uq_evolution_targets_workspace_object` 两条跨进化对象唯一约束；保留成员表的 `(target_id, object_type, object_name)` 与 `(target_id, seq)`。`target_id` 的值就是 `evolution_targets.id`，不再暗示「配置」。
 - 回填：`probe_reports.evolution_object_id` 取 `created_run_id → evolution_runs.evolution_object_id`，`member_id` 取对应 run 的候选/快照成员；无 run 的历史 probe 保持 null；旧 `cache_key` 不迁移、不冲突。`evolution_run_candidates.evolution_object_id` 从 run 回填。
 - 不新增 `evolution_object_cases` 之类的关联表：潜在关联由候选行表达，绑定阶段按进化对象计算，run 创建时物化；SQLite/MySQL 双方言迁移。
@@ -116,7 +116,7 @@ github:
 
 ## 实施步骤
 
-1. 迁移：给 `evolution_run_candidates`/`probe_reports` 加 `evolution_object_id`/`member_id` 与索引，把 `target_config_id`/`target_id` 改为 `evolution_object_id`（保留别名），删两条跨对象唯一约束，补回填与双方言测试。
+1. 迁移：给 `evolution_run_candidates`/`probe_reports` 加 `evolution_object_id`/`member_id` 与索引，把 `target_config_id` 改为 `evolution_object_id`（保留别名），成员表 `target_id` 保留，删两条跨对象唯一约束，补回填与双方言测试。
 2. 仓储/服务：候选写入带进化对象/成员；`enabled_objects` 列表与 `EVOLUTION_OBJECT_AMBIGUOUS`；移除成员自由校验；类名/字段机械改名。
 3. 归因：manifest/cache key/probe 写入与查询带进化对象+成员；问题卡/总览按进化对象读取。
 4. 前端/契约：移除唯一性错误、复用成员、进化对象+成员展示、`evolutionObjectId` 入口与歧义提示；生成 OpenAPI/类型。
