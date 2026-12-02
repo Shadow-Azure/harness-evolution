@@ -754,6 +754,14 @@
 .evo-app .attr-card .r1 { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-bottom: 6px; font-size: 13px; }
 .evo-app .attr-card .r1 .cid { font-family: var(--mono); font-size: 11px; color: var(--text-faint); }
 .evo-app .attr-card .meta { font-size: 11.5px; color: var(--text-dim); font-family: var(--mono); }
+.evo-app .wz-stats .st.warn b { color: var(--orange); }
+.evo-app .attr-skip-banner { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--orange) 35%, transparent); border-radius: 9px; background: color-mix(in srgb, var(--orange) 6%, var(--bg-panel)); }
+.evo-app .attr-skip-banner .skip-mark { flex-shrink: 0; display: grid; place-items: center; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; background: var(--orange); color: #fff; font: 700 11px/1 var(--mono); }
+.evo-app .attr-skip-banner b { display: block; font-size: 12px; color: var(--text); }
+.evo-app .attr-skip-banner p { margin: 2px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-dim); }
+.evo-app .skip-reason { margin-left: 6px; font-size: 10px; color: var(--text-faint); white-space: nowrap; }
+.evo-app .attr-skipped-row td { background: color-mix(in srgb, var(--orange) 2.5%, transparent); }
+.evo-app .faint { color: var(--text-faint); }
 /* 聚类条目 */
   .evo-app .cluster { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; overflow: hidden; background: var(--bg-card); }
 .evo-app .cluster-head { display: flex; align-items: center; gap: 10px; padding: 11px 14px; cursor: pointer; flex-wrap: wrap; }
@@ -5117,17 +5125,20 @@ function evRunModel(run) {
     row.hasReport = h % 2 === 0;
     row.reportSkill = row.hasReport ? evReportSkill(run, h) : null;
     row.cached = run.cache !== false && row.hasReport;
-    row.skipped = run.cache !== false && !row.hasReport;
+    row.evidenceSkipped = run.cache !== false && !row.hasReport;
+    row.skipReason = row.evidenceSkipped ? '上游轨迹不可回拉' : null;
+    row.skipped = row.evidenceSkipped;
     row.conclusion = notObject ? 'not-object' : 'attributed';
     row.category = notObject ? '非该对象问题' : ['错误', 'prompt缺失某些提示词', '模型问题'][h % 3];
     row.confidence = 0.6 + (h % 35) / 100;
   });
-  const attributed = potentialRows.filter(r => r.conclusion === 'attributed');
-  const notObject = potentialRows.filter(r => r.conclusion === 'not-object');
+  const attributed = potentialRows.filter(r => !r.evidenceSkipped && r.conclusion === 'attributed');
+  const notObject = potentialRows.filter(r => !r.evidenceSkipped && r.conclusion === 'not-object');
   const reused = run.cache !== false ? potentialRows.filter(r => r.hasReport).length : 0;
   const fresh = run.cache !== false ? 0 : potentialRows.length;
-  const missing = run.cache !== false ? potentialRows.length - reused : 0;
-  return { cases, sessions: assoc, potentialRows, attributed, notObject, reused, fresh, missing };
+  const skippedEvidence = potentialRows.filter(r => r.evidenceSkipped).length;
+  const missing = run.cache !== false ? potentialRows.length - reused - skippedEvidence : 0;
+  return { cases, sessions: assoc, potentialRows, attributed, notObject, reused, fresh, missing, skippedEvidence };
 }
 
 function evRunSkill(run) {
@@ -5687,28 +5698,44 @@ function evStepPotential(run) {
 function evStepAttr(run) {
   const m = run.model;
   const rows = m.potentialRows.map(r => {
+    const skipped = r.evidenceSkipped === true;
     const category = r.conclusion === 'not-object' ? '非该对象问题' : r.category;
-    return `<tr>
+    const report = skipped
+      ? '<span class="faint" title="跳过项不生成归因报告">—</span>'
+      : `<a class="idlink" href="${caseDeepLink(r.c.id, 'attr', null, run.target.name)}" target="_blank" rel="noopener" title="归因报告 ID · 打开归因分析">${r.attributionId}</a>`;
+    const resultSource = skipped
+      ? '<span class="v2-badge warn" title="Session 树缺失或 root 下全部 agent 轨迹重拉失败">跳过</span><span class="skip-reason">轨迹不可用</span>'
+      : (r.cached ? '<span class="v2-badge">缓存</span>' : '<span class="v2-badge">重算</span>');
+    return `<tr${skipped ? ' class="attr-skipped-row"' : ''}>
       <td class="mono attr-source">${evCaseLink(r.c)}</td>
-      <td class="mono attr-report"><a class="idlink" href="${caseDeepLink(r.c.id, 'attr', null, run.target.name)}" target="_blank" rel="noopener" title="归因报告 ID · 打开归因分析">${r.attributionId}</a></td>
-      <td>${evTypeChip(category)}</td>
+      <td class="mono attr-report">${report}</td>
+      <td>${skipped ? '<span class="v2-badge">未归因</span>' : evTypeChip(category)}</td>
       <td class="attr-desc"><span title="${evEsc(r.c.detail)}">${evEsc(r.c.detail)}</span></td>
-      <td>${r.skipped ? '<span class="v2-badge warn">跳过</span>' : (r.cached ? '<span class="v2-badge">缓存</span>' : '<span class="v2-badge">重算</span>')}</td>
-      <td class="mono">${(r.confidence * 100).toFixed(0)}%</td>
+      <td>${resultSource}</td>
+      <td class="mono">${skipped ? '<span class="faint">—</span>' : `${(r.confidence * 100).toFixed(0)}%`}</td>
     </tr>`;
   }).join('');
-  return `<div class="card panel">
+  const skipBanner = m.skippedEvidence
+    ? `<div class="attr-skip-banner" role="status">
+        <span class="skip-mark">!</span>
+        <div class="skip-copy"><b>本次跳过 ${m.skippedEvidence} 个 bad case 的归因</b>
+        <p>上游轨迹无法回拉，未生成归因报告，也不会进入聚类；其余 ${m.potentialRows.length - m.skippedEvidence} 个 case 已正常完成，批次继续。跳过项会在轨迹恢复后的重试中重新尝试。</p></div>
+      </div>`
+    : '';
+  return `<div class="card panel" data-ev-step="attr">
     <div class="sec-title">第 4 步 · 对象归因 <span class="sub">每条结论只作用于 ${evEsc(run.target.name)}@${run.target.version} · Skill ${evEsc(evRunSkill(run))}</span></div>
     <div class="wz-stats" style="margin-bottom:10px">
       <span class="st"><b>${m.potentialRows.length}</b><span>潜在 bad case</span></span>
       <span class="st accent"><b>${m.attributed.length}</b><span>可归因</span></span>
       <span class="st"><b>${m.notObject.length}</b><span>非该对象问题</span></span>
       <span class="st"><b>${m.reused}</b><span>复用缓存</span></span>
-      <span class="st"><b>${m.missing}</b><span>尚无报告</span></span>
+      ${m.missing ? `<span class="st"><b>${m.missing}</b><span>尚无报告</span></span>` : ''}
+      ${m.skippedEvidence ? `<span class="st warn"><b>${m.skippedEvidence}</b><span>跳过 · 轨迹不可用</span></span>` : ''}
       <span class="st"><b>${m.fresh}</b><span>本次新增</span></span>
     </div>
+    ${skipBanner}
     <table class="rep"><thead><tr><th>来源 bad case</th><th>归因报告ID</th><th>分类</th><th>问题现象/描述</th><th>结果来源</th><th>置信度</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="waiting">没有需要归因的潜在 bad case</td></tr>'}</tbody></table>
-    <p class="v2-note" style="margin-top:9px">「非该对象问题」是当前对象版本的一条归因结论，不修改 bad case 本身，也不影响它与其他对象的潜在关系。本次使用 ${evEsc(evRunSkill(run))}；缓存开启时复用每例最新完成报告，缺报告项跳过；关闭缓存时按本次所选 Skill 重算。</p>
+    <p class="v2-note" style="margin-top:9px">「非该对象问题」是当前对象版本的一条归因结论，不修改 bad case 本身，也不影响它与其他对象的潜在关系。本次使用 ${evEsc(evRunSkill(run))}；因上游轨迹不可回拉跳过的 case 不生成报告、不进入聚类，其余 case 继续；缓存开启时复用每例最新完成报告，关闭缓存时按本次所选 Skill 重算。</p>
   </div>`;
 }
 
