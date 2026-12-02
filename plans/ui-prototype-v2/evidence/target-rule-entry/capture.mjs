@@ -122,11 +122,6 @@ try {
   await shootElement(page.session, ".tg-side", "targets");
   await shootElement(page.session, ".tg-side-item", "card", 4);
 
-  const { data } = await page.session.send("Page.captureScreenshot", {
-    format: "png",
-    fromSurface: true,
-  });
-  await writeFile(path.join(evidenceDir, `${phase}-overview.png`), Buffer.from(data, "base64"));
   console.log(`entries: ${entries}; console errors: ${consoleErrors.length}`);
   if (consoleErrors.length) console.log(consoleErrors.join("\n"));
 } finally {

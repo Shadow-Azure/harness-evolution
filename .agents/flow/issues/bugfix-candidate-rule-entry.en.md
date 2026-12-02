@@ -14,7 +14,8 @@ scope:
   - plans/fullstack-design/**
   - .agents/flow/**
   - .agents/notes/**
-adr: []
+adr:
+  - ../../notes/proposed/feature/2026-12-02-candidate-rule-entry-redesign.md
 github:
   number: 720
   url: https://github.com/Shadow-Azure/harness-evolution/issues/720
