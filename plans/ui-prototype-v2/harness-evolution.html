@@ -1387,6 +1387,24 @@
 .v2-page .tg-side-evolvable { margin-top: 3px; font-size: 10px; color: var(--text-dim); }
 .v2-page .tg-side-evolvable b { font-family: var(--mono); font-size: 12px; color: var(--text); }
 .v2-page .tg-side-evolvable span { color: var(--text-faint); }
+/* 候选规则入口（修改前基线：实现当前形态） */
+.v2-page .rule-entry { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--border); font-size: 11px; color: var(--text-dim); }
+.v2-page .rule-entry .btn { padding: 1px 7px; border-radius: 5px; font-size: 10px; }
+/* 候选规则弹窗（入口可点击验证；来源明细编辑不在本次范围） */
+#v2Modal .cr-scope { margin: 0 0 10px; color: var(--text-faint); font-size: 11px; }
+#v2Modal .cr-modes { display: grid; gap: 7px; }
+#v2Modal .cr-mode { display: flex; gap: 9px; align-items: flex-start; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); cursor: pointer; }
+#v2Modal .cr-mode.on { border-color: color-mix(in srgb, var(--blue) 42%, var(--border)); background: color-mix(in srgb, var(--blue) 5%, var(--bg-card)); }
+#v2Modal .cr-mode input { margin-top: 2px; accent-color: var(--blue); }
+#v2Modal .cr-mode b { display: block; font-size: 12px; }
+#v2Modal .cr-mode span span { display: block; margin-top: 2px; color: var(--text-faint); font-size: 10.5px; line-height: 1.55; }
+#v2Modal .cr-current { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+#v2Modal .cr-current-title { font-size: 11px; font-weight: 650; color: var(--text-dim); }
+#v2Modal .cr-current-title span { margin-left: 5px; color: var(--text-faint); font-weight: 400; }
+#v2Modal .cr-current ul { margin: 7px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+#v2Modal .cr-current li { display: flex; align-items: center; gap: 7px; font-size: 11px; }
+#v2Modal .cr-current li b { font-size: 11.5px; }
+#v2Modal .cr-rule-meta { color: var(--text-faint); font-size: 10px; }
 .v2-page .tg-side-counts { display: flex; gap: 10px; margin-top: 5px; font-size: 10px; color: var(--text-faint); }
 .v2-page .tg-side .tg-ratio { margin-top: 7px; }
 .v2-page .tg-side .v2-pager { margin-top: auto; gap: 7px; }
@@ -5086,6 +5104,10 @@ const EV_TARGETS = {
       versions: [{ ref: 'v2.4.0', commit: 'a3f9c21', date: '2026-11-08' }, { ref: 'v2.3.1', commit: '7b2e084', date: '2026-10-30' }, { ref: 'v2.3.0', commit: 'e62b1c8', date: '2026-10-21' }, { ref: 'v2.2.0', commit: '5c41d7a', date: '2026-10-09' }, { ref: 'v2.1.3', commit: '2f9ab60', date: '2026-09-27' }],
       validationProjectId: 'val-skills-2026q4', testProjectId: 'test-skills-2026q4',
       primaryMetricKey: 'resolved_rate', attributionSkill: 'attribute-badcases', enabled: true,
+      candidatePolicy: { mode: 'combined', rules: [
+        { kind: 'agent', name: 'Explore', types: ['discovery'], relation: 'after' },
+        { kind: 'skill', name: 'deep-research', types: ['self'], relation: 'any' },
+      ] },
       members: [
         { kind: 'skill', objectName: 'deep-research', subDir: 'skills/deep-research' },
         { kind: 'skill', objectName: 'code-review', subDir: 'skills/code-review' },
@@ -5111,6 +5133,9 @@ const EV_TARGETS = {
       tags: ['v1.1.0', 'v1.0.5', 'v0.9.4'],
       validationProjectId: 'val-wa-2026q4', testProjectId: 'test-wa-2026q4',
       primaryMetricKey: 'resolved_rate', attributionSkill: 'attribute-badcases', enabled: true,
+      candidatePolicy: { mode: 'custom', rules: [
+        { kind: 'skill', name: 'browser-agent', types: ['self', 'discovery'], relation: 'any' },
+      ] },
       members: [
         { kind: 'skill', objectName: 'browser-agent', subDir: 'skills/browser-agent' },
         { kind: 'skill', objectName: 'workflow', subDir: 'skills/workflow' },
@@ -6881,6 +6906,27 @@ function v2OverviewTabs() {
 }
 function v2Targets() { return (EV_TARGETS[V2.wsId] || []).filter(t => t.enabled !== false); }
 function v2DisabledTargets() { return (EV_TARGETS[V2.wsId] || []).filter(t => t.enabled === false); }
+/* 候选规则：对象级「潜在 bad case 来源」策略；默认策略纳入自身 self 与触发点之后的 case。 */
+const V2_CANDIDATE_POLICY = {
+  default: { label: '默认', desc: '纳入对象自身的 self，以及触发点在目标之后的 case。' },
+  combined: { label: '默认＋自定义', desc: '在默认候选基础上，加入命中来源规则的 case。' },
+  custom: { label: '仅自定义', desc: '候选须命中至少一条来源规则。' },
+};
+function v2CandidatePolicy(t) { return t?.candidatePolicy || { mode: 'default', rules: [] }; }
+function v2CandidateLabel(t) {
+  const p = v2CandidatePolicy(t);
+  if (p.mode === 'default') return V2_CANDIDATE_POLICY.default.label;
+  const count = (p.rules || []).length;
+  return `${V2_CANDIDATE_POLICY[p.mode]?.label || V2_CANDIDATE_POLICY.default.label} · ${count} 条`;
+}
+function v2CandidateDesc(t) { return (V2_CANDIDATE_POLICY[v2CandidatePolicy(t).mode] || V2_CANDIDATE_POLICY.default).desc; }
+/* 实现当前使用的完整口径，作为原型修改前的对照基线。 */
+function v2CandidateLabelFull(t) {
+  const p = v2CandidatePolicy(t);
+  if (p.mode === 'default') return '默认规则';
+  const mode = p.mode === 'combined' ? '默认规则 + 自定义来源' : '仅自定义来源';
+  return `${mode} · ${(p.rules || []).length} 条`;
+}
 function v2TargetVersion(t) { return t.defaultRef || (t.tags || [])[0] || '—'; }
 function v2TargetMemberChips(t) { return evGroupMembers(t).map(m => `<span class="chip kind">${m.kind}:${v2Esc(m.objectName)}</span>`).join(' '); }
 function v2TargetStatusCounts(rows) {
@@ -7297,6 +7343,7 @@ function v2RenderTargetsOverview() {
         <div class="tg-side-members">${v2TargetMemberChips(t)}</div>
         <div class="tg-side-meta">归因 Skill · ${skillName}</div>
         <div class="tg-side-note">保留配置；重新启用后才进入筛选、图表与其它统计。</div>
+        <div class="rule-entry"><span>${v2CandidateLabelFull(t)}</span><button class="btn sm" data-v2-tg-rules="${t.id}">候选规则</button></div>
       </div>`;
     }
     const d = row.data;
@@ -7307,6 +7354,7 @@ function v2RenderTargetsOverview() {
       <div class="tg-side-meta"><span><b>${d.assoc}</b> 关联 Session</span><span><b>${d.potential}</b> 潜在 bad case</span></div>
       <div class="tg-side-meta">归因 Skill · ${v2Esc(t.attributionSkill || (t.attributionInline ? "历史内联提示词" : "attribute-badcases"))}</div>
       <div class="tg-side-evolvable">可进化潜在 bad case 数量 <b>${evolvableOf(d)}</b><span>（是问题 ${c.isTarget}；未分析 ${c.unanalyzed}）</span></div>
+      <div class="rule-entry"><span>${v2CandidateLabelFull(t)}</span><button class="btn sm" data-v2-tg-rules="${t.id}">候选规则</button></div>
     </div>`;
   }).join('');
   const maxTargetPotential = Math.max(1, ...activeSets.map(d => d.potential));
@@ -7972,6 +8020,50 @@ function v2RemoveTarget(id) {
   v2RenderOverview();
   v2Toast(`已移除 ${evGroupName(t)}`);
 }
+/* 候选规则弹窗：入口与模式是本次重设计的对象；来源明细编辑沿用既有实现，
+   原型只读展示已保存的来源，保存仅更新本页状态。 */
+function v2CandidateRuleModal(id) {
+  const t = (EV_TARGETS[V2.wsId] || []).find(x => x.id === id);
+  if (!t) return;
+  const p = v2CandidatePolicy(t);
+  const modes = Object.entries(V2_CANDIDATE_POLICY).map(([key, item]) => `
+    <label class="cr-mode ${p.mode === key ? 'on' : ''}">
+      <input type="radio" name="v2CrMode" value="${key}" ${p.mode === key ? 'checked' : ''}>
+      <span><b>${v2Esc(item.label)}</b><span>${v2Esc(item.desc)}</span></span>
+    </label>`).join('');
+  const relations = { any: '同 Session 内执行过目标', before: '目标在锚点之前', after: '目标在锚点之后' };
+  const ruleRows = (p.rules || []).map(r => `
+    <li><span class="chip kind">${v2Esc(r.kind)}</span><b>${v2Esc(r.name)}</b>
+      <span class="cr-rule-meta">${r.types.map(x => x === 'self' ? 'self 上报' : 'discovery 上报').join(' · ')} · ${v2Esc(relations[r.relation] || relations.any)}</span></li>`).join('');
+  v2Modal(`<div class="evov" data-v2-close-bg><div class="modal" style="width:560px">
+    <div class="modal-head"><h2>潜在 bad case 候选规则</h2><button class="x" data-v2-close>✕</button></div>
+    <div class="modal-body">
+      <p class="cr-scope">${v2Esc(evGroupName(t))} · @${v2Esc(v2TargetVersion(t))} · ${evGroupMembers(t).length} 个成员</p>
+      <div class="cr-modes">${modes}</div>
+      <div class="cr-current">
+        <div class="cr-current-title">当前来源 <span>${(p.rules || []).length} 条</span></div>
+        <ul>${ruleRows || '<li class="v2-note">默认规则不额外配置来源。</li>'}</ul>
+      </div>
+      <p class="v2-note" style="margin:10px 0 0">来源明细与逐来源上报查看沿用既有实现；本原型演示入口与模式切换，保存只更新当前页面。</p>
+    </div>
+    <div class="modal-foot"><button class="btn" data-v2-close>取消</button><button class="btn primary" data-v2-tg-rules-save="${t.id}">保存</button></div>
+  </div></div>`);
+}
+function v2SaveCandidateRule(id) {
+  const t = (EV_TARGETS[V2.wsId] || []).find(x => x.id === id);
+  if (!t) return;
+  const mode = document.querySelector('input[name="v2CrMode"]:checked')?.value || 'default';
+  const current = v2CandidatePolicy(t);
+  let rules = mode === 'default' ? [] : (current.rules || []);
+  if (mode !== 'default' && !rules.length) {
+    const member = evGroupMembers(t)[0] || { kind: 'skill', objectName: t.objectName };
+    rules = [{ kind: member.kind, name: member.objectName, types: ['self'], relation: 'any' }];
+  }
+  t.candidatePolicy = { mode, rules };
+  v2CloseModal();
+  v2RenderOverview();
+  v2Toast('候选规则已保存 · 原型会话');
+}
 
 function v2SaveWorkspace(id) {
   const nameEl = document.getElementById('v2WsName');
@@ -8022,7 +8114,7 @@ function v2SetMemberRole(uid, role) {
 
 /* ── 事件 ── */
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-v2-login-user],[data-v2-switch-ws],[data-v2-manage-ws],[data-v2-preview-login],[data-v2-admin-entry],[data-v2-logout],[data-v2-ov-range],[data-v2-ov-grain],[data-v2-ov-clear],[data-v2-ov-remove],[data-v2-ov-page],[data-v2-ov-reset],[data-v2-ov-tab],[data-v2-tg-add],[data-v2-tg-enable],[data-v2-tg-edit],[data-v2-tg-remove],[data-v2-tg-metric],[data-v2-tg-clear],[data-v2-tg-page],[data-v2-tg-side-page],[data-v2-tg-reset],[data-v2-tg-save],[data-v2-tg-member-add],[data-v2-tg-member-remove],[data-v2-td-limit],[data-v2-td-config],[data-v2-overview-ingest],[data-v2-overview-evo],[data-v2-copy-endpoint],[data-v2-admin-tab],[data-v2-open-ws],[data-v2-members-ws],[data-v2-quota-ws],[data-v2-create-ws],[data-v2-add-member],[data-v2-self-admin],[data-v2-remove-member],[data-v2-copy],[data-v2-rotate-token],[data-v2-close],[data-v2-save-ws],[data-v2-save-member],[data-v2-label-add],[data-v2-label-remove],[data-v2-label-save]');
+  const el = e.target.closest('[data-v2-login-user],[data-v2-switch-ws],[data-v2-manage-ws],[data-v2-preview-login],[data-v2-admin-entry],[data-v2-logout],[data-v2-ov-range],[data-v2-ov-grain],[data-v2-ov-clear],[data-v2-ov-remove],[data-v2-ov-page],[data-v2-ov-reset],[data-v2-ov-tab],[data-v2-tg-add],[data-v2-tg-enable],[data-v2-tg-edit],[data-v2-tg-remove],[data-v2-tg-rules],[data-v2-tg-rules-save],[data-v2-tg-metric],[data-v2-tg-clear],[data-v2-tg-page],[data-v2-tg-side-page],[data-v2-tg-reset],[data-v2-tg-save],[data-v2-tg-member-add],[data-v2-tg-member-remove],[data-v2-td-limit],[data-v2-td-config],[data-v2-overview-ingest],[data-v2-overview-evo],[data-v2-copy-endpoint],[data-v2-admin-tab],[data-v2-open-ws],[data-v2-members-ws],[data-v2-quota-ws],[data-v2-create-ws],[data-v2-add-member],[data-v2-self-admin],[data-v2-remove-member],[data-v2-copy],[data-v2-rotate-token],[data-v2-close],[data-v2-save-ws],[data-v2-save-member],[data-v2-label-add],[data-v2-label-remove],[data-v2-label-save]');
   if (!el) return;
   const ds = el.dataset;
   if (ds.v2LoginUser) { V2.loginChoice = ds.v2LoginUser; v2RenderLogin(); return; }
@@ -8053,6 +8145,8 @@ document.addEventListener('click', e => {
   if (ds.v2TgEnable) { v2EnableTarget(ds.v2TgEnable); return; }
   if (ds.v2TgEdit) { v2TargetModal(ds.v2TgEdit); return; }
   if (ds.v2TgRemove) { v2RemoveTarget(ds.v2TgRemove); return; }
+  if (ds.v2TgRules) { v2CandidateRuleModal(ds.v2TgRules); return; }
+  if (ds.v2TgRulesSave) { v2SaveCandidateRule(ds.v2TgRulesSave); return; }
   if (ds.v2TgMetric) { const k = ds.v2TgMetric; if (V2.targetOv.metrics.has(k)) V2.targetOv.metrics.delete(k); else V2.targetOv.metrics.add(k); v2RenderOverview(); return; }
   if (ds.v2TgClear !== undefined) { V2.targetOv.targets.clear(); V2.targetOv.page = 1; v2RenderOverview(); return; }
   if (ds.v2TgPage) { V2.targetOv.page = Math.max(1, +ds.v2TgPage); v2RenderOverview(); return; }
