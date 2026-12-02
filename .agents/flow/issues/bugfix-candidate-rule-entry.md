@@ -8,7 +8,7 @@ id: bugfix-89
 milestone: bugfix
 depends: []
 priority: P2
-status: ready
+status: done
 scope:
   - plans/ui-prototype-v2/**
   - plans/fullstack-design/**
