@@ -48,7 +48,7 @@ async def state(tmp_path: Path) -> AsyncIterator[tuple[Any, EvolutionRepository]
             "mode": "full",
             "engine_key": "full",
             "eval_config": {"mode": "fake", "primaryMetricKey": "resolved_rate"},
-            "target_config_id": None,
+            "evolution_object_id": None,
             "target_type": "skill",
             "target_name": "deep-research",
             "target_version": "v2.0.0",

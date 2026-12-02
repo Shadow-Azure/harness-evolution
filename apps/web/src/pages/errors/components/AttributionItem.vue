@@ -35,8 +35,13 @@ const versionInfo = computed(() =>
     props.attribution.objectCommit,
   ),
 );
+const objectLabel = computed(() =>
+  props.attribution.evolutionObjectName
+    ? `${props.attribution.evolutionObjectName} · ${props.attribution.objectName}`
+    : props.attribution.objectName,
+);
 const linkLabel = computed(
-  () => `${props.attribution.objectName} · ${versionInfo.value.full} · ${conclusion.value.label}`,
+  () => `${objectLabel.value} · ${versionInfo.value.full} · ${conclusion.value.label}`,
 );
 const versionLabel = ref<InstanceType<typeof VersionLabel> | null>(null);
 
@@ -73,7 +78,7 @@ function hideVersionTip(): void {
     />
     <span class="ai-main">
       <span class="ai-obj">
-        <b aria-hidden="true">{{ attribution.objectName }}</b>
+        <b aria-hidden="true">{{ objectLabel }}</b>
         <VersionLabel
           ref="versionLabel"
           :version="attribution.objectVersion"

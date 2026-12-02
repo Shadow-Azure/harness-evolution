@@ -6,7 +6,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 
-from app.db.models.evolution import EvolutionRunRecord, EvolutionRunSummaryRecord
+from app.db.models.evolution import (
+    EvolutionRunRecord,
+    EvolutionRunSummaryRecord,
+    EvolutionRunTargetRecord,
+)
 from app.service.evolution.runs import EvolutionRunService
 
 NOW = datetime(2026, 10, 27, 8, 0, tzinfo=UTC)
@@ -130,6 +134,43 @@ async def test_detail_returns_workspace_and_backend_owned_step_states() -> None:
     assert detail.steps[5].detail == "第 1/2 轮"
     assert detail.steps[6].clickable is False
     assert detail.last_event_seq == 0
+
+
+async def test_run_card_exposes_evolution_object_identity() -> None:
+    """The run card carries the evolution object and every target its member id."""
+    run = replace(
+        _run(),
+        target_config_id="obj-1",
+        targets=(
+            EvolutionRunTargetRecord(
+                id="run-target-1",
+                run_id="run-detail",
+                seq=1,
+                object_type="skill",
+                object_name="deep-research",
+                target_version="v2.0.0",
+                target_revision=None,
+                sub_dir="skills/deep-research",
+                target_config_id="obj-1",
+                member_id="member-1",
+            ),
+        ),
+    )
+    summary = EvolutionRunSummaryRecord(
+        run=run,
+        cluster_count=0,
+        accepted_count=0,
+        final=None,
+        created_by_name="Ada",
+    )
+
+    cards = await EvolutionRunService(FakeRunStore(summary)).list()
+
+    card = cards.running[0]
+    assert card.evolution_object_id == "obj-1"
+    assert card.evolution_object_name == "deep-research"
+    assert card.target.member_id == "member-1"
+    assert [target.member_id for target in card.targets] == ["member-1"]
 
 
 async def test_detail_returns_the_immutable_attribution_skill_snapshot() -> None:

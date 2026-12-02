@@ -110,10 +110,17 @@ const filtered = computed(
     Boolean(props.filters.caseFrom && props.filters.caseTo),
 );
 
-/** The member column only appears once a target row carries more than one member. */
-const hasMemberColumn = computed(() =>
-  props.targetOptions.some((item) => (item.members?.length ?? 0) > 1),
-);
+/**
+ * Resolve the evolution object label a case row belongs to.
+ * @param item Row carrying the object and member identity.
+ * @returns The configured object name, or the row's own object for legacy rows.
+ */
+function targetLabel(item: TargetCaseItem): string {
+  return (
+    props.targetOptions.find((option) => option.targetId === item.targetId)
+      ?.objectName ?? item.objectName
+  );
+}
 
 const emptyTitle = computed(() =>
   filtered.value
@@ -313,7 +320,7 @@ function reset(): void {
           <thead>
             <tr>
               <th>潜在 bad case</th>
-              <th>{{ hasMemberColumn ? "成员" : "进化对象" }}</th>
+              <th>进化对象 · 成员</th>
               <th>bad case 上报来源</th>
               <th>状态</th>
               <th>上报时间</th>
@@ -346,12 +353,9 @@ function reset(): void {
                 >{{ item.badCaseId }}</a>
                 <span class="case-title">{{ item.title }}</span>
               </td>
-              <td
-                class="target-cell"
-                :data-member-column="hasMemberColumn ? 'true' : undefined"
-              >
+              <td class="target-cell">
                 <span class="chip kind">{{ item.objectType }}</span>
-                <span class="target-version">{{ item.objectName }}@{{ item.objectVersion }}</span>
+                <span class="target-version">{{ targetLabel(item) }} · {{ item.objectName }}@{{ item.objectVersion }}</span>
               </td>
               <td><span class="chip">{{ item.source }}</span></td>
               <td>

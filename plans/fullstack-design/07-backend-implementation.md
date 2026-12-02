@@ -558,7 +558,7 @@ async def request_run(cond: RunCondition, mode: str = "full") -> RunAccepted:
             engine_key=cond.engine_key or mode,
             attribution_engine=cond.attribution_engine or settings.attribution_engine,
             eval_config=cond.eval or default_eval_config(),
-            progress_unit=0, target_config_id=cfg.id,
+            progress_unit=0, evolution_object_id=cfg.id,
             target_type=cond.target_type, target_name=cond.target_name,
             target_version=cond.target_version or cfg.default_ref,
             repo_url=cfg.repo_url, sub_dir=cfg.sub_dir,

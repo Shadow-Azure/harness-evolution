@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, cast
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.db.base import Database
 from app.db.crud.read_scope import scoped_case_ids
@@ -56,6 +56,7 @@ class ProbeHitQuery:
     window_to: date | None
     models: tuple[str, ...]
     workspace_ids: tuple[str, ...] | None = None
+    evolution_object_id: str | None = None
 
 
 class ProbeQueryRepository:
@@ -174,6 +175,13 @@ class ProbeQueryRepository:
         if query.workspace_ids is not None:
             conditions.append(
                 bad_cases.c.bad_case_id.in_(scoped_case_ids(query.workspace_ids)),
+            )
+        if query.evolution_object_id is not None:
+            conditions.append(
+                or_(
+                    probe_reports.c.evolution_object_id == query.evolution_object_id,
+                    probe_reports.c.evolution_object_id.is_(None),
+                ),
             )
         statement = (
             self._hit_selection()

@@ -118,12 +118,12 @@ describe("PotentialCaseTable", () => {
     ]);
   });
 
-  it("labels the case column as 成员 when a configuration exposes multi members", () => {
+  it("labels the case column with the evolution object and its matched member", () => {
     const targetOptions: TargetOverviewItemView[] = [
       {
-        targetId: "target-1",
+        targetId: "obj-1",
         objectType: "skill",
-        objectName: "synthetic-review",
+        objectName: "deep-research",
         versions: ["main"],
         sessions: 0,
         potential: 0,
@@ -132,21 +132,33 @@ describe("PotentialCaseTable", () => {
         unanalyzed: 0,
         evolvable: 0,
         members: [
-          { objectType: "skill", objectName: "synthetic-review", subDir: "skills/synthetic-review" },
+          { objectType: "skill", objectName: "deep-research", subDir: "skills/deep-research" },
           { objectType: "skill", objectName: "review-helper", subDir: "skills/review-helper" },
         ],
       },
     ];
     const wrapper = mount(PotentialCaseTable, {
-      props: { wid: "ws-1", items: [item], total: 1, filters, targetOptions },
+      props: {
+        wid: "ws-1",
+        items: [
+          {
+            ...item,
+            targetId: "obj-1",
+            objectName: "code-review",
+            objectVersion: "code-review-v2",
+          },
+        ],
+        total: 1,
+        filters,
+        targetOptions,
+      },
     });
 
     const headers = wrapper.findAll("thead th").map((header) => header.text());
-    expect(headers).toContain("成员");
-    expect(headers).not.toContain("进化对象");
-    expect(wrapper.get("[data-member-column='true']").text()).toContain(
-      "synthetic-review@synthetic-1",
-    );
+    expect(headers).toContain("进化对象 · 成员");
+    const targetCell = wrapper.get("tbody .target-cell").text();
+    expect(targetCell).toContain("deep-research");
+    expect(targetCell).toContain("code-review@code-review-v2");
   });
 
   it("pages a non-empty result and explains an empty workspace", async () => {

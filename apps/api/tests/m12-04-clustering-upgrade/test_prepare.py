@@ -121,7 +121,7 @@ async def _create_cluster_only_run(harness: Harness) -> None:
             "potential_policy": {"preset": "default"},
             "cache_enabled": True,
             "attribution_engine": "rule-v1",
-            "target_config_id": None,
+            "evolution_object_id": None,
             "target_type": "skill",
             "target_name": TARGET_NAME,
             "target_version": TARGET_VERSION,

@@ -116,7 +116,7 @@ def _run_values(**overrides: Any) -> dict[str, Any]:
         "mode": "full",
         "engine_key": "full",
         "eval_config": {"gateway": "mock"},
-        "target_config_id": TARGET_ID,
+        "evolution_object_id": TARGET_ID,
         "target_type": "skill",
         "target_name": "deep-research",
         "target_version": "v2.0.0",
