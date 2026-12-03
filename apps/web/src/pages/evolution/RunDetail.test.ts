@@ -1361,6 +1361,109 @@ describe("evolution run detail page", () => {
     expect(wrapper.text()).toContain("检索索引读取失败");
   });
 
+  it("refreshes step 6 when a patch_generated event arrives before evaluation finishes", async () => {
+    let patchArrived = false;
+    let iterationLoads = 0;
+    const patchingRound = {
+      ...iterationStep.payload.rounds[0],
+      status: "patching",
+      candidate: null,
+      patch: null,
+      push: { status: "pending", attempts: 0, error: null },
+      eval: { status: "pending", current: null, candidate: null, nextPollAt: null },
+    };
+    server.use(
+      http.get(`${evolutionBase}/runs/:runId`, () =>
+        HttpResponse.json(detail(
+          run({ status: "running" }),
+          ["done", "done", "done", "done", "done", "active", "pending"],
+        ))),
+      http.get(`${evolutionBase}/runs/:runId/steps/:step`, ({ params }) => {
+        const key = String(params.step);
+        if (key === "range") return HttpResponse.json(rangeStep);
+        if (key === "attribution") return HttpResponse.json(attributionStep);
+        if (key === "iteration") {
+          iterationLoads += 1;
+          return HttpResponse.json(
+            patchArrived
+              ? iterationStep
+              : { ...iterationStep, payload: { rounds: [patchingRound] } },
+          );
+        }
+        return new HttpResponse(null, { status: 404 });
+      }),
+    );
+    const wrapper = await mountPage("evo-full-1", "?step=iteration");
+
+    expect(wrapper.text()).toContain("生成 patch 中");
+    expect(wrapper.text()).not.toContain("读取索引前校验快照");
+    const initialLoads = iterationLoads;
+
+    patchArrived = true;
+    TestEventSource.latest().emit("run.event", {
+      seq: 2,
+      eventType: "patch_generated",
+      level: "info",
+      stage: "candidate",
+      stepIndex: null,
+      clusterId: null,
+      roundId: "round-1",
+      jobId: "job-1",
+      message: "patch 已生成：第 1 轮（1 个文件）",
+      createdAt: "2026-10-27T12:00:01+08:00",
+      payload: { seq: 1, files: ["SKILL.md"], hasNote: true, hasIntent: true },
+      error: null,
+    });
+
+    await vi.waitFor(() =>
+      expect(wrapper.text()).toContain("读取索引前校验快照"),
+    );
+    expect(iterationLoads).toBeGreaterThan(initialLoads);
+    expect(wrapper.text()).toContain("评测中");
+  });
+
+  it("marks step 6 stale without fetching it from another step", async () => {
+    let iterationLoads = 0;
+    server.use(
+      http.get(`${evolutionBase}/runs/:runId`, () =>
+        HttpResponse.json(detail(
+          run({ status: "running" }),
+          ["done", "done", "done", "done", "active", "pending", "pending"],
+        ))),
+      http.get(`${evolutionBase}/runs/:runId/steps/:step`, ({ params }) => {
+        const key = String(params.step);
+        if (key === "range") return HttpResponse.json(rangeStep);
+        if (key === "attribution") return HttpResponse.json(attributionStep);
+        if (key === "clusters") return HttpResponse.json(clustersStep);
+        if (key === "iteration") {
+          iterationLoads += 1;
+          return HttpResponse.json(iterationStep);
+        }
+        return new HttpResponse(null, { status: 404 });
+      }),
+    );
+    await mountPage("evo-full-1", "?step=clusters");
+    expect(iterationLoads).toBe(0);
+
+    TestEventSource.latest().emit("run.event", {
+      seq: 2,
+      eventType: "patch_generated",
+      level: "info",
+      stage: "candidate",
+      stepIndex: null,
+      clusterId: null,
+      roundId: "round-1",
+      jobId: "job-1",
+      message: "patch 已生成：第 1 轮（1 个文件）",
+      createdAt: "2026-10-27T12:00:01+08:00",
+      payload: { seq: 1, files: ["SKILL.md"], hasNote: true, hasIntent: true },
+      error: null,
+    });
+    await flushPromises();
+
+    expect(iterationLoads).toBe(0);
+  });
+
   it("labels blocked attribution and exposes both automatic and manual retry", async () => {
     const nextRetryAt = new Date(2026, 9, 27, 12, 5, 0).toISOString();
     server.use(

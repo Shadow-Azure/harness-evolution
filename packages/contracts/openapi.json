@@ -4222,6 +4222,7 @@
               "run_failed",
               "run_interrupted",
               "job_recovered",
+              "patch_generated",
               "candidate_committed",
               "candidate_pushed",
               "eval_submitted",

@@ -785,8 +785,10 @@ erDiagram
 | 类别 | 事件 |
 |---|---|
 | 生命周期 | `run_created`、`prepare_started`、`workspace_prepared`、`clusters_created`、`step_advanced`、`run_blocked`、`run_resumed`、`final_completed`、`run_failed`、`run_interrupted` |
-| 迭代 | `candidate_committed`、`candidate_pushed`、`eval_submitted`、`eval_polled`、`eval_completed`、`eval_failed`、`eval_timeout`、`cluster_accepted`、`cluster_rejected` |
+| 迭代 | `patch_generated`、`candidate_committed`、`candidate_pushed`、`eval_submitted`、`eval_polled`、`eval_completed`、`eval_failed`、`eval_timeout`、`cluster_accepted`、`cluster_rejected` |
 | 推送 | `push_started`、`push_retry_scheduled`、`push_succeeded`、`push_failed` |
+
+- `patch_generated` 在 `save_round_patch` 成功之后、candidate commit 之前记录，携带轮次、序号、文件列表与 `note`/`intent` 是否存在；patch 正文仍只在轮次行里，不进入事件 payload。
 
 - `payload` 示例：candidate `{commit, patchHash, files[], durationMs}`；eval `{current, candidate, delta, verdict}`；push `{remote, branch, commit}`；error `{stage, command, exitCode}`。
 - **异常必须落库**：任何未捕获异常在 job 边界记录 `run_failed`，并更新 `evolution_runs.status=failed` / `error_*`；进程重启导致的残留任务记录 `run_interrupted`。

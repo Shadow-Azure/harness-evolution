@@ -8,6 +8,7 @@ import type {
   EvolutionStepPotential,
   EvolutionStepRange,
   EvolutionStepSessions,
+  StepRound,
 } from "@harness/contracts";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { mount } from "@vue/test-utils";
@@ -584,6 +585,53 @@ describe("evolution step content", () => {
 
     expect(wrapper.find("td.id a").exists()).toBe(false);
     expect(wrapper.get("td.id").text()).toBe("bc-1");
+  });
+
+  it("auto-expands a newly active round and keeps a manual collapse", async () => {
+    const base = iterationStep.payload.rounds[0];
+    if (!base) throw new Error("iteration fixture has no round");
+    const first = (status: StepRound["status"]): StepRound => ({
+      ...base,
+      roundId: "round-1",
+      status,
+    });
+    const second = (status: StepRound["status"]): StepRound => ({
+      ...base,
+      roundId: "round-2",
+      title: "第二轮问题",
+      status,
+      patch: null,
+      candidate: null,
+    });
+    const stepWith = (rounds: StepRound[]): EvolutionStepIteration => ({
+      ...iterationStep,
+      payload: { rounds },
+    });
+    const wrapper = mount(StepIterations, {
+      props: {
+        wid: "ws-test",
+        step: stepWith([first("evaluating")]),
+      },
+    });
+
+    // The first active round starts expanded; the second round appears later.
+    expect(wrapper.find('[data-round-id="round-1"] .cluster-body').exists()).toBe(true);
+    await wrapper.setProps({ step: stepWith([first("accepted"), second("patching")]) });
+
+    expect(
+      wrapper.get('[data-round-id="round-2"] .cluster-head').attributes("aria-expanded"),
+    ).toBe("true");
+
+    // A user collapse is remembered across a later data refresh.
+    await wrapper.get('[data-round-id="round-2"] .cluster-head').trigger("click");
+    expect(
+      wrapper.get('[data-round-id="round-2"] .cluster-head').attributes("aria-expanded"),
+    ).toBe("false");
+    await wrapper.setProps({ step: stepWith([first("accepted"), second("evaluating")]) });
+
+    expect(
+      wrapper.get('[data-round-id="round-2"] .cluster-head').attributes("aria-expanded"),
+    ).toBe("false");
   });
 
   it("shows the algorithm, fallback tasks and strict failure reason", () => {
