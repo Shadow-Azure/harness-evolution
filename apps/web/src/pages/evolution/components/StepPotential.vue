@@ -124,6 +124,10 @@ function changePage(delta: number): void {
             </td>
             <td class="evo-object">
               {{ evolutionObjectLabel }}
+              <span
+                v-if="row.objectLevel"
+                class="cell-sub"
+              >潜在关联 · 对象级</span>
             </td>
             <td class="mono case-object">
               {{ row.objectName }}
@@ -342,6 +346,14 @@ td.id a:hover {
 
 .empty {
   color: var(--text-faint);
+}
+
+.cell-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-faint);
+  font-size: 10px;
+  font-weight: 400;
 }
 
 .object-level-note {

@@ -231,6 +231,7 @@ class StepAttributionRow(IdentityModel):
     member_id: str | None = None
     member_name: str | None = None
     object_level: bool = False
+    case_object_name: str | None = None
 
     report_revision: str | None = None
     feedback: ReportFeedback | None = None
@@ -1096,7 +1097,9 @@ def _v2_potential_rows(facts: _RunFacts) -> list[StepPotentialRow]:
             order_state=cast(OrderState, candidate.order_state),
             anchor_source=cast(AnchorSource, candidate.case_anchor_kind or "unknown"),
             member_id=candidate.member_id,
-            object_level=candidate.member_id is None,
+            object_level=(
+                candidate.member_id is None and _single_member_fallback(facts)[1] is None
+            ),
             hit_members=list(hit_members.get(candidate.session_id, ())),
         )
         for candidate in facts.candidates
@@ -1134,6 +1137,22 @@ def _member_names(facts: _RunFacts) -> dict[str, str]:
     }
 
 
+def _single_member_fallback(facts: _RunFacts) -> tuple[str | None, str | None]:
+    """Return the sole member identity for a single-target run, if any.
+
+    A run with one frozen member (or a legacy run whose ``run_targets`` is
+    empty) has an unambiguous member even when the candidate's ``member_id``
+    is null. Historical failed/unattributed rows must keep that member and the
+    target name instead of being promoted to object-level.
+    """
+    if len(facts.run.targets) == 1:
+        target = facts.run.targets[0]
+        return target.member_id, target.object_name
+    if not facts.run.targets:
+        return None, facts.run.target_name
+    return None, None
+
+
 def _candidate_description(facts: _RunFacts, candidate: EvolutionRunCandidateRecord) -> str:
     """Return the candidate's evidence/title used by an object-level row."""
     evidence = candidate.source_evidence or {}
@@ -1163,6 +1182,14 @@ def _v2_attribution_rows(
         record = primary.get(candidate.bad_case_id)
         if record is None:
             member_id = candidate.member_id
+            member_name = member_names.get(member_id) if member_id else None
+            object_level = member_id is None
+            if member_id is None:
+                fallback_id, fallback_name = _single_member_fallback(facts)
+                if fallback_name is not None:
+                    member_id = fallback_id
+                    member_name = fallback_name
+                    object_level = False
             rows.append(
                 StepAttributionRow(
                     bad_case_id=candidate.bad_case_id,
@@ -1174,8 +1201,9 @@ def _v2_attribution_rows(
                     source="skipped",
                     confidence=None,
                     member_id=member_id,
-                    member_name=member_names.get(member_id) if member_id else None,
-                    object_level=member_id is None,
+                    member_name=member_name,
+                    object_level=object_level,
+                    case_object_name=candidate.object_name,
                     object_name=candidate.object_name,
                     object_version=candidate.object_revision,
                 ),
@@ -1210,6 +1238,7 @@ def _v2_attribution_rows(
                     else (record.probe_object or candidate.object_name)
                 ),
                 object_level=False,
+                case_object_name=candidate.object_name,
             ),
         )
     return rows
@@ -1270,10 +1299,17 @@ def _cluster_cases(facts: _RunFacts, cluster_id: str) -> list[StepClusterCase]:
         record = reports.get(candidate.bad_case_id)
         member_id = record.member_id if record is not None else candidate.member_id
         member_name = member_names.get(member_id) if member_id else None
+        object_level = record is None and member_id is None
         if record is not None and member_name is None:
             # Pre-backfill reports keep their probe object name; they are not
             # object-level skips just because member_id is null.
             member_name = record.probe_object or candidate.object_name
+        if record is None and member_id is None:
+            fallback_id, fallback_name = _single_member_fallback(facts)
+            if fallback_name is not None:
+                member_id = fallback_id
+                member_name = fallback_name
+                object_level = False
         rows.append(
             StepClusterCase(
                 bad_case_id=candidate.bad_case_id,
@@ -1289,7 +1325,7 @@ def _cluster_cases(facts: _RunFacts, cluster_id: str) -> list[StepClusterCase]:
                 created_at=candidate.created_at,
                 member_id=member_id,
                 member_name=member_name,
-                object_level=record is None and member_id is None,
+                object_level=object_level,
             ),
         )
     return rows

@@ -9514,6 +9514,17 @@
             "title": "Badcaseid",
             "type": "string"
           },
+          "caseObjectName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caseobjectname"
+          },
           "category": {
             "anyOf": [
               {

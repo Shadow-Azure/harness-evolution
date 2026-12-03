@@ -70,13 +70,17 @@ function caseLink(badCaseId: string): string | null {
           <td>{{ item.title }}</td>
           <td>
             <span
-              v-if="item.memberName"
+              v-if="!item.objectLevel && item.memberName"
               class="member-chip"
             >{{ item.memberName }}</span>
             <span
-              v-else
+              v-else-if="item.objectLevel"
               class="object-level-chip"
             >对象级</span>
+            <span
+              v-else
+              class="object-level-chip"
+            >{{ item.memberId ?? "—" }}</span>
           </td>
           <td class="mono">
             {{ item.objectName }}

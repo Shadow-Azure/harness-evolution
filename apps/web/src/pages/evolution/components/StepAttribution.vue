@@ -182,15 +182,27 @@ function evidenceSkipReasonLabel(reason: string): string {
   return labels[reason] ?? "取证不可用";
 }
 
-function categoryLabel({ category, conclusion, objectLevel }: StepAttributionRow): string {
+function categoryLabel({
+  category,
+  conclusion,
+  objectLevel,
+  source,
+}: StepAttributionRow): string {
   if (objectLevel) return "对象级 · 未归因";
+  if (source === "skipped") return "跳过";
   if (conclusion === "inconclusive") return "证据不足";
   if (conclusion === "non_target" || (!conclusion && !category)) return "非该对象问题";
   return attributionCategory(category);
 }
 
-function categoryClass({ category, conclusion, objectLevel }: StepAttributionRow): string {
+function categoryClass({
+  category,
+  conclusion,
+  objectLevel,
+  source,
+}: StepAttributionRow): string {
   if (objectLevel) return "type-object-level";
+  if (source === "skipped") return "type-skipped";
   if (conclusion === "inconclusive") return "type-inconclusive";
   if (conclusion === "non_target") return "type-non-target";
   return category ? `type-${category}` : "type-non-target";
@@ -267,7 +279,7 @@ async function cancelJob(jobId: string): Promise<void> {
           · {{ run.target.version }} · Skill {{ skillLabel }}
         </template>
         <template v-else>
-          每条结论只作用于 {{ targetLabel }} · Skill {{ skillLabel }}
+          每条结论只作用于 {{ targetLabel }}
         </template>
       </span>
     </h3>
@@ -483,6 +495,10 @@ async function cancelJob(jobId: string): Promise<void> {
                 v-else
                 class="evo-name"
               >{{ row.memberName ?? "—" }}</span>
+              <span
+                v-if="row.caseObjectName"
+                class="case-object-note"
+              >case 对象：{{ row.caseObjectName }}</span>
             </td>
             <td
               class="report-id mono"
@@ -528,6 +544,9 @@ async function cancelJob(jobId: string): Promise<void> {
             <td class="membership">
               <template v-if="row.objectLevel">
                 未归因
+              </template>
+              <template v-else-if="row.source === 'skipped'">
+                跳过
               </template>
               <template v-else>
                 {{ row.excluded ? "已移出" : row.conclusion === "attributed" || (!row.conclusion && row.category) ? "参与" : "不参与" }}
@@ -954,9 +973,17 @@ table.rep tr:last-child td {
   color: var(--orange);
 }
 
-.type-object-level {
+.type-object-level,
+.type-skipped {
   border-color: color-mix(in srgb, var(--text-faint) 30%, var(--border));
   color: var(--text-dim);
+}
+
+.case-object-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-faint);
+  font-size: 10px;
 }
 
 .source-chip.cached {

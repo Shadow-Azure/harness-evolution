@@ -5935,6 +5935,8 @@ export interface components {
             attributionId: string;
             /** Badcaseid */
             badCaseId: string;
+            /** Caseobjectname */
+            caseObjectName?: string | null;
             /** Category */
             category: ("model" | "prompt" | "error" | "flow" | "context") | null;
             /** Conclusion */

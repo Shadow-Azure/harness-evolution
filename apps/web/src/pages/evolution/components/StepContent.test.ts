@@ -506,7 +506,7 @@ describe("evolution step content", () => {
     expect(wrapper.text()).toContain("进化对象");
     expect(wrapper.text()).toContain("case 对象");
     expect(wrapper.text()).toContain("Session 命中成员");
-    expect(wrapper.get("td.evo-object").text()).toBe("research-suite");
+    expect(wrapper.get("td.evo-object").text()).toContain("research-suite");
     expect(wrapper.get("td.case-object").text()).toBe("deep-research");
     expect(
       wrapper.findAll("td.hit-members .member-chip").map((chip) => chip.text()),
@@ -571,7 +571,8 @@ describe("evolution step content", () => {
       props: { wid: "ws-test", step: objectLevel, run },
     });
 
-    expect(wrapper.get("td.evo-object").text()).toBe("research-suite");
+    expect(wrapper.get("td.evo-object").text()).toContain("research-suite");
+    expect(wrapper.get("td.evo-object").text()).toContain("潜在关联 · 对象级");
     expect(wrapper.get("td.case-object").text()).toBe("claude-code");
     expect(wrapper.get("td.hit-members").text()).toBe("—");
     expect(wrapper.get("td.hit-members").text()).not.toContain("claude-code");
