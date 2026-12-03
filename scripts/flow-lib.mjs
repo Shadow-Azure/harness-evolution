@@ -277,8 +277,8 @@ export function validateTree(tree, opts = {}) {
       errors.push(`${file}: milestone 必须引用 roadmap 序列内的 id（实有 ${JSON.stringify(data.milestone)}）`);
       continue;
     }
-    if (typeof data.id !== "string" || !new RegExp(`^${data.milestone}-\\d{2}$`).test(data.id))
-      errors.push(`${file}: id 必须是 ${data.milestone}-NN 形式的稳定规划编号`);
+    if (typeof data.id !== "string" || !new RegExp(`^${data.milestone}-\\d{2,}$`).test(data.id))
+      errors.push(`${file}: id 必须是 ${data.milestone}-两位以上数字 形式的稳定规划编号`);
     if (!Array.isArray(data.depends) || data.depends.some((d) => typeof d !== "string" || !d))
       errors.push(`${file}: depends 必须是稳定 issue id 列表（无依赖时用 []）`);
     for (const sectionError of validateIssueSections(issue.content))

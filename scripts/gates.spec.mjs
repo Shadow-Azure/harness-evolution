@@ -186,6 +186,15 @@ test("bootstrap is limited to the first milestone", () => {
   assert.match(validateTree(broken, { exists: () => true }).join("\n"), /第一个 milestone/);
 });
 
+test("issue ids accept two or more digits and reject single digits", () => {
+  const threeDigit = tree();
+  threeDigit.issues[0].data.id = "m0-100";
+  assert.deepEqual(validateTree(threeDigit, { exists: () => true }), []);
+  const singleDigit = tree();
+  singleDigit.issues[0].data.id = "m0-1";
+  assert.match(validateTree(singleDigit, { exists: () => true }).join("\n"), /稳定规划编号/);
+});
+
 test("scope globs cover intended files only", () => {
   assert.equal(globToRegExp("apps/api/**").test("apps/api/app/main.py"), true);
   assert.equal(globToRegExp("apps/**").test("apps/web/src/App.tsx"), true);
