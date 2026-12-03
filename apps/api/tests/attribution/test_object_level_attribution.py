@@ -449,9 +449,9 @@ async def test_two_member_projection_creates_object_level_rows(
     assert unreported_case.member_id == MEMBER_ONE_ID
     assert unreported_case.member_name == MEMBER_ONE_NAME
     assert unreported_case.object_level is False
-    unreported_attr = {
-        row.bad_case_id: row for row in _v2_attribution_rows(facts_without_reports)
-    }[MEMBER_CASE_ID]
+    unreported_attr = {row.bad_case_id: row for row in _v2_attribution_rows(facts_without_reports)}[
+        MEMBER_CASE_ID
+    ]
     assert unreported_attr.source == "skipped"
     assert unreported_attr.member_id == MEMBER_ONE_ID
     assert unreported_attr.member_name == MEMBER_ONE_NAME

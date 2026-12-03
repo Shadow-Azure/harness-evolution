@@ -1261,11 +1261,7 @@ def _cluster_cases(facts: _RunFacts, cluster_id: str) -> list[StepClusterCase]:
     rows: list[StepClusterCase] = []
     for candidate in candidates:
         record = reports.get(candidate.bad_case_id)
-        member_id = (
-            record.member_id
-            if record is not None
-            else candidate.member_id
-        )
+        member_id = record.member_id if record is not None else candidate.member_id
         rows.append(
             StepClusterCase(
                 bad_case_id=candidate.bad_case_id,
