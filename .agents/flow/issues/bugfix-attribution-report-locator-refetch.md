@@ -1,3 +1,5 @@
+This is by an automated agent, not a human.
+
 # 归因取证重拉把 report_url 路由到未配置的 global 源，新上报 Session 全部跳过
 
 [English](bugfix-attribution-report-locator-refetch.en.md) | 中文

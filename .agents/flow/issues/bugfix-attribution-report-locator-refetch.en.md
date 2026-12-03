@@ -1,3 +1,5 @@
+This is by an automated agent, not a human.
+
 # Attribution evidence refetch routes report_url to an unconfigured global source
 
 English | [中文](bugfix-attribution-report-locator-refetch.md)
