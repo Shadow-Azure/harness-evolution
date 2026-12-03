@@ -186,8 +186,51 @@ function invalidateClustersStep(): void {
   });
 }
 
+/**
+ * Round-level facts that change step 6's persisted projection. Each one is a
+ * reason to re-read `steps/iteration`; the event itself never carries state.
+ */
+const ITERATION_REFRESH_EVENTS = new Set<string>([
+  "patch_generated",
+  "candidate_committed",
+  "candidate_pushed",
+  "push_started",
+  "push_succeeded",
+  "push_failed",
+  "eval_submitted",
+  "eval_polled",
+  "eval_completed",
+  "eval_failed",
+  "eval_timeout",
+  "cluster_accepted",
+  "cluster_rejected",
+]);
+
+/**
+ * Append one durable event and refresh step 6 when it is on screen.
+ *
+ * Only the iteration step is invalidated: the run shell and other steps have
+ * their own lifecycle/progress triggers. When step 6 is not open the query is
+ * merely marked stale, so a later visit re-reads it without a request now.
+ * @param event Durable event delivered by the run SSE channel.
+ * @returns No value; invalidation is fire-and-forget.
+ */
+function onRoundEvent(event: EvolutionRunEvent): void {
+  appendLiveEvent(event);
+  if (!ITERATION_REFRESH_EVENTS.has(event.eventType)) return;
+  const iterationStep = steps.value.find((step) => step.key === "iteration");
+  const onIteration =
+    activeTab.value === "steps" &&
+    selectedKey.value === "iteration" &&
+    iterationStep?.clickable === true;
+  void queryClient.invalidateQueries({
+    queryKey: queryKeys.evolutionRunStep(workspaceId.value, runId.value, "iteration"),
+    refetchType: onIteration ? "active" : "none",
+  });
+}
+
 useRunEvents(workspaceId, runId, loadedSeq, isActive, {
-  onEvent: appendLiveEvent,
+  onEvent: onRoundEvent,
   onProgress: invalidateClustersStep,
   onCompleted: invalidateClustersStep,
   onReset: resetRunSnapshot,

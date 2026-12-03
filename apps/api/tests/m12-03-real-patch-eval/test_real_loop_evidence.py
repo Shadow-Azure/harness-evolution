@@ -736,8 +736,22 @@ async def test_real_loop_agent_edit_commits_a_multi_file_candidate(
         assert agent.requests[0].allowed_paths == ("skills/deep-research/**",)
 
         page = await events.list(RUN_ID, after_seq=0, limit=50, level=None)
+        generated = [
+            index for index, item in enumerate(page.items) if item.event_type == "patch_generated"
+        ]
         committed = [item for item in page.items if item.event_type == "candidate_committed"]
+        assert len(generated) == 1
         assert len(committed) == 1
+        assert generated[0] < page.items.index(committed[0])
+        generated_payload = page.items[generated[0]].payload
+        assert generated_payload is not None
+        assert generated_payload["seq"] == 1
+        assert sorted(generated_payload["files"]) == [
+            "skills/deep-research/SKILL.md",
+            "skills/deep-research/config/deep-research.json",
+        ]
+        assert generated_payload["hasNote"] is True
+        assert generated_payload["hasIntent"] is True
         payload = committed[0].payload
         assert payload is not None
         assert sorted(payload["files"]) == [

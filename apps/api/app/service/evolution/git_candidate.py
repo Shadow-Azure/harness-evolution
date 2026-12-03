@@ -376,6 +376,7 @@ class EvolutionCandidateService:
             raise ConfigError("patch generation produced no candidate bundle")
         if saved is None:
             raise ConfigError("patch generation produced no stored patch payload")
+        await self._record_patch_generated(run.id, current, bundle, job_id=job_id)
         await checkpoint(self._runs, run.id)
         candidate_ref = f"{prepared.branch}/candidate/r{current.seq}"
         files = tuple(patch.file for patch in bundle.files)
@@ -894,6 +895,38 @@ class EvolutionCandidateService:
             job_id=job_id,
             message=f"AI 调用：{call.task}（{call.outcome}）",
             payload=call.payload(),
+        )
+
+    async def _record_patch_generated(
+        self,
+        run_id: str,
+        round_: EvolutionRoundRecord,
+        bundle: PatchBundle,
+        *,
+        job_id: str | None,
+    ) -> None:
+        """Announce that this round's patch is persisted and readable.
+
+        Step 6 only needs a reason to re-read ``steps/iteration``; the patch
+        body stays in the round row, so the event carries just the audit shape.
+        Recording it here, after ``save_round_patch`` and before the candidate
+        commit, closes the window where the patch is readable but the page has
+        no notification that it can be fetched.
+        """
+        files = tuple(patch.file for patch in bundle.files)
+        await self._record(
+            run_id,
+            "patch_generated",
+            stage="candidate",
+            message=f"patch 已生成：第 {round_.seq} 轮（{len(files)} 个文件）",
+            round_id=round_.id,
+            job_id=job_id,
+            payload={
+                "seq": round_.seq,
+                "files": list(files),
+                "hasNote": bool(bundle.note.strip()),
+                "hasIntent": bundle.intent is not None,
+            },
         )
 
     async def _handle_provider_failure(
