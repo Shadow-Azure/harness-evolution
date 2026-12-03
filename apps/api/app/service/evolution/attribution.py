@@ -87,6 +87,7 @@ EvidenceUnavailableReason = Literal[
     "SESSION_QUERY_UNAVAILABLE",
     "SESSION_SOURCE_REQUEST_FAILED",
     "SESSION_SOURCE_TIMEOUT",
+    "OBJECT_LEVEL_UNATTRIBUTED",
 ]
 
 EVIDENCE_UNAVAILABLE_REASONS: tuple[EvidenceUnavailableReason, ...] = (
@@ -97,7 +98,10 @@ EVIDENCE_UNAVAILABLE_REASONS: tuple[EvidenceUnavailableReason, ...] = (
     "SESSION_QUERY_UNAVAILABLE",
     "SESSION_SOURCE_REQUEST_FAILED",
     "SESSION_SOURCE_TIMEOUT",
+    "OBJECT_LEVEL_UNATTRIBUTED",
 )
+
+OBJECT_LEVEL_UNATTRIBUTED: EvidenceUnavailableReason = "OBJECT_LEVEL_UNATTRIBUTED"
 
 
 @dataclass(frozen=True, slots=True)
@@ -769,16 +773,61 @@ def _batch_targets(run: EvolutionRunRecord | BindingBatch) -> tuple[AttributionT
 def _target_for(
     run: EvolutionRunRecord | BindingBatch,
     candidate: PotentialCase,
-) -> AttributionTarget:
-    """Return the member owning one case, falling back to the first member."""
-    targets = _batch_targets(run)
+) -> AttributionTarget | None:
+    """Return the one member owning the case, or ``None`` when none matches.
+
+    There is deliberately no first-member fallback: a case is either bound to an
+    exact member or it stays object-level. Falling back to ``targets[0]`` is the
+    multi-member attribution bug this function must not reintroduce.
+    """
+    return _resolve_target(_batch_targets(run), candidate)
+
+
+def _resolve_target(
+    targets: Sequence[AttributionTarget],
+    candidate: PotentialCase,
+) -> AttributionTarget | None:
+    """Match a member id first, then the case's own object identity."""
+    if candidate.member_id is not None:
+        for target in targets:
+            if target.member_id == candidate.member_id:
+                return target
     for target in targets:
         if (
             target.object_type == candidate.object_type
             and target.object_name == candidate.object_name
         ):
             return target
-    return targets[0]
+    return None
+
+
+def _member_target(
+    run: EvolutionRunRecord | BindingBatch,
+    candidate: PotentialCase,
+) -> AttributionTarget | None:
+    """Resolve the single member a member-bound candidate must use.
+
+    A multi-member run requires an exact member or object match so an
+    object-level case cannot silently borrow the first member. A single-member
+    run keeps its historical path: the sole member is the unambiguous owner of
+    every included case, so its cache key and probe identity stay byte-for-byte
+    compatible.
+    """
+    targets = _batch_targets(run)
+    target = _target_for(run, candidate)
+    if target is not None:
+        return target
+    return targets[0] if len(targets) == 1 else None
+
+
+def _object_level_skip(candidate: PotentialCase) -> AttributionSkippedCase:
+    """Describe one object-level candidate that has no single owning member."""
+    detail = sanitize_message(
+        f"{candidate.object_type}:{candidate.object_name or 'unknown'}"
+        " does not identify one member",
+        limit=200,
+    )
+    return AttributionSkippedCase(candidate.bad_case_id, OBJECT_LEVEL_UNATTRIBUTED, detail)
 
 
 class AttributionStore(Protocol):
@@ -882,7 +931,9 @@ class AttributionRunner:
 
         Already-linked candidates are skipped so a retried step only fills the
         missing tail. A cache hit reuses the existing probe id, advances the
-        reuse counter at most once per run, and never calls the engine.
+        reuse counter at most once per run, and never calls the engine. A
+        candidate with no single owning member is object-level: it is recorded
+        as a skip with ``OBJECT_LEVEL_UNATTRIBUTED`` and writes no probe.
 
         Args:
             run: Run snapshot providing workspace, target, and engine identity.
@@ -912,9 +963,11 @@ class AttributionRunner:
             )
         except Exception as exc:
             raise self._blocked(run.id, None, exc) from exc
-        pending = tuple(candidate for candidate in included if candidate.bad_case_id not in linked)
-        skipped = len(included) - len(pending)
-        if not pending:
+        pending_all = tuple(
+            candidate for candidate in included if candidate.bad_case_id not in linked
+        )
+        skipped = len(included) - len(pending_all)
+        if not pending_all:
             return AttributionRunSummary(
                 processed=0,
                 created=0,
@@ -923,8 +976,58 @@ class AttributionRunner:
                 skipped=skipped,
             )
 
+        # Object-level candidates have no single owning member. They stay linked
+        # to the evolution object only: no probe, report, pointer, or engine call.
+        pending: list[PotentialCase] = []
+        object_level: list[PotentialCase] = []
+        for candidate in pending_all:
+            if _member_target(run, candidate) is None:
+                object_level.append(candidate)
+            else:
+                pending.append(candidate)
+        object_level_skips = tuple(_object_level_skip(candidate) for candidate in object_level)
+        skipped += len(object_level)
+        evidence_skipped = len(object_level)
+        evidence_skip_reasons: dict[str, int] = (
+            {OBJECT_LEVEL_UNATTRIBUTED: len(object_level)} if object_level else {}
+        )
+        evidence_skips: list[AttributionSkippedCase] = list(
+            object_level_skips[:EVIDENCE_SKIP_LIMIT]
+        )
+
         if on_progress is not None:
-            await on_progress(AttributionRunProgress(total=len(pending)))
+            await on_progress(AttributionRunProgress(total=len(pending_all)))
+        if not pending:
+            final = _progress(
+                total=len(pending_all),
+                created=0,
+                reused=0,
+                failed=0,
+                non_target=0,
+                latencies=(),
+                token_count=0,
+                warning_count=0,
+                evidence_covered=0,
+                context_hash=canonical_json_hash([]),
+                evidence_skipped=evidence_skipped,
+                evidence_skip_reasons=evidence_skip_reasons,
+                evidence_skips=tuple(evidence_skips),
+                evidence_skips_truncated=max(0, evidence_skipped - len(evidence_skips)),
+            )
+            if on_progress is not None:
+                await on_progress(final)
+            return AttributionRunSummary(
+                processed=len(pending_all),
+                created=0,
+                reused=0,
+                non_target=0,
+                skipped=skipped,
+                context_hash=final.context_hash,
+                evidence_skipped=evidence_skipped,
+                evidence_skip_reasons=dict(evidence_skip_reasons),
+                evidence_skips=tuple(evidence_skips),
+                evidence_skips_truncated=final.evidence_skips_truncated,
+            )
         case_ids = tuple(candidate.bad_case_id for candidate in pending)
         if (
             cache_enabled
@@ -936,7 +1039,7 @@ class AttributionRunner:
                 target_cases = tuple(
                     candidate.bad_case_id
                     for candidate in pending
-                    if _target_for(run, candidate) == batch_target
+                    if _member_target(run, candidate) == batch_target
                 )
                 if not target_cases:
                     continue
@@ -956,11 +1059,15 @@ class AttributionRunner:
             for case_id, (probe_id, _, _) in reports.items():
                 await self._store.reuse_probe_and_link(probe_id, run.id, case_id, self._now())
             return AttributionRunSummary(
-                processed=len(reports),
+                processed=len(pending_all),
                 created=0,
                 reused=len(reports),
                 non_target=sum(row[2] == "non_target" for row in reports.values()),
-                skipped=len(included) - len(reports),
+                skipped=skipped + len(pending) - len(reports),
+                evidence_skipped=evidence_skipped,
+                evidence_skip_reasons=dict(evidence_skip_reasons),
+                evidence_skips=tuple(evidence_skips),
+                evidence_skips_truncated=max(0, evidence_skipped - len(evidence_skips)),
             )
         session_ids = tuple(dict.fromkeys(candidate.session_id for candidate in pending))
         try:
@@ -977,7 +1084,7 @@ class AttributionRunner:
                     group = tuple(
                         candidate
                         for candidate in pending
-                        if _target_for(run, candidate) == batch_target
+                        if _member_target(run, candidate) == batch_target
                     )
                     if not group:
                         continue
@@ -1177,9 +1284,6 @@ class AttributionRunner:
         warning_count = 0
         evidence_covered = 0
         token_count = 0
-        evidence_skipped = 0
-        evidence_skips: list[AttributionSkippedCase] = []
-        evidence_skip_reasons: dict[str, int] = {}
         latencies: list[float] = []
         errors: list[Exception] = []
         paused = False
@@ -1212,7 +1316,7 @@ class AttributionRunner:
                 if on_progress is not None:
                     await on_progress(
                         _progress(
-                            total=len(pending),
+                            total=len(pending_all),
                             created=created,
                             reused=reused,
                             failed=failed,
@@ -1243,7 +1347,7 @@ class AttributionRunner:
             raise PauseAtCheckpoint
 
         progress = _progress(
-            total=len(pending),
+            total=len(pending_all),
             created=created,
             reused=reused,
             failed=failed,
@@ -1260,7 +1364,7 @@ class AttributionRunner:
         )
 
         return AttributionRunSummary(
-            processed=len(pending),
+            processed=len(pending_all),
             created=created,
             reused=reused,
             non_target=non_target,
@@ -1292,7 +1396,9 @@ class AttributionRunner:
         evidence = bad_cases.get(candidate.bad_case_id)
         if evidence is None:
             raise LookupError(f"bad case evidence not found: {candidate.bad_case_id}")
-        target = _target_for(run, candidate)
+        target = _member_target(run, candidate)
+        if target is None:
+            raise LookupError(f"no attribution member for case: {candidate.bad_case_id}")
         object_version = (
             target.target_revision
             or target_revision_override

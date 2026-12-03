@@ -80,6 +80,9 @@ const caseItem = {
   badCaseType: "error",
   triggerAt: "2026-09-01T10:00:00+08:00",
   createdAt: "2026-09-01T10:05:00+08:00",
+  memberId: "member-deep-research",
+  memberName: "deep-research",
+  objectLevel: false,
 };
 
 const clusterStep = {
@@ -654,7 +657,7 @@ describe("run detail conformance", () => {
       status: "done",
       clickable: true,
       payload: {
-        summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 1 },
+        summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 1, objectLevel: 0 },
         rows: [
           {
             badCaseId: "case-1",
@@ -662,6 +665,9 @@ describe("run detail conformance", () => {
             attributionId: "attr-1",
             excluded: false,
             category: "error",
+            memberId: "member-deep-research",
+            memberName: "deep-research",
+            objectLevel: false,
             description: "读取越界",
             source: "cached",
             confidence: 0.82,
@@ -672,6 +678,9 @@ describe("run detail conformance", () => {
             attributionId: "attr-2",
             excluded: false,
             category: null,
+            memberId: "member-code-review",
+            memberName: "code-review",
+            objectLevel: false,
             description: "与所选对象无关",
             source: "fresh",
             confidence: null,

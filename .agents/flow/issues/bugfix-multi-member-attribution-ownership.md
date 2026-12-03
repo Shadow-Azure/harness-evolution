@@ -8,7 +8,7 @@ id: bugfix-102
 milestone: bugfix
 depends: []
 priority: P2
-status: ready
+status: in-progress
 scope:
   - apps/api/app/service/evolution/**
   - apps/api/app/db/**
@@ -19,7 +19,8 @@ scope:
   - tests/e2e/**
   - plans/**
   - .agents/**
-adr: []
+adr:
+  - ../../notes/implemented/feature/2026-12-03-multi-member-object-level-attribution.md
 github:
   number: 772
   url: https://github.com/Shadow-Azure/harness-evolution/issues/772

@@ -24,7 +24,7 @@ const step = {
   status: "active",
   clickable: true,
   payload: {
-    summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 0 },
+    summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 0, objectLevel: 0 },
     rows: [],
   },
 } as EvolutionStepAttribution;
@@ -147,6 +147,7 @@ describe("attribution job observability", () => {
       category,
       attributionId: `report-${index}`,
       excluded: false,
+      objectLevel: false,
       badCaseId: `case-${index}`,
       sessionId: "session-1",
       description: "合成报告",
@@ -218,6 +219,77 @@ describe("attribution job observability", () => {
     expect(banner).toContain("Session 树缺失 1");
     expect(banner).toContain("不会进入聚类");
     expect(banner).not.toContain("attributed");
+
+    queryClient.clear();
+    wrapper.unmount();
+  });
+
+  it("describes object-level skips without claiming unavailable evidence", async () => {
+    const job = {
+      ...skippedJob(),
+      jobId: "job-object-level",
+      observation: {
+        ...skippedJob().observation,
+        total: 1,
+        completed: 1,
+        created: 0,
+        reused: 0,
+        failed: 0,
+        nonTarget: 0,
+        evidenceSkipped: 1,
+        evidenceSkipReasons: { OBJECT_LEVEL_UNATTRIBUTED: 1 },
+        evidenceSkips: [
+          {
+            badCaseId: "case-object-level",
+            reason: "OBJECT_LEVEL_UNATTRIBUTED",
+            detail: "agent:claude-code does not identify one member",
+          },
+        ],
+        evidenceSkipsTruncated: 0,
+      },
+    };
+    server.use(http.get(endpoint, () => HttpResponse.json({ items: [job] })));
+    const objectLevelStep = {
+      ...step,
+      payload: {
+        summary: { potential: 1, reused: 0, fresh: 0, nonTarget: 0, objectLevel: 1 },
+        rows: [
+          {
+            badCaseId: "case-object-level",
+            sessionId: "session-1",
+            attributionId: "",
+            excluded: false,
+            category: null,
+            memberId: null,
+            memberName: null,
+            objectLevel: true,
+            description: "外部对象发现型",
+            source: "skipped" as const,
+            confidence: null,
+          },
+        ],
+      },
+    } satisfies EvolutionStepAttribution;
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const wrapper = mount(StepAttribution, {
+      props: { wid: workspaceId, canWrite: true, step: objectLevelStep, run },
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+    });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='attribution-skipped-count']").exists()).toBe(false);
+    const banner = wrapper.get("[data-testid='attribution-skip-banner']").text();
+    expect(banner).toContain("本次跳过 1 个 bad case 的归因");
+    expect(banner).toContain("对象级未归因 1 个");
+    expect(banner).not.toContain("取证不可用");
+    expect(banner).not.toContain("重试");
+    expect(
+      wrapper.get("[data-testid='attribution-object-level-note']").text(),
+    ).toContain("对象级 case 按进化对象关联");
+    expect(wrapper.get("td.membership").text()).toBe("未归因");
+    expect(wrapper.get("td.report-id").text()).toBe("—");
 
     queryClient.clear();
     wrapper.unmount();

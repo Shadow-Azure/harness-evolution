@@ -30,6 +30,9 @@ const caseItem = {
   badCaseType: "self",
   triggerAt: "2026-09-01T10:00:00+08:00",
   createdAt: "2026-09-01T10:05:00+08:00",
+  memberId: "member-deep-research",
+  memberName: "deep-research",
+  objectLevel: false,
 };
 
 const rangeStep = {
@@ -71,6 +74,7 @@ const sessionsStep = {
       {
         sessionId: "session-1",
         title: "研究运行",
+        members: ["deep-research", "code-review", "deep-research"],
         objectTriggerAt: "2026-09-01T09:00:00+08:00",
         badCaseCount: 2,
         potentialCount: 1,
@@ -110,6 +114,9 @@ const potentialStep = {
         hitReason: "after_object",
         orderState: "unknown",
         anchorSource: "event",
+        memberId: "member-deep-research",
+        objectLevel: false,
+        hitMembers: ["deep-research", "code-review", "deep-research"],
       },
     ],
     total: 6,
@@ -148,7 +155,7 @@ const attributionStep = {
   status: "done",
   clickable: true,
   payload: {
-    summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 1 },
+    summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 1, objectLevel: 0 },
     rows: [
       {
         badCaseId: "case-1",
@@ -156,7 +163,9 @@ const attributionStep = {
         attributionId: "attr-1",
         excluded: false,
         category: "error",
+        memberId: "member-deep-research",
         memberName: "deep-research",
+        objectLevel: false,
         description: "读取越界",
         source: "cached",
         confidence: 0.82,
@@ -167,7 +176,9 @@ const attributionStep = {
         attributionId: "attr-2",
         excluded: false,
         category: null,
+        memberId: "member-code-review",
         memberName: "code-review",
+        objectLevel: false,
         description: "与所选对象无关",
         source: "fresh",
         confidence: null,
@@ -470,6 +481,10 @@ describe("evolution step content", () => {
     expect(wrapper.text()).toContain("上报过 bad case");
     expect(wrapper.text()).toContain("版本未知");
     expect(wrapper.text()).toContain("共 9 个关联 Session");
+    expect(wrapper.text()).toContain("命中成员");
+    expect(
+      wrapper.findAll("td.hit-members .member-chip").map((chip) => chip.text()),
+    ).toEqual(["deep-research", "code-review"]);
 
     const buttons = wrapper.findAll(".pager button");
     expect(buttons[0]?.attributes("disabled")).toBeDefined();
@@ -489,9 +504,17 @@ describe("evolution step content", () => {
     expect(wrapper.text()).toContain("触发点在对象后");
     expect(wrapper.text()).toContain("触发点顺序待轨迹时间戳重放");
     expect(wrapper.text()).toContain("deep-research");
-    expect(wrapper.get("td.evo-member").text()).toBe(
-      "research-suite · deep-research",
-    );
+    expect(wrapper.text()).toContain("进化对象");
+    expect(wrapper.text()).toContain("case 对象");
+    expect(wrapper.text()).toContain("Session 命中成员");
+    expect(wrapper.get("td.evo-object").text()).toContain("research-suite");
+    expect(wrapper.get("td.case-object").text()).toBe("deep-research");
+    expect(
+      wrapper.findAll("td.hit-members .member-chip").map((chip) => chip.text()),
+    ).toEqual(["deep-research", "code-review"]);
+    expect(
+      wrapper.get("[data-testid='potential-object-level-note']").text(),
+    ).toContain("候选关联保持对象级");
     expect(wrapper.text()).toContain("锚点来源");
     expect(wrapper.get("[data-anchor-source='event']").text()).toBe("事件锚点");
 
@@ -528,6 +551,36 @@ describe("evolution step content", () => {
     expect(wrapper.text()).not.toContain("2147483647");
   });
 
+  it("keeps a non-member case object object-level instead of showing it as a member", () => {
+    const objectLevel = {
+      ...potentialStep,
+      payload: {
+        ...potentialStep.payload,
+        rows: [
+          {
+            ...potentialStep.payload.rows[0]!,
+            badCaseId: "case-object-level",
+            objectName: "claude-code",
+            objectLevel: true,
+            memberId: null,
+            hitMembers: [],
+          },
+        ],
+      },
+    } satisfies EvolutionStepPotential;
+    const wrapper = mount(StepPotential, {
+      props: { wid: "ws-test", step: objectLevel, run },
+    });
+
+    expect(wrapper.get("td.evo-object").text()).toContain("research-suite");
+    expect(wrapper.get("td.evo-object").text()).toContain("潜在关联 · 对象级");
+    expect(wrapper.get("td.case-object").text()).toBe("claude-code");
+    expect(wrapper.get("td.hit-members").text()).toBe("—");
+    expect(wrapper.get("td.hit-members").text()).not.toContain("claude-code");
+    expect(wrapper.find("td.evo-member").exists()).toBe(false);
+    expect(wrapper.text()).toContain("不会被强行归到某个成员");
+  });
+
   it("opens the first cluster and expands its source bad cases", async () => {
     const wrapper = mount(StepClusters, {
       props: { wid: "ws-test", step: clustersStep },
@@ -536,6 +589,8 @@ describe("evolution step content", () => {
     expect(wrapper.text()).toContain("聚类问题描述");
     expect(wrapper.text()).toContain("读取越界");
     expect(wrapper.text()).toContain("bc-1");
+    expect(wrapper.text()).toContain("归因成员 / 对象级");
+    expect(wrapper.get(".member-chip").text()).toBe("deep-research");
     expect(wrapper.get(".cluster-head").attributes("aria-expanded")).toBe("true");
 
     await wrapper.get(".cluster-head").trigger("click");
@@ -910,12 +965,123 @@ describe("evolution step content", () => {
     expect(wrapper.get("td.id a").attributes("href")).toContain("tab=desc");
   });
 
+  it("lists every member and keeps object-level attribution rows unbundled", () => {
+    const multiRun = {
+      ...run,
+      targets: [
+        { ...run.target },
+        {
+          ...run.target,
+          name: "code-review",
+          subDir: "skills/code-review",
+        },
+      ],
+    };
+    const multiStep = {
+      ...attributionStep,
+      payload: {
+        summary: {
+          potential: 3,
+          reused: 1,
+          fresh: 1,
+          nonTarget: 1,
+          objectLevel: 1,
+        },
+        rows: [
+          {
+            ...attributionStep.payload.rows[0]!,
+            skillKey: "attribute-badcases",
+          },
+          {
+            ...attributionStep.payload.rows[1]!,
+            memberId: "member-deep-research",
+            memberName: "deep-research",
+          },
+          {
+            badCaseId: "case-3",
+            sessionId: "session-3",
+            attributionId: "",
+            excluded: false,
+            category: null,
+            memberId: null,
+            memberName: null,
+            objectLevel: true,
+            description: "外部对象发现型",
+            source: "skipped" as const,
+            confidence: null,
+          },
+        ],
+      },
+    } satisfies EvolutionStepAttribution;
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { initialData: { items: [] }, staleTime: Infinity } },
+    });
+    const wrapper = mount(StepAttribution, {
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+      props: { wid: "ws-test", step: multiStep, run: multiRun },
+    });
+
+    const subtitle = wrapper.get("[data-testid='attribution-subtitle']").text();
+    expect(subtitle).toContain("本 run 含 2 个成员");
+    expect(subtitle).toContain("deep-research");
+    expect(subtitle).toContain("code-review");
+    expect(subtitle).toContain("Skill attribute-badcases");
+
+    const summary = wrapper.get("[data-testid='attribution-member-summary']");
+    expect(summary.text()).toContain("归因成员分布");
+    expect(summary.get("[data-member='deep-research']").text()).toContain("2");
+    expect(summary.get("[data-member='code-review']").text()).toContain("0");
+    expect(summary.get("[data-member='__object__']").text()).toContain("1");
+    expect(summary.text()).toContain("对象级");
+
+    const reportStat = wrapper
+      .findAll(".wz-stats .st")
+      .find((stat) => stat.text().includes("已出报告"));
+    expect(reportStat?.text()).toContain("2");
+
+    const rows = wrapper.findAll("tbody tr");
+    expect(rows).toHaveLength(3);
+    const objectRow = rows[2]!;
+    expect(objectRow.get("td.evo-member").text()).toContain(
+      "research-suite · 对象级 · 未归因",
+    );
+    expect(objectRow.get("td.report-id").text()).toBe("—");
+    expect(objectRow.find("td.report-id a").exists()).toBe(false);
+    expect(objectRow.get(".type-chip").text()).toBe("对象级 · 未归因");
+    expect(objectRow.get(".source-chip").text()).toBe("对象级");
+    expect(objectRow.get("td.membership").text()).toBe("未归因");
+    expect(objectRow.find("button.restore").exists()).toBe(false);
+    expect(
+      wrapper.get("[data-testid='attribution-object-level-note']").text(),
+    ).toBe("对象级 case 按进化对象关联，不借用成员定义，也不回退首成员；它们不会进入聚类。");
+  });
+
   it("renders an empty case table for clusters without source cases", () => {
     const wrapper = mount(StepCaseTable, {
       props: { cases: [] },
     });
 
     expect(wrapper.text()).toContain("无来源 bad case");
+  });
+
+  it("marks a source case without an attribution member as object-level", () => {
+    const wrapper = mount(StepCaseTable, {
+      props: {
+        cases: [
+          {
+            ...caseItem,
+            memberId: null,
+            memberName: null,
+            objectLevel: true,
+            objectName: "claude-code",
+          },
+        ],
+      },
+    });
+
+    expect(wrapper.get(".object-level-chip").text()).toBe("对象级");
+    expect(wrapper.find(".member-chip").exists()).toBe(false);
+    expect(wrapper.text()).toContain("claude-code");
   });
 
   it("marks a degraded final step as not model-backed", () => {
