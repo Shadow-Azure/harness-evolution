@@ -144,6 +144,8 @@ async def seed_case(
     description: str = "deep-research 读取索引时未校验快照字段",
     metadata: dict[str, object] | None = None,
     case_type: str = "self",
+    object_name: str = TARGET_NAME,
+    object_type: str = "skill",
 ) -> None:
     """Insert one reported bad case with optional evidence metadata."""
     async with database.transaction() as session:
@@ -153,8 +155,8 @@ async def seed_case(
                 workspace_id=WORKSPACE_ID,
                 bad_case_session_id=SESSION_ID,
                 bad_case_type=case_type,
-                object_name=TARGET_NAME,
-                object_type="skill",
+                object_name=object_name,
+                object_type=object_type,
                 object_version=TARGET_VERSION,
                 bad_case_agent_id=None,
                 title=title,
@@ -312,17 +314,22 @@ def potential_case(
     hit_reason: str = "self_report",
     order_state: str = "comparable",
     bad_case_type: str = "self",
+    object_name: str = TARGET_NAME,
+    object_type: str = "skill",
+    member_id: str | None = None,
 ) -> PotentialCase:
     """Build the matcher row the runner consumes."""
     return PotentialCase(
         bad_case_id=case_id,
         session_id=SESSION_ID,
-        object_name=TARGET_NAME,
+        object_name=object_name,
         bad_case_type=bad_case_type,
         trigger_at=NOW,
         hit_reason=hit_reason,  # type: ignore[arg-type]
         order_state=order_state,  # type: ignore[arg-type]
         included=included,
+        object_type=object_type,
+        member_id=member_id,
         object_trigger=TriggerPoint(
             agent_id="agent-m10-03-main",
             event_index=0,

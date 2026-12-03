@@ -9599,6 +9599,11 @@
             ],
             "title": "Membername"
           },
+          "objectLevel": {
+            "default": false,
+            "title": "Objectlevel",
+            "type": "boolean"
+          },
           "objectName": {
             "anyOf": [
               {
@@ -9650,7 +9655,8 @@
           "source": {
             "enum": [
               "cached",
-              "fresh"
+              "fresh",
+              "skipped"
             ],
             "title": "Source",
             "type": "string"
@@ -9670,7 +9676,7 @@
       },
       "StepAttributionSummary": {
         "additionalProperties": false,
-        "description": "Four counts of the attribution step.",
+        "description": "Counts of the attribution step, including object-level rows.",
         "properties": {
           "fresh": {
             "default": 0,
@@ -9680,6 +9686,11 @@
           "nonTarget": {
             "default": 0,
             "title": "Nontarget",
+            "type": "integer"
+          },
+          "objectLevel": {
+            "default": 0,
+            "title": "Objectlevel",
             "type": "integer"
           },
           "potential": {
@@ -9809,7 +9820,7 @@
       },
       "StepClusterCase": {
         "additionalProperties": false,
-        "description": "One source bad case inside a cluster.",
+        "description": "One source bad case inside a cluster.\n\nThe member fields come from the case's attribution report, not from the\ncandidate object. A case without a member-located report stays object-level.",
         "properties": {
           "badCaseId": {
             "title": "Badcaseid",
@@ -9830,6 +9841,33 @@
               }
             ],
             "title": "Createdat"
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
+          "memberName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Membername"
+          },
+          "objectLevel": {
+            "default": false,
+            "title": "Objectlevel",
+            "type": "boolean"
           },
           "objectName": {
             "title": "Objectname",
@@ -10124,7 +10162,7 @@
       },
       "StepPotentialRow": {
         "additionalProperties": false,
-        "description": "One included bad case row of step 3.",
+        "description": "One included bad case row of step 3.\n\n``member_id`` records the member only when the case's own object is a\nmember; ``objectLevel`` marks a candidate that stays at the evolution-object\nlevel. ``hit_members`` is Session context (members that appeared in the\ncase's trace), never candidate ownership.",
         "properties": {
           "anchorSource": {
             "enum": [
@@ -10143,6 +10181,13 @@
           "badCaseType": {
             "title": "Badcasetype",
             "type": "string"
+          },
+          "hitMembers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hitmembers",
+            "type": "array"
           },
           "hitReason": {
             "enum": [
@@ -10166,6 +10211,11 @@
               }
             ],
             "title": "Memberid"
+          },
+          "objectLevel": {
+            "default": false,
+            "title": "Objectlevel",
+            "type": "boolean"
           },
           "objectName": {
             "title": "Objectname",

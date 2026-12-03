@@ -39,6 +39,7 @@ function caseLink(badCaseId: string): string | null {
         <tr>
           <th>bad case</th>
           <th>标题</th>
+          <th>归因成员 / 对象级</th>
           <th>object_name</th>
           <th>类型</th>
           <th>触发点</th>
@@ -67,6 +68,16 @@ function caseLink(badCaseId: string): string | null {
             </template>
           </td>
           <td>{{ item.title }}</td>
+          <td>
+            <span
+              v-if="item.memberName"
+              class="member-chip"
+            >{{ item.memberName }}</span>
+            <span
+              v-else
+              class="object-level-chip"
+            >对象级</span>
+          </td>
           <td class="mono">
             {{ item.objectName }}
           </td>
@@ -171,6 +182,27 @@ function caseLink(badCaseId: string): string | null {
 
 .type-model {
   color: var(--purple);
+}
+
+.member-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--cyan) 35%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cyan) 7%, transparent);
+  color: var(--cyan);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.object-level-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--text-faint) 30%, var(--border));
+  border-radius: 999px;
+  color: var(--text-dim);
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 
 .empty-copy {

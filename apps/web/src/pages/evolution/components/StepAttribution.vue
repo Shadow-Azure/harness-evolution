@@ -3,6 +3,7 @@ import type {
   AttributionJobView,
   ReviewWrite,
   EvolutionRunCard,
+  EvolutionRunDetail,
   EvolutionStepAttribution,
   StepAttributionRow,
 } from "@harness/contracts";
@@ -17,11 +18,16 @@ import { formatApiError } from "../../../app/apiError";
 import { useAttributionJobs } from "../../../composables/useAttributionJobs";
 import { attributionCategory } from "../../../utils/attributionCategory";
 import { badCaseDeepLink } from "../../../utils/badCaseId";
+import { runTargets } from "../runDetail";
+
+type AttributionRun = EvolutionRunCard & {
+  attributionSkill?: EvolutionRunDetail["attributionSkill"];
+};
 
 const props = defineProps<{
   canWrite?: boolean;
   step: EvolutionStepAttribution;
-  run: EvolutionRunCard;
+  run: AttributionRun;
   wid: string;
 }>();
 
@@ -59,22 +65,105 @@ async function changeInputs(action: ReviewWrite["action"], revision?: string) {
 }
 
 const summary = computed(() => props.step.payload.summary);
+const members = computed(() => runTargets(props.run));
+const multiMember = computed(() => members.value.length > 1);
 const evolutionObjectLabel = computed(
   () => props.run.evolutionObjectName ?? props.run.target.name,
 );
 const targetLabel = computed(
   () => `${evolutionObjectLabel.value}@${props.run.target.version}`,
 );
+const reportRows = computed(
+  () => props.step.payload.rows.filter((row) => row.attributionId !== ""),
+);
+const reportCount = computed(() => reportRows.value.length);
+const objectLevelRows = computed(
+  () => props.step.payload.rows.filter((row) => row.objectLevel),
+);
+const objectLevelTotal = computed(
+  () => summary.value.objectLevel || objectLevelRows.value.length,
+);
+const skillLabel = computed(() => {
+  const snapshot = props.run.attributionSkill;
+  if (snapshot) return `${snapshot.key}@r${snapshot.revision}`;
+  const fromJob = latestJob.value?.observation.skillRevision;
+  if (fromJob) return fromJob;
+  return props.step.payload.rows.find((row) => row.skillKey)?.skillKey ?? "—";
+});
+
+/** One row of the attribution-member distribution above the table. */
+interface AttributionMemberBucket {
+  key: string;
+  label: string;
+  objectLevel: boolean;
+  reports: number;
+  candidates: number;
+}
+
+const memberDistribution = computed<AttributionMemberBucket[]>(() => {
+  const reportCounts = new Map<string, number>();
+  const candidateCounts = new Map<string, number>();
+  let objectLevelCandidates = 0;
+  for (const row of props.step.payload.rows) {
+    if (row.objectLevel) {
+      objectLevelCandidates += 1;
+      continue;
+    }
+    if (!row.memberName) continue;
+    candidateCounts.set(row.memberName, (candidateCounts.get(row.memberName) ?? 0) + 1);
+    if (row.attributionId) {
+      reportCounts.set(row.memberName, (reportCounts.get(row.memberName) ?? 0) + 1);
+    }
+  }
+  const buckets: AttributionMemberBucket[] = members.value.map((member) => ({
+    key: `member:${member.name}`,
+    label: member.name,
+    objectLevel: false,
+    reports: reportCounts.get(member.name) ?? 0,
+    candidates: candidateCounts.get(member.name) ?? 0,
+  }));
+  for (const [name, count] of candidateCounts) {
+    if (buckets.some((bucket) => bucket.label === name)) continue;
+    buckets.push({
+      key: `member:${name}`,
+      label: name,
+      objectLevel: false,
+      reports: reportCounts.get(name) ?? 0,
+      candidates: count,
+    });
+  }
+  if (objectLevelCandidates > 0) {
+    buckets.push({
+      key: "object-level",
+      label: "对象级",
+      objectLevel: true,
+      reports: 0,
+      candidates: objectLevelCandidates,
+    });
+  }
+  return buckets;
+});
+
 const evidenceSkipped = computed(
   () => latestJob.value?.observation.evidenceSkipped ?? 0,
 );
-const skipReasonSummary = computed(() => {
-  const buckets = Object.entries(
-    latestJob.value?.observation.evidenceSkipReasons ?? {},
-  ).filter(([, count]) => count > 0);
+const evidenceSkipReasons = computed(
+  () => latestJob.value?.observation.evidenceSkipReasons ?? {},
+);
+const objectLevelSkipped = computed(
+  () => evidenceSkipReasons.value.OBJECT_LEVEL_UNATTRIBUTED ?? 0,
+);
+const evidenceUnavailableSkipped = computed(() =>
+  Math.max(0, evidenceSkipped.value - objectLevelSkipped.value),
+);
+const evidenceReasonSummary = computed(() => {
+  const buckets = Object.entries(evidenceSkipReasons.value)
+    .filter(
+      ([reason, count]) => count > 0 && reason !== "OBJECT_LEVEL_UNATTRIBUTED",
+    )
+    .sort((a, b) => b[1] - a[1]);
   if (!buckets.length) return "取证不可用";
   return buckets
-    .sort((a, b) => b[1] - a[1])
     .map(([reason, count]) => `${evidenceSkipReasonLabel(reason)} ${count}`)
     .join(" · ");
 });
@@ -88,24 +177,29 @@ function evidenceSkipReasonLabel(reason: string): string {
     SESSION_QUERY_UNAVAILABLE: "Session 查询不可用",
     SESSION_SOURCE_REQUEST_FAILED: "上游请求失败",
     SESSION_SOURCE_TIMEOUT: "上游超时",
+    OBJECT_LEVEL_UNATTRIBUTED: "对象级未归因",
   };
   return labels[reason] ?? "取证不可用";
 }
 
-function categoryLabel({ category, conclusion }: StepAttributionRow): string {
+function categoryLabel({ category, conclusion, objectLevel }: StepAttributionRow): string {
+  if (objectLevel) return "对象级 · 未归因";
   if (conclusion === "inconclusive") return "证据不足";
   if (conclusion === "non_target" || (!conclusion && !category)) return "非该对象问题";
   return attributionCategory(category);
 }
 
-function categoryClass({ category, conclusion }: StepAttributionRow): string {
+function categoryClass({ category, conclusion, objectLevel }: StepAttributionRow): string {
+  if (objectLevel) return "type-object-level";
   if (conclusion === "inconclusive") return "type-inconclusive";
   if (conclusion === "non_target") return "type-non-target";
   return category ? `type-${category}` : "type-non-target";
 }
 
 function sourceLabel(source: StepAttributionRow["source"]): string {
-  return source === "cached" ? "缓存" : "新增";
+  if (source === "cached") return "缓存";
+  if (source === "skipped") return "对象级";
+  return "新增";
 }
 
 function confidenceLabel(value: number | null): string {
@@ -159,19 +253,36 @@ async function cancelJob(jobId: string): Promise<void> {
   <article class="card panel">
     <h3 class="sec-title">
       第 4 步 · 对象归因
-      <span class="sub">每条结论只作用于 {{ targetLabel }}</span>
+      <span
+        class="sub"
+        data-testid="attribution-subtitle"
+      >
+        <template v-if="multiMember">
+          本 run 含 {{ members.length }} 个成员：
+          <span
+            v-for="member in members"
+            :key="member.name"
+            class="member-chip"
+          >{{ member.name }}</span>
+          · {{ run.target.version }} · Skill {{ skillLabel }}
+        </template>
+        <template v-else>
+          每条结论只作用于 {{ targetLabel }} · Skill {{ skillLabel }}
+        </template>
+      </span>
     </h3>
     <div class="wz-stats">
       <span class="st"><b>{{ summary.potential }}</b><span>潜在 bad case</span></span>
-      <span class="st"><b>{{ step.payload.rows.length }}</b><span>已出报告</span></span>
+      <span class="st accent"><b>{{ reportCount }}</b><span>已出报告</span></span>
+      <span class="st"><b>{{ objectLevelTotal }}</b><span>对象级未归因</span></span>
       <span class="st"><b>{{ summary.reused }}</b><span>复用缓存</span></span>
-      <span class="st accent"><b>{{ summary.fresh }}</b><span>本次新增</span></span>
+      <span class="st"><b>{{ summary.fresh }}</b><span>本次新增</span></span>
       <span class="st"><b>{{ summary.nonTarget }}</b><span>非该对象问题</span></span>
       <span
-        v-if="evidenceSkipped"
+        v-if="evidenceUnavailableSkipped"
         class="st warn"
         data-testid="attribution-skipped-count"
-      ><b>{{ evidenceSkipped }}</b><span>跳过 · 取证不可用</span></span>
+      ><b>{{ evidenceUnavailableSkipped }}</b><span>跳过 · 取证不可用</span></span>
     </div>
     <div
       v-if="evidenceSkipped"
@@ -186,7 +297,16 @@ async function cancelJob(jobId: string): Promise<void> {
       <div class="skip-copy">
         <b>本次跳过 {{ evidenceSkipped }} 个 bad case 的归因</b>
         <p>
-          取证不可用（{{ skipReasonSummary }}），未生成归因报告，也不会进入聚类；批次会继续处理其余 case，跳过项在轨迹恢复后的重试中重新尝试。
+          <template v-if="evidenceUnavailableSkipped">
+            取证不可用 {{ evidenceUnavailableSkipped }} 个（{{ evidenceReasonSummary }}），未生成归因报告。
+          </template>
+          <template v-if="objectLevelSkipped">
+            对象级未归因 {{ objectLevelSkipped }} 个：按进化对象关联，未定位到单一成员，不借用成员定义，也不回退首成员。
+          </template>
+          跳过项不会进入聚类；批次会继续处理其余 case。
+          <template v-if="evidenceUnavailableSkipped">
+            取证不可用的跳过项在轨迹恢复后的重试中重新尝试。
+          </template>
         </p>
       </div>
     </div>
@@ -293,6 +413,32 @@ async function cancelJob(jobId: string): Promise<void> {
       </div>
     </section>
     <div
+      class="member-summary"
+      data-testid="attribution-member-summary"
+    >
+      <span class="ms-label">归因成员分布</span>
+      <span
+        v-for="bucket in memberDistribution"
+        :key="bucket.key"
+        class="ms-item"
+        :data-member="bucket.objectLevel ? '__object__' : bucket.label"
+      >
+        <span
+          class="member-chip"
+          :class="{ 'is-object-level': bucket.objectLevel }"
+        >{{ bucket.label }}</span>
+        <b>{{ bucket.reports }}</b><span>条报告</span><span class="ms-sub">{{ bucket.candidates }} 条候选</span>
+      </span>
+      <span class="ms-total">{{ reportCount }} 条报告 / {{ summary.potential }} 条潜在 case · 潜在关联在进化对象级</span>
+    </div>
+    <p
+      v-if="objectLevelTotal > 0"
+      class="object-level-note"
+      data-testid="attribution-object-level-note"
+    >
+      对象级 case 按进化对象关联，不借用成员定义，也不回退首成员；它们不会进入聚类。
+    </p>
+    <div
       v-if="step.payload.rows.length"
       class="table-scroll"
     >
@@ -300,7 +446,7 @@ async function cancelJob(jobId: string): Promise<void> {
         <thead>
           <tr>
             <th>来源 bad case</th>
-            <th>进化对象 · 成员</th>
+            <th>进化对象 · 归因成员</th>
             <th>归因报告 ID</th>
             <th>分类</th>
             <th>问题现象 / 描述</th>
@@ -329,13 +475,21 @@ async function cancelJob(jobId: string): Promise<void> {
             </td>
             <td class="evo-member">
               <span class="evo-object">{{ evolutionObjectLabel }}</span> ·
-              <span class="evo-name">{{ row.memberName ?? "—" }}</span>
+              <span
+                v-if="row.objectLevel"
+                class="object-level-chip"
+              >对象级 · 未归因</span>
+              <span
+                v-else
+                class="evo-name"
+              >{{ row.memberName ?? "—" }}</span>
             </td>
             <td
               class="report-id mono"
-              :title="row.attributionId"
+              :title="row.attributionId || undefined"
             >
               <a
+                v-if="row.attributionId"
                 :href="
                   badCaseDeepLink(
                     wid,
@@ -351,6 +505,7 @@ async function cancelJob(jobId: string): Promise<void> {
                 target="_blank"
                 title="归因报告 ID · 打开归因分析"
               >{{ row.attributionId }}</a>
+              <span v-else>—</span>
             </td>
             <td>
               <span
@@ -371,20 +526,25 @@ async function cancelJob(jobId: string): Promise<void> {
               {{ confidenceLabel(row.confidence) }}
             </td>
             <td class="membership">
-              {{ row.excluded ? "已移出" : row.conclusion === "attributed" || (!row.conclusion && row.category) ? "参与" : "不参与" }}
-              <button
-                v-if="row.excluded && canAdjust && row.reportRevision"
-                type="button"
-                class="restore"
-                :disabled="savingReview"
-                @click="changeInputs('restore', row.reportRevision)"
-              >
-                恢复
-              </button>
+              <template v-if="row.objectLevel">
+                未归因
+              </template>
+              <template v-else>
+                {{ row.excluded ? "已移出" : row.conclusion === "attributed" || (!row.conclusion && row.category) ? "参与" : "不参与" }}
+                <button
+                  v-if="row.excluded && canAdjust && row.reportRevision"
+                  type="button"
+                  class="restore"
+                  :disabled="savingReview"
+                  @click="changeInputs('restore', row.reportRevision)"
+                >
+                  恢复
+                </button>
+              </template>
             </td>
             <td>
               <AttributionFeedback
-                v-if="row.reportRevision"
+                v-if="row.attributionId && row.reportRevision"
                 :key="row.reportRevision"
                 :wid="wid"
                 :run-id="run.runId"
@@ -443,9 +603,84 @@ async function cancelJob(jobId: string): Promise<void> {
 }
 
 .sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
   color: var(--text-faint);
   font-size: 11.5px;
   font-weight: 400;
+}
+
+.member-chip {
+  display: inline-block;
+  margin: 0 4px 2px 0;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--cyan) 35%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cyan) 7%, transparent);
+  color: var(--cyan);
+  font-size: 10.5px;
+}
+
+.member-chip.is-object-level {
+  border-color: color-mix(in srgb, var(--text-faint) 30%, var(--border));
+  background: transparent;
+  color: var(--text-dim);
+}
+
+.member-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-inset);
+  font-size: 11px;
+}
+
+.ms-label {
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ms-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ms-item b {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.ms-item span:not(.member-chip) {
+  color: var(--text-faint);
+}
+
+.ms-sub {
+  margin-left: 2px;
+  color: var(--text-faint);
+  font-size: 10.5px;
+}
+
+.ms-total {
+  margin-left: auto;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.object-level-note {
+  margin: 0 0 10px;
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .evo-member {
@@ -459,6 +694,16 @@ async function cancelJob(jobId: string): Promise<void> {
 
 .evo-name {
   color: var(--cyan);
+}
+
+.object-level-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--text-faint) 30%, var(--border));
+  border-radius: 999px;
+  color: var(--text-dim);
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 
 .wz-stats {
@@ -709,6 +954,11 @@ table.rep tr:last-child td {
   color: var(--orange);
 }
 
+.type-object-level {
+  border-color: color-mix(in srgb, var(--text-faint) 30%, var(--border));
+  color: var(--text-dim);
+}
+
 .source-chip.cached {
   border-color: color-mix(in srgb, var(--text-faint) 28%, transparent);
   color: var(--text-dim);
@@ -718,6 +968,11 @@ table.rep tr:last-child td {
   border-color: color-mix(in srgb, var(--green) 32%, transparent);
   background: color-mix(in srgb, var(--green) 7%, transparent);
   color: var(--green);
+}
+
+.source-chip.skipped {
+  border-color: color-mix(in srgb, var(--text-faint) 30%, transparent);
+  color: var(--text-dim);
 }
 
 .mono {

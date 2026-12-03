@@ -54,6 +54,15 @@ const reasonLabels: Record<StepPotentialRow["hitReason"], string> = {
   order_unknown: "顺序未知",
 };
 
+/**
+ * Deduplicate the Session-hit members shown as context for one candidate.
+ * @param row Potential row whose trace may repeat a member name.
+ * @returns Member names in first-seen order with duplicates removed.
+ */
+function hitMembers(row: StepPotentialRow): string[] {
+  return [...new Set((row.hitMembers ?? []).filter((member) => member !== ""))];
+}
+
 function changePage(delta: number): void {
   const next = payload.value.page + delta;
   if (next < 1 || next > pageCount.value) return;
@@ -65,7 +74,7 @@ function changePage(delta: number): void {
   <article class="card panel">
     <h3 class="sec-title">
       第 3 步 · 潜在 bad case
-      <span class="sub">默认策略：对象自身 self 上报 或 触发点在对象触发点之后</span>
+      <span class="sub">潜在关联在进化对象级：任一成员出现即关联该 Session</span>
     </h3>
     <div class="wz-stats">
       <span class="st"><b>{{ summary.badCases }}</b><span>时间段内 bad case</span></span>
@@ -86,7 +95,9 @@ function changePage(delta: number): void {
         <thead>
           <tr>
             <th>bad case</th>
-            <th>进化对象 · 成员</th>
+            <th>进化对象</th>
+            <th>case 对象</th>
+            <th>Session 命中成员</th>
             <th>类型</th>
             <th>触发点</th>
             <th>来源 Session</th>
@@ -98,6 +109,7 @@ function changePage(delta: number): void {
           <tr
             v-for="row in payload.rows"
             :key="row.badCaseId"
+            :data-object-level="row.objectLevel"
           >
             <td class="id">
               <a
@@ -110,9 +122,22 @@ function changePage(delta: number): void {
                 {{ shortBadCaseId(row.badCaseId) }}
               </a>
             </td>
-            <td class="evo-member">
-              <span class="evo-object">{{ evolutionObjectLabel }}</span> ·
-              <span class="evo-name">{{ row.objectName }}</span>
+            <td class="evo-object">
+              {{ evolutionObjectLabel }}
+            </td>
+            <td class="mono case-object">
+              {{ row.objectName }}
+            </td>
+            <td class="hit-members">
+              <span
+                v-for="member in hitMembers(row)"
+                :key="member"
+                class="member-chip"
+              >{{ member }}</span>
+              <span
+                v-if="!hitMembers(row).length"
+                class="empty"
+              >—</span>
             </td>
             <td>
               <span class="type-chip">{{ row.badCaseType }}</span>
@@ -149,6 +174,12 @@ function changePage(delta: number): void {
       class="waiting"
     >
       当前策略没有命中潜在 bad case；可返回调整时间段或策略
+    </p>
+    <p
+      class="object-level-note"
+      data-testid="potential-object-level-note"
+    >
+      候选关联保持对象级：case 自身的对象不是成员时不会被强行归到某个成员；成员归属由第 4 步的归因结论判断。
     </p>
     <div
       v-if="payload.total > 0"
@@ -283,17 +314,41 @@ td.id a:hover {
   white-space: nowrap;
 }
 
-.evo-member {
-  white-space: nowrap;
-}
-
 .evo-object {
   color: var(--text);
   font-weight: 600;
+  white-space: nowrap;
 }
 
-.evo-name {
+.case-object {
   color: var(--cyan);
+  white-space: nowrap;
+}
+
+.hit-members {
+  white-space: nowrap;
+}
+
+.member-chip {
+  display: inline-block;
+  margin: 0 4px 2px 0;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--cyan) 35%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cyan) 7%, transparent);
+  color: var(--cyan);
+  font-size: 10.5px;
+}
+
+.empty {
+  color: var(--text-faint);
+}
+
+.object-level-note {
+  margin: 10px 0 0;
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .reason-chip {

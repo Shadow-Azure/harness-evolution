@@ -5307,16 +5307,16 @@ function evRunModel(run) {
   const runShort = fixtureRun ? run.id.replaceAll('-', '').slice(-4) : String(run.id || 'RUN').replace(/^EV-/, '').toUpperCase();
   potentialRows.forEach((row, idx) => {
     const h = v2Hash(run.id + row.c.id + run.target.name);
-    row.attributionId = `AR-${runShort}-${String(idx + 1).padStart(3, '0')}`;
-    const notObject = !evIsMember(run, row.c.objectName) && row.c.type === 'discovery' && (h % 4 === 0);
     const member = evReportMember(run, row);
+    row.attributionId = member ? `AR-${runShort}-${String(idx + 1).padStart(3, '0')}` : '';
+    const notObject = !evIsMember(run, row.c.objectName) && row.c.type === 'discovery' && (h % 4 === 0);
     const memberKey = member ? member.name : '__object__';
     const previous = !fixtureRun && evLatestReport.get(evReportCacheKey(row.c, memberKey, run.target.version));
     row.objectLevel = !member;
-    row.hasReport = !!previous || h % 2 === 0;
-    row.reportSkill = previous?.skill || (row.hasReport ? evReportSkill(run, h) : null);
-    row.cached = run.cache !== false && row.hasReport;
-    row.skipped = run.cache !== false && !row.hasReport;
+    row.hasReport = member ? (!!previous || h % 2 === 0) : false;
+    row.reportSkill = previous?.skill || (member && row.hasReport ? evReportSkill(run, h) : null);
+    row.cached = member ? (run.cache !== false && row.hasReport) : false;
+    row.skipped = member ? (run.cache !== false && !row.hasReport) : true;
     row.conclusion = notObject ? 'not-object' : 'attributed';
     row.category = notObject ? '非该对象问题' : ['错误', 'prompt缺失某些提示词', '模型问题'][h % 3];
     row.confidence = 0.6 + (h % 35) / 100;
@@ -5488,7 +5488,14 @@ function evAttachReports(run) {
     const c = row.c;
     const member = evReportMember(run, row);
     const objectLevel = !member;
-    const memberKey = member ? member.name : '__object__';
+    if (!member) {
+      row.report = null;
+      row.attributionId = '';
+      row.objectLevel = true;
+      row.skipped = true;
+      continue;
+    }
+    const memberKey = member.name;
     const memberName = member ? member.name : evRunGroupName(run);
     const version = run.target.version;
     const key = evReportCacheKey(c, memberKey, version);
@@ -5746,22 +5753,24 @@ function evAttributionChip(member) {
 }
 function evAttributionStats(run) {
   const stats = new Map();
-  for (const member of evRunMembers(run)) stats.set(member.name, { member, reports: 0 });
-  stats.set('__object__', { member: null, reports: 0 });
+  for (const member of evRunMembers(run)) stats.set(member.name, { member, reports: 0, candidates: 0 });
+  stats.set('__object__', { member: null, reports: 0, candidates: 0 });
   for (const row of run.model.potentialRows) {
-    if (!row.report) continue;
-    const key = row.report.member || '__object__';
-    if (!stats.has(key)) stats.set(key, { member: null, reports: 0 });
-    stats.get(key).reports += 1;
+    const member = evReportMember(run, row);
+    const key = row.report?.member || (member ? member.name : '__object__');
+    if (!stats.has(key)) stats.set(key, { member, reports: 0, candidates: 0 });
+    const item = stats.get(key);
+    item.candidates += 1;
+    if (row.report) item.reports += 1;
   }
-  return [...stats.values()].filter(item => item.member || item.reports > 0);
+  return [...stats.values()].filter(item => item.member || item.candidates > 0);
 }
 function evAttributionSummary(run) {
   const stats = evAttributionStats(run);
   const reports = stats.reduce((total, item) => total + item.reports, 0);
   return `<div class="member-summary" data-ev-attribution-summary>
     <span class="ms-label">归因成员分布</span>
-    ${stats.map(item => `<span class="ms-item" data-member="${evEsc(item.member ? item.member.name : '__object__')}">${evAttributionChip(item.member)}<b>${item.reports}</b><span>条报告</span></span>`).join('')}
+    ${stats.map(item => `<span class="ms-item" data-member="${evEsc(item.member ? item.member.name : '__object__')}">${evAttributionChip(item.member)}<b>${item.reports}</b><span>条报告</span><span class="ms-sub">${item.candidates} 条候选</span></span>`).join('')}
     <span class="ms-total">${reports} 条报告 / ${run.model.potentialRows.length} 条潜在 case · 潜在关联在进化对象级</span>
   </div>`;
 }
@@ -6022,11 +6031,11 @@ function evStepAttr(run) {
       <td class="mono attr-source">${evCaseLink(r.c)}</td>
       <td class="evo-member">${targetChip}<span class="cell-sub">case 对象：${evEsc(r.c.objectName)}</span></td>
       <td class="mono attr-report">${r.report ? `<a class="idlink" href="${caseDeepLink(r.c.id, 'attr', r.report.id)}" target="_blank" rel="noopener" title="打开这份归因报告">${evEsc(r.report.id)}</a>` : '—'}</td>
-      <td>${r.report ? evTypeChip(category) : '—'}</td>
+      <td>${r.report ? evTypeChip(category) : (r.objectLevel ? '<span class="chip kind muted">对象级 · 未归因</span>' : '—')}</td>
       <td class="attr-desc"><span title="${evEsc(r.c.detail)}">${evEsc(r.c.detail)}</span></td>
-      <td>${r.skipped ? '<span class="v2-badge warn">跳过</span>' : (r.cached ? '<span class="v2-badge">缓存</span>' : '<span class="v2-badge">重算</span>')}</td>
+      <td>${r.objectLevel ? '<span class="v2-badge warn">对象级</span>' : (r.skipped ? '<span class="v2-badge warn">跳过</span>' : (r.cached ? '<span class="v2-badge">缓存</span>' : '<span class="v2-badge">重算</span>'))}</td>
       <td class="mono">${r.report ? (r.confidence * 100).toFixed(0) + '%' : '—'}</td>
-      <td class="af-review-status">${afMembership(run, r)}</td>
+      <td class="af-review-status">${r.objectLevel ? '<span class="af-hint">未归因</span>' : afMembership(run, r)}</td>
       <td>${r.report ? afVoteButtons(r.c, r.report, run) : '—'}</td>
     </tr>`;
   }).join('');
@@ -6034,6 +6043,7 @@ function evStepAttr(run) {
     <div class="sec-title">第 4 步 · 对象归因 <span class="sub">${memberCopy} · ${evEsc(run.target.version)} · Skill ${evEsc(evRunSkill(run))}</span></div>
     <div class="wz-stats" style="margin-bottom:10px">
       <span class="st"><b>${m.potentialRows.length}</b><span>潜在 bad case</span></span>
+      <span class="st"><b>${m.potentialRows.filter(row => row.objectLevel).length}</b><span>对象级未归因</span></span>
       <span class="st accent"><b>${m.attributed.length}</b><span>可归因</span></span>
       <span class="st"><b>${m.notObject.length}</b><span>非该对象问题</span></span>
       <span class="st"><b>${m.reused}</b><span>复用缓存</span></span>

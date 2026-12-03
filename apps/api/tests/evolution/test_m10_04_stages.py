@@ -107,6 +107,7 @@ async def test_v2_run_returns_all_seven_steps_in_order(harness: Harness) -> None
 
 
 async def test_unreported_candidate_counts_as_potential_but_not_fresh(harness: Harness) -> None:
+    """A failed attribution keeps the case visible as an object-level skipped row."""
     await _seed_self_case(harness)
     await _create_run(harness.database)
     reports = AttributionRepository(harness.database)
@@ -124,7 +125,13 @@ async def test_unreported_candidate_counts_as_potential_but_not_fresh(harness: H
     assert step.key == "attribution"
     assert step.payload.summary.potential == 1
     assert step.payload.summary.fresh == 0
-    assert step.payload.rows == []
+    assert step.payload.summary.object_level == 1
+    (row,) = step.payload.rows
+    assert row.bad_case_id == "case-m10-04"
+    assert row.source == "skipped"
+    assert row.attribution_id == ""
+    assert row.object_level is True
+    assert row.member_name is None
 
 
 async def test_step_keeps_inconclusive_reports_out_of_non_target_count(harness: Harness) -> None:
