@@ -11,7 +11,7 @@ milestone: bugfix
 depends:
   - bugfix-68
 priority: P2
-status: ready
+status: done
 scope:
   - apps/api/alembic/**
   - apps/api/app/**
