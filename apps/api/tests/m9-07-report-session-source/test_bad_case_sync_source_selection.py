@@ -21,7 +21,10 @@ from app.db.factory import create_database
 from app.db.migrate import upgrade_database
 from app.db.models.domain import bad_cases, trajectory_payloads
 from app.errors import AppError, ErrorCode
-from app.service.acquisition.bad_case_sync import BadCaseRootSyncService
+from app.service.acquisition.bad_case_sync import (
+    BadCaseRootSyncService,
+    SnapshotSessionFetcher,
+)
 from app.service.acquisition.parsers import (
     AgentMetaFacts,
     BaseTraceParser,
@@ -309,6 +312,31 @@ async def test_report_source_is_selected_and_frozen(database: Database) -> None:
         "runtime": "fake-runtime",
         "session_url_template": TEMPLATE_A,
     }
+
+
+@pytest.mark.asyncio
+async def test_report_source_syncs_without_global_source(database: Database) -> None:
+    """A report-root must sync even when the global sync line is disabled."""
+    await insert_case(
+        database,
+        bad_case_id="case-1",
+        session_source={"runtime": "fake-runtime", "sessionUrlTemplate": TEMPLATE_A},
+    )
+    fetcher = FakeFetcher(tree={ROOT: (CHILD,), CHILD: ()})
+    sync_service = service(database, global_source=None, fetcher=fetcher)
+
+    assert isinstance(sync_service._fetcher, SnapshotSessionFetcher)
+    assert sync_service._fetcher.global_source is None
+
+    result = await sync_service.run(owner="job-1", now=now_shanghai())
+
+    assert result.roots_synced == 1
+    assert result.roots_failed == 0
+    assert result.agents_fetched == 2
+    assert [call["template"] for call in fetcher.calls] == [TEMPLATE_A, TEMPLATE_A]
+    rows = await payload_rows(database)
+    assert rows
+    assert all(row["source_locator"]["kind"] == "report_url" for row in rows)
 
 
 @pytest.mark.asyncio

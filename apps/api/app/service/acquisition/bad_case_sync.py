@@ -132,6 +132,52 @@ class GlobalSessionFetcher:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class SnapshotSessionFetcher:
+    """Route one frozen session snapshot to its report or global reader.
+
+    ``report`` snapshots must use the report client's frozen URL template even
+    when the global sync line is disabled; only ``global`` snapshots depend on
+    the factory-produced bad-case sync source.
+    """
+
+    report: SessionSourceFetcher | None
+    global_source: BaseBadCaseSyncSource | None
+
+    async def fetch(
+        self,
+        *,
+        session_id: str,
+        expected_parent_id: str | None,
+        snapshot: SessionSourceSnapshot,
+    ) -> SessionInfo:
+        """Fetch through the reader selected by the frozen snapshot kind."""
+        if snapshot.kind == "report":
+            if self.report is None:
+                raise AppError(
+                    status_code=503,
+                    code=ErrorCode.SESSION_QUERY_UNAVAILABLE,
+                    message="session source client is not configured",
+                )
+            template = snapshot.session_url_template
+            if template is None:
+                raise AppError(
+                    status_code=502,
+                    code=ErrorCode.SESSION_SOURCE_INVALID_RESPONSE,
+                    message="root sync source snapshot has no session URL template",
+                )
+            return await ReportSessionFetcher(self.report, template).fetch(
+                session_id=session_id,
+                expected_parent_id=expected_parent_id,
+                snapshot=snapshot,
+            )
+        return await GlobalSessionFetcher(self.global_source).fetch(
+            session_id=session_id,
+            expected_parent_id=expected_parent_id,
+            snapshot=snapshot,
+        )
+
+
 def _retry_delay(attempts: int) -> timedelta:
     """Return the documented 1m/5m/15m/1h retry ladder."""
     if attempts <= 1:
@@ -178,7 +224,10 @@ class BadCaseRootSyncService:
         self._source = source
         self._settings = settings
         self._payload_store = payload_store
-        self._session_source_fetcher = session_source_fetcher
+        self._fetcher = SnapshotSessionFetcher(
+            report=session_source_fetcher,
+            global_source=source,
+        )
         self._batch_size = max(1, batch_size)
         self._time_budget_seconds = max(0.0, time_budget_seconds)
         self._max_agents = max(1, max_agents)
@@ -441,7 +490,7 @@ class BadCaseRootSyncService:
         deadline: float,
         selection: SessionSourceSnapshot,
     ) -> None:
-        fetcher = self._fetcher_for(selection)
+        fetcher = self._fetcher
         queue: deque[tuple[str, str | None, int]] = deque([(root_session_id, None, 0)])
         visited: set[str] = {root_session_id}
         while queue:
@@ -482,36 +531,6 @@ class BadCaseRootSyncService:
                 parent_id=session_id,
                 depth=depth,
             )
-
-    def _fetcher_for(self, selection: SessionSourceSnapshot) -> SessionFetcher:
-        """Map one frozen source kind to its unified fetcher."""
-        fetchers: dict[str, Callable[[SessionSourceSnapshot], SessionFetcher]] = {
-            "report": self._report_fetcher,
-            "global": self._global_fetcher,
-        }
-        return fetchers[selection.kind](selection)
-
-    def _report_fetcher(self, selection: SessionSourceSnapshot) -> SessionFetcher:
-        """Build the report fetcher or preserve the established error codes."""
-        fetcher = self._session_source_fetcher
-        if fetcher is None:
-            raise AppError(
-                status_code=503,
-                code=ErrorCode.SESSION_QUERY_UNAVAILABLE,
-                message="session source client is not configured",
-            )
-        template = selection.session_url_template
-        if template is None:
-            raise AppError(
-                status_code=502,
-                code=ErrorCode.SESSION_SOURCE_INVALID_RESPONSE,
-                message="root sync source snapshot has no session URL template",
-            )
-        return ReportSessionFetcher(fetcher, template)
-
-    def _global_fetcher(self, selection: SessionSourceSnapshot) -> SessionFetcher:
-        """Build the global fetcher; it reports an absent source when invoked."""
-        return GlobalSessionFetcher(self._source)
 
     @staticmethod
     def _check_deadline(deadline: float) -> None:

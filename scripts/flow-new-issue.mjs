@@ -34,8 +34,8 @@ export async function createIssue({ root = ".", id, milestone, priority, slug, t
   if (!id || !milestone || !slug || !title || !titleEn || !Array.isArray(scopes) || scopes.length === 0)
     throw new Error("id/milestone/slug/title/title-en/scope 均为必填");
   if (!Array.isArray(depends)) throw new Error("depends 必须是逗号分隔或列表");
-  if (!new RegExp(`^${milestone}-\\d{2}$`).test(id))
-    throw new Error(`id 必须是 ${milestone}-NN 形式的稳定规划编号`);
+  if (!new RegExp(`^${milestone}-\\d{2,}$`).test(id))
+    throw new Error(`id 必须是 ${milestone}-两位以上数字 形式的稳定规划编号`);
   if (!PRIORITIES.includes(priority))
     throw new Error(`priority 必须是 ${PRIORITIES.join(" | ")}`);
   if (!/^[a-z0-9-]+$/.test(slug)) throw new Error(`slug 必须是 kebab-case：${slug}`);
