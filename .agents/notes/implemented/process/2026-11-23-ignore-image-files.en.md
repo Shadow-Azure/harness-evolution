@@ -10,7 +10,7 @@ Daily work and agent runs leave screenshots, downloaded images, and pasted attac
 
 ## Decision
 
-Add a group of common image extensions to the repository root `.gitignore`: `png`, `jpg`, `jpeg`, `jpe`, `jfif`, `gif`, `webp`, `avif`, `bmp`, `tif`, `tiff`, `ico`, `svg`, `heic`, `heif`, and `apng`. The rules apply at any depth, carry no directory exceptions, and remove no tracked file.
+Add a group of common image extensions to the repository root `.gitignore`: `png`, `jpg`, `jpeg`, `jpe`, `jfif`, `gif`, `webp`, `avif`, `bmp`, `tif`, `tiff`, `ico`, `svg`, `heic`, `heif`, and `apng`. The rules apply at any depth, carry no directory exceptions, and remove no tracked file; new screenshots that must appear in an issue or PR body go through GitHub attachments rather than `git add -f`.
 
 ## Alternatives considered
 
@@ -18,4 +18,4 @@ Ignoring only fixed directories (for example `reports/`) does not satisfy "all i
 
 ## Consequences
 
-New image files are ignored by default. When a documentation or review change really must commit a new image, it needs an explicit `git add -f`, or this note and the ignore rules should be revisited first. The 380 tracked images remain unaffected and can still be modified and committed. Rules are enumerated by extension, so a new image format needs one more line; platforms with case-sensitive paths (such as Linux) do not automatically match uppercase extensions, while this macOS checkout's case-insensitive index does. The repository history is unchanged, and no LFS or image-hosting dependency is introduced.
+New image files are ignored by default. Screenshots that must appear in an issue or PR body are uploaded as GitHub attachments (`github.com/user-attachments/assets/...`) and are not committed; do not use `git add -f` to bypass the ignore rules. The 380 tracked images remain unaffected and can still be modified and committed. Rules are enumerated by extension, so a new image format needs one more line; platforms with case-sensitive paths (such as Linux) do not automatically match uppercase extensions, while this macOS checkout's case-insensitive index does. The repository history is unchanged, and no LFS or image-hosting dependency is introduced.
