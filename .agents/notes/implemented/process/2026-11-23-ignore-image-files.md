@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-在仓库根 `.gitignore` 增加一组成员图片扩展名规则：`png`、`jpg`、`jpeg`、`jpe`、`jfif`、`gif`、`webp`、`avif`、`bmp`、`tif`、`tiff`、`ico`、`svg`、`heic`、`heif`、`apng`。规则作用于任意目录，不设目录例外，也不移除任何已跟踪文件。
+在仓库根 `.gitignore` 增加一组成员图片扩展名规则：`png`、`jpg`、`jpeg`、`jpe`、`jfif`、`gif`、`webp`、`avif`、`bmp`、`tif`、`tiff`、`ico`、`svg`、`heic`、`heif`、`apng`。规则作用于任意目录，不设目录例外，也不移除任何已跟踪文件；需要出现在 issue 或 PR 说明里的新截图走 GitHub 附件，不通过 `git add -f` 入库。
 
 ## Alternatives considered
 
@@ -18,4 +18,4 @@ Status: implemented
 
 ## Consequences
 
-新产生的图片文件默认被忽略；若某次文档或检视确实要把新图纳入仓库，需要显式 `git add -f`，或先回来调整本文与忽略规则。已跟踪的 380 张图片不受影响，仍可正常修改与提交。规则按扩展名枚举，遇到新的图片格式要补一行；文件名大小写敏感的平台（如 Linux）不会自动匹配大写扩展名，本机 macOS 的大小写不敏感索引可以覆盖。仓库不会因此改变历史，也不会引入 LFS 或图床依赖。
+新产生的图片文件默认被忽略；需要出现在 issue 或 PR 说明里的截图用 GitHub 附件上传（`github.com/user-attachments/assets/...`），不提交进仓库，也不要 `git add -f` 绕过忽略规则。已跟踪的 380 张图片不受影响，仍可正常修改与提交。规则按扩展名枚举，遇到新的图片格式要补一行；文件名大小写敏感的平台（如 Linux）不会自动匹配大写扩展名，本机 macOS 的大小写不敏感索引可以覆盖。仓库不会因此改变历史，也不会引入 LFS 或图床依赖。

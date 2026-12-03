@@ -680,21 +680,55 @@
 .evo-app .page-head .spacer { flex: 1; }
 .evo-app .page-note { font-size: 12px; color: var(--text-faint); margin-bottom: 20px; }
 .evo-app .group-label { font-size: 12px; color: var(--text-faint); font-weight: 600; margin: 18px 0 10px; display: flex; align-items: center; gap: 8px; }
-.evo-app .run-list { display: flex; flex-direction: column; gap: 12px; }
-.evo-app .run-card { padding: 14px 16px; cursor: pointer; transition: border-color .12s; }
-.evo-app .run-card:hover { border-color: var(--blue); }
-.evo-app .run-card .r1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.evo-app .run-card .title { font-weight: 650; font-size: 14px; }
-.evo-app .run-card .time { margin-left: auto; font-size: 11.5px; color: var(--text-faint); font-family: var(--mono); }
-.evo-app .run-card .r2 { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; align-items: center; font-size: 11.5px; color: var(--text-dim); }
-.evo-app .run-stats { display: flex; gap: 18px; flex-wrap: wrap; }
-.evo-app .run-stats .st b { font-family: var(--mono); font-weight: 600; margin-right: 3px; }
-.evo-app .run-stats .st span { color: var(--text-faint); font-size: 11px; }
-.evo-app .run-progress { margin-top: 10px; display: flex; align-items: center; gap: 10px; }
-.evo-app .run-progress .bar { flex: 1; height: 6px; background: #e8ebf0; border-radius: 3px; overflow: hidden; }
-.evo-app .run-progress .fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--blue) 55%, #fff), var(--blue)); transition: width .4s; }
-.evo-app .run-progress .txt { font-size: 11px; color: var(--text-dim); font-family: var(--mono); white-space: nowrap; }
-.evo-app .final-line { margin-top: 10px; display: flex; align-items: center; gap: 10px; font-size: 12px; }
+.evo-app .run-list-card {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(30,40,60,.04);
+  }
+.evo-app .run-list-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; padding: 11px 14px; border-bottom: 1px solid var(--border); }
+.evo-app .run-list-head h2 { font-size: 13.5px; font-weight: 650; }
+.evo-app .run-list-head .hint { margin-top: 2px; font-size: 10.5px; color: var(--text-faint); }
+.evo-app .run-filters { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.evo-app .run-filters .inp { height: 26px; padding: 0 7px; font-size: 11px; }
+.evo-app .run-filters input[type=date] { width: 126px; }
+.evo-app .run-filters .sep { color: var(--text-faint); font-size: 11px; }
+.evo-app .run-filters .btn { padding: 3px 10px; font-size: 11px; }
+.evo-app .run-list { display: flex; flex-direction: column; }
+.evo-app .run-empty { padding: 32px 16px; text-align: center; color: var(--text-faint); font-size: 12px; }
+.evo-app .run-empty b { display: block; margin-bottom: 4px; color: var(--text-dim); font-size: 13px; }
+.evo-app .run-pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 9px 14px; border-top: 1px solid var(--border); color: var(--text-dim); font-size: 11px; }
+.evo-app .run-pager .info { color: var(--text-faint); font-family: var(--mono); font-size: 10.5px; }
+.evo-app .run-pager button { padding: 2px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-card); color: var(--text-dim); font: inherit; font-size: 11px; cursor: pointer; }
+.evo-app .run-pager button:hover:not(:disabled) { border-color: #c4cbd6; color: var(--text); }
+.evo-app .run-pager button:disabled { opacity: .4; cursor: not-allowed; }
+.evo-app .run-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) 344px;
+    column-gap: 28px; row-gap: 4px; padding: 9px 14px 9px 16px;
+    cursor: pointer; transition: background .1s;
+  }
+.evo-app .run-row + .run-row { border-top: 1px solid var(--border); }
+.evo-app .run-row:hover { background: var(--bg-panel); }
+.evo-app .run-row:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.evo-app .run-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.evo-app .run-head { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.evo-app .run-head .title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; font-size: 13.5px; line-height: 1.4; }
+.evo-app .run-head .badge { flex-shrink: 0; padding: 1px 8px; font-size: 10.5px; }
+.evo-app .run-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; font-size: 11px; color: var(--text-faint); }
+.evo-app .run-meta .chip { font-size: 10.5px; line-height: 1.55; padding: 0 7px; }
+.evo-app .run-meta .window { color: var(--text-dim); font-family: var(--mono); font-size: 10.5px; white-space: nowrap; }
+.evo-app .run-meta .plain { color: var(--text-dim); white-space: nowrap; }
+.evo-app .run-meta .sep { color: #c7ccd4; }
+.evo-app .run-side { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.evo-app .run-side-head { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 19px; }
+.evo-app .run-side-head .time { color: var(--text-faint); font-family: var(--mono); font-size: 10.5px; white-space: nowrap; }
+.evo-app .run-side-head .btn { padding: 1px 9px; border-radius: 6px; font-size: 11px; }
+.evo-app .run-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px 12px; }
+.evo-app .run-stats .st { display: flex; align-items: baseline; gap: 4px; min-width: 0; color: var(--text-faint); font-size: 10.5px; white-space: nowrap; }
+.evo-app .run-stats .st b { color: var(--text); font-family: var(--mono); font-size: 11.5px; font-weight: 600; }
+.evo-app .run-progress { display: flex; align-items: center; gap: 10px; }
+.evo-app .run-progress .bar { flex: 1; height: 4px; background: #e8ebf0; border-radius: 2px; overflow: hidden; }
+.evo-app .run-progress .fill { height: 100%; border-radius: 2px; background: linear-gradient(90deg, color-mix(in srgb, var(--blue) 55%, #fff), var(--blue)); transition: width .4s; }
+.evo-app .run-progress .txt { color: var(--text-dim); font-family: var(--mono); font-size: 10.5px; white-space: nowrap; }
+.evo-app .final-line { display: flex; align-items: center; gap: 9px; font-size: 11.5px; }
 /* ── 详情页 ────────────────────────── */
   .evo-app .back { font-size: 12px; color: var(--text-dim); text-decoration: none; }
 .evo-app .back:hover { color: var(--blue); }
@@ -5243,7 +5277,7 @@ if (window.__pendingError) {
 <script>
 /* ═══════════════════════════════════════════════════════════════════
    V2 自进化：对象选择 → Session 关联 → 潜在 bad case → 对象归因 → 迭代
-   视觉层沿用 V1 的 run-card / panel / stepper / cluster / diff / eval 组件。
+   视觉层沿用 V1 的 panel / stepper / cluster / diff / eval 组件；列表行复用卡片 token。
    ═══════════════════════════════════════════════════════════════════ */
 const evApp = document.getElementById('app');
 const evModal = document.getElementById('modal-root');
@@ -5631,7 +5665,50 @@ const EV_RUNS = [
     target: { kind: 'skill', name: 'deep-research', version: 'v2.3.1' },
     window: ['2026-10-01', '2026-10-24'], createdAt: '2026-10-24 17:35', progress: 8, cache: true,
   }),
+  evMakeRun({
+    id: 'EV-20261118-07', workspace: 'ws-harness', title: 'deep-research v2.4.0 自进化',
+    target: { kind: 'skill', name: 'deep-research', version: 'v2.4.0' },
+    window: ['2026-10-20', '2026-11-18'], createdAt: '2026-11-18 20:12', progress: 8, cache: true,
+  }),
+  evMakeRun({
+    id: 'EV-20261116-08', workspace: 'ws-harness', title: 'code-review v2.4.0 自进化',
+    target: { kind: 'skill', name: 'code-review', version: 'v2.4.0' },
+    window: ['2026-10-15', '2026-11-16'], createdAt: '2026-11-16 16:45', progress: 8, cache: false, failed: true,
+  }),
+  evMakeRun({
+    id: 'EV-20261114-09', workspace: 'ws-harness', title: 'Explore v1.5.0 自进化',
+    target: { kind: 'agent', name: 'Explore', version: 'v1.5.0' },
+    window: ['2026-10-10', '2026-11-14'], createdAt: '2026-11-14 11:20', progress: 6, cache: true,
+  }),
+  evMakeRun({
+    id: 'EV-20261110-10', workspace: 'ws-harness', title: 'agent-skills 2 个对象 v2.3.1 自进化',
+    target: { kind: 'skill', name: 'deep-research', version: 'v2.3.1' },
+    targets: [{ kind: 'skill', name: 'deep-research' }, { kind: 'skill', name: 'code-review' }],
+    window: ['2026-10-08', '2026-11-10'], createdAt: '2026-11-10 19:05', progress: 8, cache: false, policy: 'custom',
+  }),
+  evMakeRun({
+    id: 'EV-20261103-11', workspace: 'ws-harness', title: 'code-review v2.3.1 自进化',
+    target: { kind: 'skill', name: 'code-review', version: 'v2.3.1' },
+    window: ['2026-10-01', '2026-11-03'], createdAt: '2026-11-03 09:40', progress: 5, cache: true, policy: 'custom',
+  }),
+  evMakeRun({
+    id: 'EV-20261028-12', workspace: 'ws-harness', title: 'deep-research v2.3.1 自进化',
+    target: { kind: 'skill', name: 'deep-research', version: 'v2.3.1' },
+    window: ['2026-09-28', '2026-10-28'], createdAt: '2026-10-28 22:18', progress: 8, cache: true,
+  }),
+  evMakeRun({
+    id: 'EV-20261023-13', workspace: 'ws-harness', title: 'Explore v1.4.3 自进化',
+    target: { kind: 'agent', name: 'Explore', version: 'v1.4.3' },
+    window: ['2026-09-23', '2026-10-23'], createdAt: '2026-10-23 15:02', progress: 8, cache: false, failed: true,
+  }),
+  evMakeRun({
+    id: 'EV-20261018-14', workspace: 'ws-harness', title: 'code-review v2.3.0 自进化',
+    target: { kind: 'skill', name: 'code-review', version: 'v2.3.0' },
+    window: ['2026-09-18', '2026-10-18'], createdAt: '2026-10-18 10:30', progress: 8, cache: true,
+  }),
 ];
+const evPausedSample = EV_RUNS.find(r => r.id === 'EV-20261103-11');
+if (evPausedSample) evPausedSample.controlState = 'paused';
 
 const evNoGainRun = EV_RUNS.find(r => r.id === 'EV-20261106-02');
 evNoGainRun.clusters.forEach(c => {
@@ -5649,6 +5726,8 @@ Object.assign(evNoGainRun.final, {
 });
 
 const EV_STATE = { expanded: new Set(), commitOpen: new Set(), selStep: null, lastDetailId: null, detailTab: 'steps', logLevel: 'all', wz: null, targetDialog: null };
+const EV_LIST_PAGE_SIZE = 10;
+const EV_LIST = { from: '', to: '', status: 'all', object: 'all', policy: 'all', page: 1 };
 
 function evTotal(run) { return 5 + run.clusters.length + 1; }
 function evIsDone(run) { return run.failed || run.progress >= evTotal(run); }
@@ -5705,20 +5784,22 @@ function evPauseOperation(run) {
   const index = Math.min(Math.max(evStageIndex(run), 0), EV_STEPS.length - 1);
   return `第 ${index + 1}/7 步 · ${EV_STEPS[index]}`;
 }
-function evControlActions(run) {
+function evControlActions(run, compact) {
   if (evIsDone(run) || run.failed) return '';
   const state = run.controlState || 'running';
+  const button = evCanEdit() ? `<button class="btn ${state === 'paused' ? 'primary' : ''}" data-action="${state === 'paused' ? 'ev-resume' : 'ev-pause'}" data-id="${run.id}" ${state === 'pause_requested' ? 'disabled' : ''}>${state === 'paused' ? '继续执行' : state === 'pause_requested' ? '暂停中…' : '暂停'}</button>` : '';
+  if (compact) return button;
   const copy = state === 'paused' ? '已暂停 · 进度已保留，已提交的外部评测可能继续运行' : state === 'pause_requested' ? `暂停中 · 正在中断：${evPauseOperation(run)}…` : '';
-  return `<span style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px">${copy ? `<span style="font-size:12px;color:var(--text-faint)">${copy}</span>` : ''}${evCanEdit() ? `<button class="btn ${state === 'paused' ? 'primary' : ''}" data-action="${state === 'paused' ? 'ev-resume' : 'ev-pause'}" data-id="${run.id}" ${state === 'pause_requested' ? 'disabled' : ''}>${state === 'paused' ? '继续执行' : state === 'pause_requested' ? '暂停中…' : '暂停'}</button>` : ''}</span>`;
+  return `<span style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px">${copy ? `<span style="font-size:12px;color:var(--text-faint)">${copy}</span>` : ''}${button}</span>`;
 }
-function evStatusBadge(run) {
+function evStatusBadge(run, compact) {
   if (afScope(run).phase === 'empty') return '<span class="badge done-no">已结束 · 无聚类输入</span>';
   if (afAwaiting(run)) return '<span class="badge preparing">待人工复核 · 对象归因</span>';
   if (run.controlState === 'paused') return `<span class="badge" style="background:color-mix(in srgb, var(--orange) 12%, transparent);color:var(--orange)">已暂停</span>`;
   if (run.controlState === 'pause_requested') return `<span class="badge preparing">暂停中</span>`;
   if (run.preparing) return `<span class="badge preparing"><span class="pulse"></span>准备中</span>`;
   if (run.failed) return `<span class="badge failed">失败</span>`;
-  if (!evIsDone(run)) return `<span class="badge running"><span class="pulse"></span>正在执行 · 第 ${evStageIndex(run) + 1}/7 步</span>`;
+  if (!evIsDone(run)) return `<span class="badge running"><span class="pulse"></span>正在执行${compact ? '' : ` · 第 ${evStageIndex(run) + 1}/7 步`}</span>`;
   return run.final.verdict ? `<span class="badge done-ok">✓ 已完成 · 自进化有效</span>` : `<span class="badge done-no">已完成 · 无收益</span>`;
 }
 
@@ -5810,6 +5891,7 @@ function evRunCard(run) {
   const accepted = run.clusters.filter((c, i) => evRoundDone(run, i) && c.accepted).length;
   const doneRounds = run.clusters.filter((c, i) => evRoundDone(run, i)).length;
   const m = evDisplayModel(run);
+  const wsName = (WORKSPACES.find(w => w.id === run.workspace) || {}).name || run.workspace;
   let tail;
   if (afScope(run).phase === 'empty') {
     tail = '<div class="final-line">复核已结束 · 0 个簇 · 0 轮迭代</div>';
@@ -5822,33 +5904,65 @@ function evRunCard(run) {
   } else {
     tail = `<div class="final-line"><span style="color:var(--text-dim)">best <b class="mono">${run.final.bestScore.toFixed(1)}</b> vs 初始 <b class="mono">${run.final.initScore.toFixed(1)}</b></span>${evDelta(run.final.bestScore - run.final.initScore)}<span style="color:var(--text-faint)">· 接纳 ${accepted}/${run.clusters.length} 个 patch</span></div>`;
   }
-  return `<div class="card run-card" data-action="ev-open-run" data-id="${run.id}">
-    <div class="r1"><span class="title">${evEsc(run.title)}</span>${evStatusBadge(run)}<span class="time">${run.createdAt}</span>${evControlActions(run)}</div>
-    <div class="r2">
-      <span class="chip kind">${evEsc(evRunGroupName(run))}@${run.target.version}</span>
-      ${evRunMembers(run).length > 1 ? `<span class="v2-badge">${evRunMembers(run).length} 个对象</span>` : ''}
-      <span class="mono" style="font-size:11px">${run.window[0]} ~ ${run.window[1]}</span>
-      <span class="v2-badge">${evEsc((WORKSPACES.find(w => w.id === run.workspace) || {}).name || run.workspace)}</span>
-      <span class="chip">${run.policy === 'default' ? '默认潜在策略' : '自定义潜在策略'}</span>
-      ${run.cache ? '<span class="chip model">复用缓存</span>' : '<span class="chip">不复用缓存</span>'}
+  return `<div class="run-row" data-action="ev-open-run" data-id="${run.id}" title="${evEsc(run.title)}">
+    <div class="run-main">
+      <div class="run-head"><span class="title">${evEsc(run.title)}</span>${evStatusBadge(run, true)}</div>
+      <div class="run-meta">
+        <span class="chip kind">${evEsc(evRunGroupName(run))}@${run.target.version}</span>
+        ${evRunMembers(run).length > 1 ? `<span class="v2-badge">${evRunMembers(run).length} 个对象</span>` : ''}
+        <span class="window">${run.window[0]} ~ ${run.window[1]}</span>
+        <span class="sep">·</span>
+        <span class="plain">${evEsc(wsName)}</span>
+        <span class="sep">·</span>
+        <span class="plain">${run.policy === 'default' ? '默认潜在策略' : '自定义潜在策略'}</span>
+        ${run.cache ? '<span class="chip model">复用缓存</span>' : '<span class="plain">不复用缓存</span>'}
+      </div>
+      ${tail}
     </div>
-    <div class="run-stats">
-      <span class="st"><b>${m.sessions.filter(a => a.appeared).length}</b><span>关联 Session</span></span>
-      <span class="st"><b>${m.cases.length}</b><span>bad case</span></span>
-      <span class="st"><b>${m.potentialRows.length}</b><span>潜在 bad case</span></span>
-      <span class="st"><b>${m.attributed.length}</b><span>可归因</span></span>
-      <span class="st"><b>${m.reused}</b><span>复用缓存</span></span>
-      <span class="st"><b>${doneRounds}/${run.clusters.length}</b><span>已跑轮次</span></span>
+    <div class="run-side">
+      <div class="run-side-head"><span class="time">${run.createdAt}</span>${evControlActions(run, true)}</div>
+      <div class="run-stats">
+        <span class="st"><b>${m.sessions.filter(a => a.appeared).length}</b><span>关联 Session</span></span>
+        <span class="st"><b>${m.cases.length}</b><span>bad case</span></span>
+        <span class="st"><b>${m.potentialRows.length}</b><span>潜在 bad case</span></span>
+        <span class="st"><b>${m.attributed.length}</b><span>可归因</span></span>
+        <span class="st"><b>${m.reused}</b><span>复用归因</span></span>
+        <span class="st"><b>${doneRounds}/${run.clusters.length}</b><span>已跑轮次</span></span>
+      </div>
     </div>
-    ${tail}
   </div>`;
 }
 
+function evRunStatusKey(run) {
+  if (run.controlState === 'paused') return 'paused';
+  if (run.failed) return 'failed';
+  if (evIsDone(run)) return 'done';
+  return 'active';
+}
+function evListObjectNames(runs) {
+  return [...new Set(runs.flatMap(r => evRunMembers(r).map(m => m.name)))].sort();
+}
+function evListRuns(runs) {
+  return runs.filter(run => {
+    if (EV_LIST.status !== 'all' && evRunStatusKey(run) !== EV_LIST.status) return false;
+    if (EV_LIST.object !== 'all' && !evRunMembers(run).some(m => m.name === EV_LIST.object)) return false;
+    if (EV_LIST.policy !== 'all' && run.policy !== EV_LIST.policy) return false;
+    const day = run.createdAt.slice(0, 10);
+    if (EV_LIST.from && day < EV_LIST.from) return false;
+    if (EV_LIST.to && day > EV_LIST.to) return false;
+    return true;
+  }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
 function evRenderList() {
-  const runs = evRunsOfWs();
-  const running = runs.filter(r => !evIsDone(r));
-  const history = runs.filter(r => evIsDone(r)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const all = evRunsOfWs();
   const ws = WORKSPACES.find(w => w.id === evCurrentWs()) || {};
+  const objectNames = evListObjectNames(all);
+  if (EV_LIST.object !== 'all' && !objectNames.includes(EV_LIST.object)) EV_LIST.object = 'all';
+  const runs = evListRuns(all);
+  const pages = Math.max(1, Math.ceil(runs.length / EV_LIST_PAGE_SIZE));
+  EV_LIST.page = Math.min(Math.max(1, EV_LIST.page), pages);
+  const pageRuns = runs.slice((EV_LIST.page - 1) * EV_LIST_PAGE_SIZE, EV_LIST.page * EV_LIST_PAGE_SIZE);
+  const opt = (value, current) => value === current ? 'selected' : '';
   evApp.innerHTML = `<div class="wrap">
     <div class="page-head">
       <h1>自进化</h1>
@@ -5860,10 +5974,39 @@ function evRenderList() {
       </div>
     </div>
     <p class="page-note">归因已并入启动流程：先判断进化对象出现在哪些 Session，再按潜在策略筛选 bad case，最后对「对象 × 版本」生成可复用归因。全部数据为打桩样例。</p>
-    <div class="group-label"><span class="pulse"></span>正在执行（${running.length}）</div>
-    <div class="run-list">${running.length ? running.map(evRunCard).join('') : '<div class="waiting">当前空间没有正在执行的自进化</div>'}</div>
-    <div class="group-label">历史记录（${history.length}）</div>
-    <div class="run-list">${history.length ? history.map(evRunCard).join('') : '<div class="waiting">当前空间还没有历史运行</div>'}</div>
+    <div class="run-list-card">
+      <div class="run-list-head">
+        <div><h2>运行列表</h2><div class="hint">创建时间、状态、对象与策略均可筛选；点击行查看运行详情。</div></div>
+        <div class="run-filters">
+          <input class="inp" type="date" value="${EV_LIST.from}" data-ev-from title="创建起始日">
+          <span class="sep">~</span>
+          <input class="inp" type="date" value="${EV_LIST.to}" data-ev-to title="创建结束日">
+          <select class="inp" data-ev-status>
+            <option value="all" ${opt('all', EV_LIST.status)}>全部状态</option>
+            <option value="active" ${opt('active', EV_LIST.status)}>正在执行</option>
+            <option value="paused" ${opt('paused', EV_LIST.status)}>已暂停</option>
+            <option value="done" ${opt('done', EV_LIST.status)}>已完成</option>
+            <option value="failed" ${opt('failed', EV_LIST.status)}>失败</option>
+          </select>
+          <select class="inp" data-ev-object>
+            <option value="all" ${opt('all', EV_LIST.object)}>全部对象</option>
+            ${objectNames.map(n => `<option value="${evEsc(n)}" ${opt(n, EV_LIST.object)}>${evEsc(n)}</option>`).join('')}
+          </select>
+          <select class="inp" data-ev-policy>
+            <option value="all" ${opt('all', EV_LIST.policy)}>全部策略</option>
+            <option value="default" ${opt('default', EV_LIST.policy)}>默认潜在策略</option>
+            <option value="custom" ${opt('custom', EV_LIST.policy)}>自定义潜在策略</option>
+          </select>
+          <button class="btn" data-action="ev-list-reset">重置</button>
+        </div>
+      </div>
+      <div class="run-list">${pageRuns.length ? pageRuns.map(evRunCard).join('') : '<div class="run-empty"><b>没有匹配的运行</b>调整筛选条件或点击「重置」。</div>'}</div>
+      <div class="run-pager">
+        <span class="info">共 ${runs.length} 条 · 第 ${EV_LIST.page} / ${pages} 页</span>
+        <button data-action="ev-list-page" data-delta="-1" ${EV_LIST.page <= 1 ? 'disabled' : ''}>← 上一页</button>
+        <button data-action="ev-list-page" data-delta="1" ${EV_LIST.page >= pages ? 'disabled' : ''}>下一页 →</button>
+      </div>
+    </div>
   </div>`;
 }
 
@@ -6854,6 +6997,8 @@ document.addEventListener('click', async e => {
   if (!el) return;
   const a = el.dataset.action;
   if (a === 'ev-open-run') { EV_STATE.expanded.clear(); EV_STATE.commitOpen.clear(); EV_STATE.lastDetailId = null; location.hash = '#/run/' + el.dataset.id; }
+  else if (a === 'ev-list-page') { EV_LIST.page += Number(el.dataset.delta || 0); evRenderList(); }
+  else if (a === 'ev-list-reset') { Object.assign(EV_LIST, { from: '', to: '', status: 'all', object: 'all', policy: 'all', page: 1 }); evRenderList(); }
   else if (a === 'ev-toggle-cluster') { const k = el.dataset.key; EV_STATE.expanded.has(k) ? EV_STATE.expanded.delete(k) : EV_STATE.expanded.add(k); evRoute(); }
   else if (a === 'ev-toggle-commit') { const k = el.dataset.key; EV_STATE.commitOpen.has(k) ? EV_STATE.commitOpen.delete(k) : EV_STATE.commitOpen.add(k); evRoute(); }
   else if (a === 'ev-sel-step') { EV_STATE.detailTab = 'steps'; EV_STATE.selStep = +el.dataset.step; evRoute(); }
@@ -6966,6 +7111,18 @@ document.addEventListener('change', e => {
   if (e.target.id === 'ev-wz-group') { evWzSelectGroup(e.target.value); }
   else if (e.target.id === 'ev-wz-version') { if (EV_STATE.wz.busy) { evWzClearBusy(); evRenderWizard(); } evSyncWz(); }
   else if (e.target.id === 'ev-wz-from' || e.target.id === 'ev-wz-to') { evWzClearBusy(); evSyncWz(); evWzSyncRangePresetButtons(); }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (!(t instanceof HTMLElement)) return;
+  if (!t.matches('[data-ev-from],[data-ev-to],[data-ev-status],[data-ev-object],[data-ev-policy]')) return;
+  EV_LIST.from = document.querySelector('[data-ev-from]')?.value || '';
+  EV_LIST.to = document.querySelector('[data-ev-to]')?.value || '';
+  EV_LIST.status = document.querySelector('[data-ev-status]')?.value || 'all';
+  EV_LIST.object = document.querySelector('[data-ev-object]')?.value || 'all';
+  EV_LIST.policy = document.querySelector('[data-ev-policy]')?.value || 'all';
+  EV_LIST.page = 1;
+  evRenderList();
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'ev-wz-version' && EV_STATE.wz) {

@@ -28,7 +28,7 @@ claude-code-sessions
 
 /apps/api/release-assets/
 
-# 图片文件
+# 图片文件默认忽略；issue/PR 配图用 GitHub 附件（user-attachments），不提交入库。
 *.png
 *.jpg
 *.jpeg
