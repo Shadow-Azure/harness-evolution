@@ -1,4 +1,4 @@
-# Fix lost member ownership in multi-member runs (steps 3 and 4 collapse to the first member)
+# Fix multi-member attribution falling back to the first member (potential association stays object-level)
 
 English | [中文](bugfix-multi-member-attribution-ownership.md)
 
@@ -42,15 +42,25 @@ The run associated 4 Sessions and 4 potential bad cases. Step 4 ("object attribu
 
 The screenshot is in the requester's message; this analysis used raw production API responses and did not copy Session content or report bodies into this issue.
 
+### Clarification: potential association is already object-level
+
+The requester pointed out that potential bad-case matching should be at the **evolution-object** level, not the member level. Production data and code confirm that the candidate association is already object-level, and `member_id=null` is **not a defect**:
+
+- `binding_worker` queries Sessions by the union of the evolution object's members; any member appearing associates the Session;
+- candidate rows express association via `(evolution_object_id, bad_case_id)`; `member_id` is recorded only when the case's own object is one of the members;
+- all 4 cases in this run have `objectType=agent`, `objectName=claude-code`, `badCaseType=discovery`, `anchor.kind=post_process`; `claude-code` is not a member, so all 4 candidate rows have `memberId=null`. That is the design from [#746](https://github.com/Shadow-Azure/harness-evolution/issues/746), not lost candidate ownership.
+
+The real defect is in **step 4 attribution**: an object-level candidate reaches `_target_for`, finds no member, and silently falls back to `targets[0]`; the attribution executor therefore only sees the first member `code-generator`, and the second member never participates. Step 3's UI then shows the case's own object `claude-code` as a member, which makes the user see "only one member was matched".
+
 ### Analysis and evidence
 
 Reading `GET /api/evolution/runs/{run_id}` and each of the seven `steps/*` endpoints shows:
 
 1. **Configuration, launch and selection are correct.** `run.targets[]` returns both members and `run.workspace.subDirs[]` contains both `agents/code-generator` and `skills/codespec-subagent-driven-development`; step 1 also returns both members in `condition.targets[]`. The run card and step 1 render both member chips.
-2. **Session association already works across the member union.** All 4 Sessions are associated; step 2 returns the hit members in `members[]` (for example `["codespec-subagent-driven-development", "code-generator", "code-generator"]`), but the current frontend does not render that field.
-3. **The candidate rows have already lost member ownership at step 3.** All 4 `potential` rows have `memberId: null` and `objectName: "claude-code"`. The source bad cases are `objectType=agent`, `objectName=claude-code`, `objectVersion=2.x`, `badCaseType=discovery`, `anchor.kind=post_process`; `claude-code` is not a member of this evolution object, so all 4 are after-object discovery cases.
-4. **Step 4 turns "no member" into "the first member".** All 4 `attribution` rows also have `memberId: null`; `objectName` is `code-generator`, the target actually used by the probe, while `memberName` is the candidate's `claude-code`. The production report text itself contains "selected_target=code-generator" and "被评估对象 code-generator", proving the attribution executor received the first member instead of the member owning the entry.
-5. **The iteration patch already covers both members.** Round 1 of step 6 modifies both `agents/code-generator/AGENT.md` and `skills/codespec-subagent-driven-development/SKILL.md`, so the member-union patch logic itself works; only the round and case rows lack member labels.
+2. **Session association works by member union, i.e. object-level.** All 4 Sessions are associated; step 2 returns the hit members in `members[]` (for example `["codespec-subagent-driven-development", "code-generator", "code-generator"]`), but the current frontend does not render that field.
+3. **Step 3 candidates are object-level, not member-level.** All 4 `potential` rows have `memberId: null` and `objectName: "claude-code"`. That matches "associate when any member appears; attribute by the case's own object"; `member_id` only has a value when the case object is a member. The current UI puts `objectName` directly into the "member" column, conflating "case object" with "evolution object member".
+4. **Step 4 turns "no member" into "the first member"; this is the root cause.** All 4 `attribution` rows have `memberId: null`; `objectName` is `code-generator`, the target actually used by the probe, while `memberName` is the candidate's `claude-code`. The production report text itself contains "selected_target=code-generator" and "被评估对象 code-generator", proving the attribution executor received the first member instead of judging the whole evolution object.
+5. **The iteration patch already covers both members.** Round 1 of step 6 modifies both `agents/code-generator/AGENT.md` and `skills/codespec-subagent-driven-development/SKILL.md`, so the member-union patch logic itself works; only the round and case rows lack attribution-member labels.
 
 ### Seven-step conclusion
 
@@ -58,103 +68,102 @@ Reading `GET /api/evolution/runs/{run_id}` and each of the seven `steps/*` endpo
 |---|---|---|
 | 1 Selection scope | `targets[]` and `subDirs[]` contain both members; the UI shows members and subdirectories | Multi-member support is correct |
 | 2 Session association | The backend associates by member union and returns `members[]`; the frontend table does not render it | Display gap |
-| 3 Potential bad cases | Discovery cases have `member_id: null`; the member column uses the case's own object name | Ownership is lost here |
-| 4 Object attribution | `member_id` is null; the target silently falls back to the first member; the subtitle is still single-target | Root cause, plus a display gap |
-| 5 Clustering and severity | Clusters are run-level by attribution conclusion; source case rows have no member field | Clusters may span members, but display/audit lacks members |
+| 3 Potential bad cases | Candidate association is object-level; `member_id=null` follows the design; the UI treats the case object as a member | Association logic is correct; display semantics are wrong |
+| 4 Object attribution | Object-level candidates fall back to the first member via `targets[0]`; the subtitle is still single-target | Root cause, plus a display gap |
+| 5 Clustering and severity | Clusters are run-level by attribution conclusion; source case rows have no attribution-member field | Clusters may span members, but display/audit lacks members |
 | 6 Iteration | The patch covers both member directories; rounds and case rows do not label members | Works, display gap |
 | 7 Final test evaluation | By design the whole run has one score; the changes list does not label members | By design, display gap |
 
 ### Prototype before/after (V2 frontend)
 
-This issue involves frontend changes: steps 2/3/4/5/6 need to show member ownership, and step 4's copy, table header and member column must change. The V2 prototype (`plans/ui-prototype-v2/harness-evolution.html`) has been redesigned in that direction, and the before/after captures use the same demo run `EV-20261109-01` (members `deep-research` and `code-review`), the same 1440x900 viewport and the same demo data. "Before" is the `HEAD` prototype exported before this commit; "after" is the prototype in this commit. The screenshots and `capture.mjs` live in `plans/ui-prototype-v2/evidence/multi-member-attribution/`.
+This issue involves frontend changes: steps 2/3/4/5/6 need to show "object-level association + attribution member" correctly; step 3 must not treat the case object as a member, and step 4 must not show only the first member. The V2 prototype (`plans/ui-prototype-v2/harness-evolution.html`) has been redesigned in that direction, and the before/after captures use the same demo run `EV-20261109-01` (members `deep-research` and `code-review`), the same 1440x900 viewport and the same demo data. "Before" is the `HEAD` prototype before the change; "after" is the prototype in this issue. The screenshots and `capture.mjs` live in `plans/ui-prototype-v2/evidence/multi-member-attribution/`.
 
 | Step | Before (HEAD prototype) | After (this issue prototype) |
 |---|---|---|
-| 2 - Session association | ![Before - Session association](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/0597b2b400196eb6fb5dc97edae245f07e5300b7/plans/ui-prototype-v2/evidence/multi-member-attribution/before-step2-sessions.png) | ![After - Session association](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/0597b2b400196eb6fb5dc97edae245f07e5300b7/plans/ui-prototype-v2/evidence/multi-member-attribution/after-step2-sessions.png) |
-| 3 - Potential bad cases | ![Before - Potential bad cases](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/0597b2b400196eb6fb5dc97edae245f07e5300b7/plans/ui-prototype-v2/evidence/multi-member-attribution/before-step3-potential.png) | ![After - Potential bad cases](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/0597b2b400196eb6fb5dc97edae245f07e5300b7/plans/ui-prototype-v2/evidence/multi-member-attribution/after-step3-potential.png) |
-| 4 - Object attribution | ![Before - Object attribution](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/0597b2b400196eb6fb5dc97edae245f07e5300b7/plans/ui-prototype-v2/evidence/multi-member-attribution/before-step4-attribution.png) | ![After - Object attribution](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/0597b2b400196eb6fb5dc97edae245f07e5300b7/plans/ui-prototype-v2/evidence/multi-member-attribution/after-step4-attribution.png) |
+| 2 - Session association | ![Before - Session association](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/523ede06cd749b0024bad829215a1284c160d7d4/plans/ui-prototype-v2/evidence/multi-member-attribution/before-step2-sessions.png) | ![After - Session association](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/523ede06cd749b0024bad829215a1284c160d7d4/plans/ui-prototype-v2/evidence/multi-member-attribution/after-step2-sessions.png) |
+| 3 - Potential bad cases | ![Before - Potential bad cases](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/523ede06cd749b0024bad829215a1284c160d7d4/plans/ui-prototype-v2/evidence/multi-member-attribution/before-step3-potential.png) | ![After - Potential bad cases](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/523ede06cd749b0024bad829215a1284c160d7d4/plans/ui-prototype-v2/evidence/multi-member-attribution/after-step3-potential.png) |
+| 4 - Object attribution | ![Before - Object attribution](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/523ede06cd749b0024bad829215a1284c160d7d4/plans/ui-prototype-v2/evidence/multi-member-attribution/before-step4-attribution.png) | ![After - Object attribution](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/523ede06cd749b0024bad829215a1284c160d7d4/plans/ui-prototype-v2/evidence/multi-member-attribution/after-step4-attribution.png) |
 
-Before: the step 4 subtitle only says "attribution per member"; the table has no member column; the attribution report ID shows `deep-research` only as a small sub-label; `code-review` candidates, even when present, show only the case's own `object_name` and no member. After: the subtitle lists both members, a "member distribution" summary shows each member's report and candidate counts, and the table has an "evolution object / member" column with "case object" as the secondary label; the 3 `code-review` candidates are explicitly owned by `code-review`. Steps 2 and 3 also show hit members, member trigger points and the member column.
+Before: step 3 treats the case's own `object_name` as a member; step 4's subtitle only says "attribution per member", the table has no attribution-member column, the report ID only shows `deep-research` as a small sub-label, and the `code-review` candidates are invisible. After: step 3 explicitly shows "evolution object = agent-skills" and "potential association - object-level", with the case object and Session hit members separated; step 4 shows "evolution object / attribution member" from the attribution conclusion, and the member distribution includes `deep-research`, `code-review` and "object-level", no longer treating the case object as a member or falling back to the first member.
 
-Note: in the after step 4 screenshot `code-review` shows `0 reports` because this demo's cache hit skipped those 3 candidates, not because attribution fell back; the member column still shows `code-review`, and a fresh run would generate reports for that member. The prototype uses synthetic demo data and contains no production Session content or production screenshots.
+Note: in the after step 4 screenshot `code-review` shows `0 reports` because this demo's cache hit skipped those 3 candidates, not because attribution fell back; `deep-research` and the non-member `Explore`/`workflow` cases show member-level and object-level respectively. The prototype uses synthetic demo data and contains no production Session content or production screenshots.
 
 ### Root cause
 
-This is not a frontend-only problem. The root cause is the backend "case to member" ownership calculation and attribution fallback; the frontend only turns the missing ownership into "one member".
+This is not a frontend-only problem, and it is not "the candidate forgot to write a member". The root cause is:
 
-1. **Candidate ownership matches only exact object names and discards the already-computed member entry.** In `apps/api/app/service/evolution/potential.py`, `potential_cases_from` first resolves the member entry used for ordering via `session.entry_for(case.object_type, case.object_name)` (around line 1063); it then computes `target = targets_by_key.get((case.object_type, case.object_name))` (around line 1077), matching only the case's own object name. `claude-code` matches no member, so `member_id=target.member_id if target is not None else None` (around line 1158) becomes null. The identity of the member entry used by `compare_triggers` is thrown away.
-2. **Attribution silently falls back to the first member when the member is unknown.** `_target_for` in `apps/api/app/service/evolution/attribution.py` (lines 769-781) returns `targets[0]` when no member matches. That result feeds the attribution input (around line 1295) and the `probe_reports.member_id` write (around line 1374). "No member" therefore becomes "the first member": all 4 cases are attributed to `code-generator`, and the second member never reaches attribution.
-3. **The projection uses the case object as the member name.** `_v2_attribution_rows` in `apps/api/app/service/evolution/stages.py` sets `member_name=candidate.object_name or record.probe_object` (around line 1120), while `StepPotentialRow` has only `member_id` and no `memberName`. With a null candidate `member_id`, the frontend can only display `claude-code` as the member.
-4. **The frontend renders steps 3 and 4 as a single target.** `StepAttribution.vue` builds the subtitle from `run.evolutionObjectName@run.target.version` (around lines 62-66 and 162) and uses `row.memberName ?? "—"` for the member cell (around lines 331-332); `StepPotential.vue` uses `row.objectName` directly as the member (around lines 114-115); `StepSessions.vue` ignores the backend `members[]`; `StepCaseTable.vue` only has `object_name`, so cluster and iteration source cases have no member column.
-
-The "one member only" symptom is therefore two layers: the backend has no usable member ownership and falls back to the first member, and the frontend does not correct the display using the run member snapshot.
+1. **Potential association is object-level and correct; do not force a member at candidate time.** In `apps/api/app/service/evolution/potential.py`, `potential_cases_from` uses `target = targets_by_key.get((case.object_type, case.object_name))` (around line 1077) to record `member_id` only when the case's own object is a member (around line 1158); for `claude-code` it stays null. The candidate is associated with the run via `(evolution_object_id, bad_case_id)`, matching [#746](https://github.com/Shadow-Azure/harness-evolution/issues/746)'s "members are selectors and do not carry association identity". Changing null to an entry member would wrongly make an object-level case member-level.
+2. **Attribution silently falls back to the first member when the member is unknown.** `_target_for` in `apps/api/app/service/evolution/attribution.py` (lines 769-781) returns `targets[0]` when no member matches; that result feeds the attribution input (around line 1295) and the `probe_reports.member_id` write (around line 1374). An object-level case therefore becomes a first-member case: all 4 are attributed to `code-generator`, and the second member never reaches attribution.
+3. **The projection uses the case object as the member name.** `_v2_attribution_rows` in `apps/api/app/service/evolution/stages.py` sets `member_name=candidate.object_name or record.probe_object` (around line 1120), while `StepPotentialRow` has only `member_id` and no member name/object-level marker. With a null candidate `member_id`, the frontend can only display `claude-code` as the member.
+4. **The frontend renders steps 3 and 4 as a single target.** `StepAttribution.vue` builds the subtitle from `run.evolutionObjectName@run.target.version` (around lines 62-66 and 162) and uses `row.memberName ?? "—"` for the member cell (around lines 331-332); `StepPotential.vue` uses `row.objectName` directly as the member (around lines 114-115); `StepSessions.vue` ignores the backend `members[]`; `StepCaseTable.vue` only has `object_name`, so cluster and iteration source cases have no attribution-member column.
 
 ## Goals
 
-- Give every included candidate a deterministic member: the member matching the case's own object when it is a member; otherwise the member entry actually used for ordering; if neither is available, mark it explicitly as "evolution-object level" and never fall back to the first member.
-- Resolve attribution targets from the candidate `member_id`. When the member is unknown, use an explicit object-level attribution or a skipped path with a reason; never use another member's prompt, version or definition.
-- Project a displayable member name for steps 3 and 4, and show the hit member or "unresolved member" in steps 2/3/4/5/6 instead of disguising the case's own object as a member.
+- **Keep potential association at evolution-object level**: candidates continue to express association via `(evolution_object_id, bad_case_id)`; `member_id` is recorded only when the case's own object is a member, and stays null for non-member objects; do not force a member onto a candidate for display purposes.
+- For object-level candidates, attribution must use an explicit object-level path (carrying all of the evolution object's member definitions/context) or skip with a closed reason; remove the `targets[0]` fallback and never silently use the first member's definition or prompt.
+- An attribution report writes `member_id`/member name only when its conclusion identifies a member; otherwise it records object-level/unresolved, and the UI shows "object-level" without borrowing another member.
+- Steps 2/3/4/5/6 clearly distinguish "evolution object / case object / Session hit members / attribution member"; step 3 no longer treats the case object as a member, and step 4 no longer shows only the first member.
 - Preserve single-member historical runs and cache keys; step 7 keeps one score per run by design.
-- Add a regression test for the shape of this production run so both members can be owned and displayed correctly.
 
 ## Design authority
 
-- [18 §5.2 Binding and attribution](../../../plans/fullstack-design/18-multi-member-evolution-target.md#52-绑定归因): Session association by member union, candidate ownership via `(evolution_object_id, member_id)`, and attribution by the case's own object.
+- [18 §5.2 Binding and attribution](../../../plans/fullstack-design/18-multi-member-evolution-target.md#52-绑定归因): Session association by member union, candidate ownership via `(evolution_object_id, member_id)`, attribution by the case's own object.
 - [18 §5.4 Patch and evaluation](../../../plans/fullstack-design/18-multi-member-evolution-target.md#54-patch-与评测): the member-directory union and single evaluation submission, confirming the current multi-member patch behavior in step 6.
 - [18 §6.4 Run detail](../../../plans/fullstack-design/18-multi-member-evolution-target.md#64-run-详情): steps 2/3 show hit members and the run detail shows members and change scope.
 - [#640 Same-repository multiple skills/agents as one evolution object](https://github.com/Shadow-Azure/harness-evolution/issues/640): source of the member model, member snapshots and member union.
-- [#746 Promote potential bad-case association and attribution to the evolution object](https://github.com/Shadow-Azure/harness-evolution/issues/746): ownership semantics of `evolution_object_id` and `member_id`, and the boundary that "members are selectors".
+- [#746 Promote potential bad-case association and attribution to the evolution object](https://github.com/Shadow-Azure/harness-evolution/issues/746): candidates use the evolution object as association identity, `member_id` is the hit member, and "members are selectors"; this issue corrects the attribution-stage fallback, not the candidate stage.
 - [Agent Note: multiple members in one repository as one evolution object](../../notes/implemented/architecture/2026-11-26-multi-member-target.en.md): member snapshots, binding generations and single-member cache compatibility.
 
 ## Implementation
 
-### 1. Candidate ownership (`potential.py`)
+### 1. Candidate association (`potential.py`) - keep object-level, do not change member ownership
 
-- Make the `SessionObjectEntry` lookup return the entry itself rather than only a `TriggerPoint`, or add `entry_for_case(...)` returning `(SessionObjectEntry, TriggerPoint)`, so callers can read the entry's `object_type / object_name`.
-- In `potential_cases_from`, assign a discovery case to the member entry actually used by `compare_triggers`: use the case's own member when its object matches a member; otherwise use the entry member; if neither exists, leave `member_id=None` and mark it explicitly as object-level.
-- Write `PotentialCase.member_id`, `object_type`, `object_name` and `object_revision` accordingly, so candidates and `probe_reports` carry the right ownership; keep the case's own object in `source_evidence` as audit context.
+- Keep the object-level semantics: `evolution_object_id` is the association identity; `member_id` is written only when the case's own object is a member; non-member objects such as `claude-code` stay null.
+- Make the "object-level trigger point" explicit: multi-member ordering uses the earliest member entry (or the existing equivalent rule) as the object-level baseline, not as a per-case member choice.
+- Do not add "assign discovery cases to the entry member" logic; when a member is needed, the attribution conclusion decides it.
 
-### 2. Attribution target (`attribution.py`)
+### 2. Attribution target (`attribution.py`) - object-level cases go through object-level attribution
 
-- `_target_for` matches `AttributionTarget.member_id` from `candidate.member_id` first, then by object identity; delete the `return targets[0]` fallback.
-- When the member is unknown, do not borrow another member: either build an explicit object-level target (evolution object only, no member) or skip with a closed reason recorded in progress/events. Pick one during implementation and put it into the contract and UI copy.
-- Keep single-member and historical runs unchanged: with one member the existing path still resolves to that member, and cache keys and manifests stay byte-compatible.
+- `_target_for` matches `candidate.member_id`/object identity first; delete the `return targets[0]` fallback.
+- When the member is unknown, do not borrow another member: build an explicit object-level attribution target (carrying all of the run's member definitions/versions/context, with `member_id=null` in the manifest), or skip with a closed reason recorded in progress/events. Pick one during implementation and put it into the contract and UI copy.
+- The attribution executor for object-level cases must be able to access all members' definitions and entry points, not just the first member; the report writes `member_id` only when the conclusion identifies one.
+- Keep single-member and historical runs unchanged: with one member the existing path still resolves to that member, and cache keys/manifests stay byte-compatible; object-level and member-level cache keys are separate.
 
 ### 3. Projection and contracts (`stages.py`, `runs.py`, `packages/contracts`)
 
-- Add `member_name` to `StepPotentialRow`, resolved from `run.targets` by `member_id`; resolve `StepAttributionRow.member_name` the same way, never from `candidate.object_name`.
-- Add member ownership fields (at least `member_id`, `member_name`) to `StepClusterCase` so the step 5/6 source case tables can label members; add the round/final member list where needed, derived from patch file paths and cluster cases.
+- Do not add "candidate member ownership" to `StepPotentialRow`; keep the case's own object and add an explicit object-level marker (for example `objectLevel: true`). `StepAttributionRow.member_name` comes only from the attribution report's `member_id`, never from `candidate.object_name`; add object-level/unresolved markers.
+- Add attribution-member fields to `StepClusterCase` (at least `member_id`, `member_name`, `object_level`) so step 5/6 source cases can show "attribution member / object-level"; add the per-round attribution-member list to `StepRound`/`StepFinalChange` where needed.
 - Regenerate OpenAPI and frontend types; do not change `targets[]`, `subDirs[]` or the single-member compatibility fields.
 
 ### 4. Frontend (`apps/web/src/pages/evolution`)
 
-- `StepAttribution.vue`: change the subtitle to "this run has N members: ..." and use `row.memberName` in the member cell, showing "unresolved member" when unknown; pass the resolved member to the feedback component.
-- `StepPotential.vue`: use the new `memberName` for the member column instead of `objectName`; keep the case's own object as context.
-- `StepSessions.vue`: render the backend `members[]` (deduplicated, with type) so users can see which members a Session hit.
-- `StepCaseTable.vue`, `StepClusters.vue`, `StepIterations.vue`, `StepFinal.vue`: show members on source cases, rounds and changes; step 7 keeps one score per run and does not add per-member scores.
+- `StepPotential.vue`: change "evolution object · member" to "evolution object / case object / Session hit members (context)"; mark the candidate as object-level and do not treat the case object as a member.
+- `StepAttribution.vue`: list all members in the subtitle; change the column to "evolution object · attribution member", showing a member when the report identifies one and "object-level" otherwise; compute the member distribution from reports (member-level + object-level), not from forced candidate ownership.
+- `StepSessions.vue`: render the backend `members[]` (deduplicated, with type) so users can see which members a Session hit; this is context for object-level association.
+- `StepCaseTable.vue`, `StepClusters.vue`, `StepIterations.vue`, `StepFinal.vue`: show the attribution member or "object-level" on source cases, rounds and changes; step 7 keeps one score per run.
 - Keep `runDetail.ts` as the single member-snapshot helper; avoid substituting `run.target` for `run.targets[]` inside components.
 
 ### 5. Tests and documentation
 
-- API unit tests: two members plus a `claude-code` discovery case; assert the candidate uses the entry member, the attribution target is that member, and the first member is not used; cover the unknown-member object-level/skip path.
-- Projection tests: `StepPotentialRow.memberName`, `StepAttributionRow.memberName` and `StepClusterCase.memberName` come from `run.targets` and never equal the case's own object name.
-- Web component tests: with two members, the subtitle and member column show both; single-member copy is unchanged; member labels are visible in steps 2/5/6.
-- E2E: add "one two-member configuration + one discovery case whose object is not a member" and verify steps 3/4 do not collapse to the first member.
-- Add or update an Agent Note in the implementation PR recording the ownership priority and the "no first-member fallback" decision; sync design doc 18 §5.2 if needed.
+- API unit tests: two members plus a `claude-code` discovery case; assert the candidate `member_id` stays null (object-level), the attribution target is object-level (containing both members) or explicitly skipped, and never falls to `code-generator`; a case whose own object is a member still resolves to that member.
+- Projection tests: `StepAttributionRow.member_name` comes from the report, not the candidate object; `StepClusterCase` member/object-level markers; single-member historical fields unchanged.
+- Web component tests: step 3 shows "evolution object / object-level" and does not treat the case object as a member; step 4 shows all members and the object-level bucket; step 2 shows hit members; steps 5/6 show attribution member or object-level.
+- E2E: add "one two-member configuration + one discovery case whose object is not a member" and verify the association stays object-level and attribution does not fall back to the first member.
+- Add or update an Agent Note in the implementation PR recording the "candidate object-level, attribution member optional" boundary; sync design doc 18 §5.2 and the #746 explanation if needed.
 
 ## Implementation steps
 
-1. Preserve the entry member identity in `potential.py`, write candidate `member_id`, and add an API test for "discovery case belongs to the entry member".
-2. Resolve attribution targets by `member_id` in `attribution.py`, remove the `targets[0]` fallback, and add the object-level/skip branch with its contract and event.
-3. Add member-name projection in `stages.py`, update `StepClusterCase` and other DTOs, and regenerate contracts.
+1. Keep object-level candidates and `member_id=null` semantics in `potential.py`, with an API test that a discovery case is not forced to a member.
+2. Resolve attribution targets by `member_id`/object in `attribution.py`, add the object-level target or explicit skip, remove the `targets[0]` fallback, and add its contract/event.
+3. Add attribution-member/object-level projection in `stages.py`, update `StepClusterCase` and other DTOs, and regenerate contracts.
 4. Update step 2/3/4/5/6 frontend components and copy, with Web component tests.
-5. Add API and E2E regressions using the shape of this production run and verify both members appear.
-6. Run the gates and open a PR; include before/after member-distribution evidence in the PR description without Session content.
+5. Add API and E2E regressions using the shape of this production run and verify both "object-level candidate" and "attribution member/object-level" appear.
+6. Run the gates and open a PR; include before/after attribution-member distribution evidence in the PR description without Session content.
 
 ## Dependencies and boundary
 
 - Dependencies: no new prerequisite issue; `#640` and `#746` already provide member snapshots, the `evolution_object_id` / `member_id` ownership columns and the binding union.
-- Boundary: fix only member ownership resolution, attribution target selection, projection and display; do not change the run's single-baseline/single-evaluation model, the clustering algorithm, or per-member independent evaluation/scores.
+- Boundary: fix only attribution target selection, object-level/member-level projection and display; do not change candidate association to member level, the run's single-baseline/single-evaluation model, the clustering algorithm, or per-member independent evaluation/scores.
 - Compatibility: single-member runs, historical runs and V1 read endpoints keep current behavior; `probe_reports` column semantics do not change and cache keys are not migrated.
 
 ## Verification
@@ -168,18 +177,18 @@ pnpm contract:check
 pnpm test:e2e --pattern multi-member
 ```
 
-- API unit test: in a fixture with two members and a `claude-code` discovery case, candidate `member_id` equals the ordering entry member and the attribution target equals that member; a case with no entry member becomes object-level or explicitly skipped and never hits `targets[0]`.
-- Projection test: `StepPotentialRow.memberName` and `StepAttributionRow.memberName` come from `run.targets` and are not `claude-code`; single-member historical runs keep their fields and copy.
-- Web test: with two members, steps 3/4 show both member names; step 2 shows member chips; the step 4 subtitle no longer says it applies to the first member only.
-- E2E: a two-member configuration reaches step 4 with visible ownership for both members, and unresolved items show "unresolved member".
-- Production-shape read-only check: after the fix, the 4 candidates in this run no longer all have `memberId=null`; under the current entry semantics the expectation is 3 cases owned by `codespec-subagent-driven-development` and 1 by `code-generator`, with attribution targets following the member distribution instead of all `code-generator`. The implemented fixture assertion is the source of truth.
+- API unit test: in a fixture with two members and a `claude-code` discovery case, the candidate `member_id` stays null (object-level); the attribution target is the object-level target containing both members or an explicit skip, never `targets[0]`; a case whose own object is a member resolves to that member.
+- Projection test: step 3 does not project `claude-code` as a member; step 4's `memberName` comes from the report and non-member cases show object-level; single-member historical fields and copy are unchanged.
+- Web test: with two members, step 3 shows "evolution object / object-level / case object"; step 4 shows both members and the "object-level" bucket; step 2 shows member chips; the step 4 subtitle no longer says it applies to the first member only.
+- E2E: a two-member configuration reaches step 4 with object-level cases shown as object-level and member cases shown as their member; nothing falls entirely to the first member.
+- Production-shape read-only check: after the fix, the 4 candidates in this run still have `memberId=null` (the correct result of object-level association); attribution reports are object-level or evidence-identified members, not all `code-generator`. The implemented fixture assertion is the source of truth.
 
 ## Acceptance
 
-- In a run with two members and discovery cases, every candidate has a definite member or an explicit "object-level" marker; no `member_id=null` is later consumed as the first member.
-- Step 4 shows the real member on every row; a second member with zero reports is still visible in the member summary/filter; the subtitle no longer uses single-member wording.
-- Attribution report targets match the candidate members; multiple members in one run can each get reports without overwriting each other.
-- Steps 2/3/5/6 show case/round member ownership; step 7 still has one run score.
+- Potential association stays object-level: in a run with two members and discovery cases, a candidate `member_id` may be null and is never consumed as the first member; no candidate is forced to a member for display.
+- Step 4 shows the attribution member or "object-level"; a second member with zero reports is still visible in the member summary; the subtitle no longer uses single-member wording.
+- Attribution report targets match the candidate's object-level/member-level semantics: member cases use their member, non-member cases use object-level or an explicit skip, without overwriting each other.
+- Steps 2/3/5/6 distinguish "object-level association / Session hit members / attribution member"; step 7 still has one run score.
 - Single-member historical runs, V1 read endpoints and existing cache keys do not regress.
 - Regression tests cover the production run's "discovery case whose object is not a member" shape and fail before the fix.
 
@@ -191,8 +200,9 @@ pnpm test:e2e --pattern multi-member
 
 ## Non-goals
 
+- Do not change candidate association to member level, or force a member onto discovery cases for display.
 - Do not change evaluation to per-member submission or per-member scores; step 7 keeps one score per run.
-- Do not redesign clustering or split each cluster per member; only add member labels to source cases.
+- Do not redesign clustering or split each cluster per member; only add attribution-member/object-level labels to source cases.
 - Do not add database tables/columns or migrations; reuse the `evolution_object_id` / `member_id` ownership columns.
 - Do not change the binding worker's member union or candidate rules, or the attribution Skill prompt protocol and executor selection.
 - Do not change the semantics of V1 six-step read endpoints or how historical runs render.
