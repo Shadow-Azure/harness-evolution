@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import {
   cancelAttributionJob,
+  cancelEvolutionRun,
   getEvolutionRunStep,
   listAttributionJobs,
   listEvolutionRunEvents,
@@ -34,16 +35,19 @@ const response: EvolutionRunList = {
 describe("evolution run API", () => {
   it("posts workspace-scoped pause and resume with encoded run IDs and accepted status codes", async () => {
     const calls: string[] = [];
-    const control = { runId: "run with spaces", controlState: "pause_requested", canPause: false, canResume: false };
+    const control = { runId: "run with spaces", controlState: "pause_requested", canCancel: false, canPause: false, canResume: false };
     server.use(http.post("/api/workspaces/:wid/evolution/runs/:runId/:action", ({ request, params }) => {
       calls.push(new URL(request.url).pathname);
-      return HttpResponse.json({ ...control, controlState: params.action === "resume" ? "running" : "pause_requested" }, { status: params.action === "resume" ? 200 : 202 });
+      const controlState = params.action === "cancel" ? "cancelled" : params.action === "resume" ? "running" : "pause_requested";
+      return HttpResponse.json({ ...control, controlState }, { status: params.action === "pause" ? 202 : 200 });
     }));
     await expect(pauseEvolutionRun(workspaceId, control.runId)).resolves.toMatchObject({ controlState: "pause_requested" });
     await expect(resumeEvolutionRun(workspaceId, control.runId)).resolves.toMatchObject({ controlState: "running" });
+    await expect(cancelEvolutionRun(workspaceId, control.runId)).resolves.toMatchObject({ controlState: "cancelled" });
     expect(calls).toEqual([
       "/api/workspaces/ws-test/evolution/runs/run%20with%20spaces/pause",
       "/api/workspaces/ws-test/evolution/runs/run%20with%20spaces/resume",
+      "/api/workspaces/ws-test/evolution/runs/run%20with%20spaces/cancel",
     ]);
   });
 

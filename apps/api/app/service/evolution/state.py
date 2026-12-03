@@ -22,7 +22,9 @@ STEP_TITLES: tuple[str, ...] = (
     "测试集终评",
 )
 _WORKING_STATUSES = frozenset({"preparing", "running", "blocked"})
-_VALID_RUN_STATUSES = _WORKING_STATUSES | frozenset({"completed", "failed", "interrupted"})
+_VALID_RUN_STATUSES = _WORKING_STATUSES | frozenset(
+    {"completed", "failed", "interrupted", "cancelled"}
+)
 _CLUSTER_ONLY_HIDDEN = frozenset({"iteration", "final"})
 PREPARE_COMPLETE_UNIT = 5
 """Prepared unit once range through clusters have completed."""

@@ -881,6 +881,7 @@
 @media (prefers-reduced-motion: reduce) { .evo-app .cw-skel .row { animation: none; } }
 /* ── 启动向导 modal ─────────────────── */
   .evo-app .evov { position: fixed; inset: 0; background: rgba(25,32,44,.42); display: flex; align-items: flex-start; justify-content: center; padding: 48px 16px; z-index: 600; overflow-y: auto; }
+.evo-app .btn.danger { color: var(--red); border-color: var(--red); }
 .evo-app .modal { width: 720px; max-width: 100%; background: var(--bg-card); border-radius: 14px; box-shadow: 0 18px 60px rgba(20,30,50,.25); overflow: hidden; }
 .evo-app .modal-head { display: flex; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); }
 .evo-app .modal-head h2 { font-size: 15px; font-weight: 700; }
@@ -5591,7 +5592,7 @@ Object.assign(evNoGainRun.final, {
 const EV_STATE = { expanded: new Set(), commitOpen: new Set(), selStep: null, lastDetailId: null, detailTab: 'steps', logLevel: 'all', wz: null, targetDialog: null };
 
 function evTotal(run) { return 5 + run.clusters.length + 1; }
-function evIsDone(run) { return run.failed || run.progress >= evTotal(run); }
+function evIsDone(run) { return run.controlState === 'cancelled' || run.failed || run.progress >= evTotal(run); }
 function evDisplayModel(run) {
   if (!run.preparing) return run.model;
   return { cases: [], sessions: [], potentialRows: [], attributed: [], notObject: [], reused: 0, fresh: 0 };
@@ -5646,12 +5647,20 @@ function evPauseOperation(run) {
   return `第 ${index + 1}/7 步 · ${EV_STEPS[index]}`;
 }
 function evControlActions(run) {
+  if (run.controlState === 'cancelled') return '<span style="font-size:12px;color:var(--text-faint)">已取消 · 历史记录已保留</span>';
+  if (run.blocked || run.controlState === 'cancel_requested') {
+    const pending = run.controlState === 'cancel_requested';
+    return `<span style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px">${pending ? '<span style="font-size:12px;color:var(--text-faint)">取消中 · 等待后台任务退出后释放对象</span>' : ''}${evCanEdit() ? `<button class="btn danger" data-action="ev-cancel" data-id="${run.id}">${pending ? '重试清理' : '取消运行'}</button>` : ''}</span>`;
+  }
   if (evIsDone(run) || run.failed) return '';
   const state = run.controlState || 'running';
   const copy = state === 'paused' ? '已暂停 · 进度已保留，已提交的外部评测可能继续运行' : state === 'pause_requested' ? `暂停中 · 正在中断：${evPauseOperation(run)}…` : '';
   return `<span style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px">${copy ? `<span style="font-size:12px;color:var(--text-faint)">${copy}</span>` : ''}${evCanEdit() ? `<button class="btn ${state === 'paused' ? 'primary' : ''}" data-action="${state === 'paused' ? 'ev-resume' : 'ev-pause'}" data-id="${run.id}" ${state === 'pause_requested' ? 'disabled' : ''}>${state === 'paused' ? '继续执行' : state === 'pause_requested' ? '暂停中…' : '暂停'}</button>` : ''}</span>`;
 }
 function evStatusBadge(run) {
+  if (run.controlState === 'cancelled') return '<span class="badge done-no">已取消</span>';
+  if (run.controlState === 'cancel_requested') return '<span class="badge preparing">取消中</span>';
+  if (run.blocked) return '<span class="badge failed">已阻塞</span>';
   if (afScope(run).phase === 'empty') return '<span class="badge done-no">已结束 · 无聚类输入</span>';
   if (afAwaiting(run)) return '<span class="badge preparing">待人工复核 · 对象归因</span>';
   if (run.controlState === 'paused') return `<span class="badge" style="background:color-mix(in srgb, var(--orange) 12%, transparent);color:var(--orange)">已暂停</span>`;
@@ -5698,6 +5707,8 @@ function evRunCard(run) {
     tail = '<div class="final-line">复核已结束 · 0 个簇 · 0 轮迭代</div>';
   } else if (run.failed) {
     tail = '';
+  } else if (run.controlState === 'cancelled') {
+    tail = '<div class="final-line">已取消 · 历史记录已保留</div>';
   } else if (!evIsDone(run)) {
     const names = ['选择范围', 'Session 关联', '筛选潜在 bad case', '对象归因', '聚类与严重度', '迭代优化', '测试集终评'];
     const stage = evStageIndex(run);
@@ -6738,6 +6749,20 @@ document.addEventListener('click', async e => {
     if (branch && navigator.clipboard) { navigator.clipboard.writeText(branch).then(() => { el.textContent = branch + ' · 已复制'; }).catch(() => {}); }
   }
   else if (a === 'ev-run-page') { const run = EV_RUNS.find(r => r.id === el.dataset.id); if (!run) return; const key = el.dataset.target === 'assoc' ? 'assocPage' : 'potentialPage'; run[key] = Math.max(1, (run[key] || 1) + Number(el.dataset.delta || 0)); evRenderDetail(run.id); }
+  else if (a === 'ev-cancel') {
+    e.stopPropagation();
+    const run = EV_RUNS.find(r => r.id === el.dataset.id);
+    if (!run || !evCanEdit()) return;
+    const modal = document.createElement('div');
+    modal.className = 'evo-app overlay show';
+    modal.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="取消此运行？" style="max-width:420px"><div class="modal-head"><h3>取消此运行？</h3></div><div class="modal-body">取消后无法继续此运行，历史和错误记录会保留。已提交的外部评测可能继续运行。</div><div class="modal-foot"><button class="btn" data-cancel-dismiss>保留运行</button><button class="btn danger" data-cancel-confirm>确认取消运行</button></div></div>`;
+    document.body.appendChild(modal);
+    modal.querySelector('[data-cancel-dismiss]').onclick = () => modal.remove();
+    modal.querySelector('[data-cancel-confirm]').onclick = () => {
+      modal.remove(); run.controlState = 'cancel_requested'; evRoute();
+      setTimeout(() => { run.controlState = 'cancelled'; run.blocked = false; evRoute(); }, 800);
+    };
+  }
   else if (a === 'ev-pause' || a === 'ev-resume') {
     const run = EV_RUNS.find(r => r.id === el.dataset.id);
     if (!run || evIsDone(run) || !evCanEdit()) return;
@@ -7012,7 +7037,7 @@ function v2LoginAs(userId, opts) {
     const state = controlQuery.get('runcontrol');
     const rm = location.hash.match(/#\/run\/([^/?]+)/);
     const run = rm ? EV_RUNS.find(r => r.id === rm[1]) : EV_RUNS.find(r => r.workspace === evCurrentWs() && !evIsDone(r));
-    if (run && ['running', 'pause_requested', 'paused'].includes(state)) { run.controlState = state; evRoute(); }
+    if (run && ['running', 'pause_requested', 'paused', 'blocked', 'cancel_requested', 'cancelled'].includes(state)) { run.blocked = state === 'blocked'; run.controlState = state === 'blocked' ? 'running' : state; evRoute(); }
   }
   if (!opts || !opts.auto) {
     const q = new URLSearchParams(location.search);

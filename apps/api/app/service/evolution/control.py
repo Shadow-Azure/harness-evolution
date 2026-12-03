@@ -2,11 +2,10 @@
 
 from collections.abc import Callable
 from datetime import datetime
-from typing import Literal
 
 from app.db.crud.evolution import EvolutionRepository
 from app.db.crud.evolution_control import ACTIVE_RUN, ControlChange, EvolutionControlRepository
-from app.db.models.evolution import EvolutionRunRecord
+from app.db.models.evolution import EvolutionRunRecord, RunControlState
 from app.service.evolution.events import EvolutionRunEventService
 from app.service.identity.schemas import IdentityModel
 
@@ -15,10 +14,11 @@ class EvolutionRunControl(IdentityModel):
     """Server-authoritative controls shared by mutations, cards and details."""
 
     run_id: str
-    control_state: Literal["running", "pause_requested", "paused"] = "running"
+    control_state: RunControlState = "running"
     pause_requested_at: datetime | None = None
     paused_at: datetime | None = None
     paused_by: str | None = None
+    can_cancel: bool = False
     can_pause: bool = False
     can_resume: bool = False
 
@@ -31,6 +31,7 @@ def control_view(run: EvolutionRunRecord) -> EvolutionRunControl:
         pause_requested_at=run.pause_requested_at,
         paused_at=run.paused_at,
         paused_by=run.paused_by,
+        can_cancel=run.status == "blocked" and run.control_state != "cancel_requested",
         can_pause=active and run.control_state == "running",
         can_resume=active and run.control_state == "paused",
     )
@@ -69,6 +70,9 @@ class EvolutionControlService:
         for event in change.events:
             self._events.publish_committed(event)
         return control_view(change.run)
+
+    async def cancel(self, run_id: str, wid: str, actor: str) -> EvolutionRunControl:
+        return self._publish(await self.repository.cancel(run_id, wid, actor))
 
     async def pause(self, run_id: str, wid: str, actor: str) -> EvolutionRunControl:
         change = await self.repository.pause(run_id, wid, actor)

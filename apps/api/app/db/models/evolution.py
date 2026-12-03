@@ -31,6 +31,9 @@ from app.utils.time import as_shanghai
 
 EVOLUTION_METADATA = MetaData()
 
+RunControlState = Literal["running", "pause_requested", "paused", "cancel_requested", "cancelled"]
+
+
 evolution_runs = Table(
     "evolution_runs",
     EVOLUTION_METADATA,
@@ -476,7 +479,7 @@ class EvolutionRunRecord:
     attribution_skill_revision: int | None = None
     attribution_skill_content_hash: str | None = None
     target_revision: str | None = None
-    control_state: Literal["running", "pause_requested", "paused"] = "running"
+    control_state: RunControlState = "running"
     pause_requested_at: datetime | None = None
     paused_at: datetime | None = None
     paused_by: str | None = None
@@ -762,9 +765,7 @@ def record_from_evolution_run(row: Mapping[str, Any]) -> EvolutionRunRecord:
         stats=_json_dict(row["stats"]),
         created_by=_optional_text(row["created_by"]),
         created_at=_timestamp(row["created_at"]),
-        control_state=cast(
-            Literal["running", "pause_requested", "paused"], row.get("control_state", "running")
-        ),
+        control_state=cast(RunControlState, row.get("control_state", "running")),
         pause_requested_at=_optional_timestamp(row.get("pause_requested_at")),
         paused_at=_optional_timestamp(row.get("paused_at")),
         paused_by=_optional_text(row.get("paused_by")),

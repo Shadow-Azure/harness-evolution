@@ -186,7 +186,7 @@ async def test_cancelled_claim_rejects_stale_worker_completion(
     cancelled = await repository.request_cancel(job.id)
 
     assert cancelled is not None
-    assert cancelled.status == "cancelled"
+    assert cancelled.status == "running" and cancelled.cancel_requested
     assert (
         await repository.complete(
             job.id,
@@ -195,6 +195,7 @@ async def test_cancelled_claim_rejects_stale_worker_completion(
         )
         is False
     )
+    assert await repository.interrupt(job.id, "handler exited", owner="stale-worker")
     assert (await repository.get(job.id)).status == "cancelled"  # type: ignore[union-attr]
 
 

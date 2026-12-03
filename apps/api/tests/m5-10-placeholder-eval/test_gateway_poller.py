@@ -1040,3 +1040,37 @@ async def test_fake_gateway_rejects_a_naive_started_at() -> None:
 
     with pytest.raises(EvalGatewayError, match="timezone"):
         await gateway.get_status("fake:run-eval:round-eval:" + "b" * 40)
+
+
+async def test_cancel_after_gateway_acceptance_preserves_external_id(
+    eval_state: tuple[Database, EvolutionRepository],
+) -> None:
+    import asyncio
+
+    from app.service.evolution.eval_poller import EvolutionEvalSubmitter
+
+    database, runs = eval_state
+    async with database.transaction() as session:
+        await session.execute(update(evolution_rounds).values(eval_external_id=None))
+    run = await runs.get_run("run-eval")
+    round_ = await runs.get_round("round-eval")
+    assert run and round_
+    accepted, respond = asyncio.Event(), asyncio.Event()
+
+    class Accepted(FakeEvalGateway):
+        async def submit(self, request: EvalRequest) -> EvalSubmission:
+            result = await super().submit(request)
+            accepted.set()
+            await respond.wait()
+            return result
+
+    gateway = Accepted(EvalGatewayConfig.from_mapping({}))
+    submitter = EvolutionEvalSubmitter(runs, lambda _: gateway, events=None)
+    task = asyncio.create_task(submitter.submit(run, round_))
+    await asyncio.wait_for(accepted.wait(), 3)
+    task.cancel()
+    respond.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    saved = await runs.get_round("round-eval")
+    assert saved and saved.eval_external_id

@@ -1362,6 +1362,8 @@ app/api/deps.py             # require_workspace_role(wid, minimum)
 
 ### 6.1 执行器与车道
 
+取消以 run 行锁串行化调度和终态竞争。事务退役排队的阶段和归因任务，给已认领的任务写入取消意图。拥有者心跳观察意图后停止 handler，保留租约至清理退出。启动恢复或重复请求可确认同主机进程已退出，未确认的跨主机认领保持等待。确认完所有关联任务后写入 `run_cancelled`，将执行状态改为 `cancelled`。外部已经接受的推送或评测留在历史中。
+
 当前的同步任务是“秒级到分钟级、同步域内同一时刻只跑一个”，归因与自进化使用独立有界车道，都跑在服务本地，**不引入队列、不单独建 jobs 目录**：
 
 - `service/jobs.py` 提供 `JobRunner`：`submit(kind, payload, ref_id)` 落 `job_runs` 行（`queued`），由进程内 worker 执行；

@@ -11,7 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import Database
 from app.db.crud.evolution_lock import lock_run_row
-from app.db.crud.jobs import ACTIVE_JOB_STATUSES, EVOLUTION_JOB_KINDS, queued_job_values
+from app.db.crud.jobs import (
+    ACTIVE_JOB_STATUSES,
+    EVOLUTION_JOB_KINDS,
+    queued_job_values,
+    worker_exited,
+)
 from app.db.crud.run_events import insert_run_event, next_run_event_sequence
 from app.db.models.evolution import (
     EvolutionRunRecord,
@@ -39,7 +44,9 @@ _JOB_STAGE = {
     "evolution_retry": "step",
     ATTRIBUTION_JOB_KIND: "prepare",
 }
-type ControlEvent = Literal["run_pause_requested", "run_paused", "run_continued"]
+type ControlEvent = Literal[
+    "run_pause_requested", "run_paused", "run_continued", "run_cancel_requested", "run_cancelled"
+]
 
 
 @dataclass(frozen=True)
@@ -84,6 +91,8 @@ async def _audit(
 ) -> ControlChange:
     messages = {
         "run_pause_requested": "已请求暂停",
+        "run_cancel_requested": "已请求取消",
+        "run_cancelled": "运行已取消",
         "run_paused": "运行已暂停",
         "run_continued": "运行已继续",
     }
@@ -262,10 +271,75 @@ class EvolutionControlRepository:
         async with self._database.session() as session:
             rows: ScalarResult[str] = await session.scalars(
                 select(evolution_runs.c.id).where(
-                    evolution_runs.c.control_state == "pause_requested"
+                    evolution_runs.c.control_state.in_(("pause_requested", "cancel_requested"))
                 )
             )
             return tuple(rows)
+
+    async def cancel(self, run_id: str, wid: str, actor: str) -> ControlChange:
+        async with self._database.transaction() as session:
+            run = await _locked_run(session, run_id, wid)
+            if run.status == "cancelled":
+                return ControlChange(run)
+            if run.status != "blocked":
+                raise _conflict(run)
+            return await self._cancel_locked(session, run, actor)
+
+    async def _cancel_locked(
+        self, session: AsyncSession, run: EvolutionRunRecord, actor: str | None
+    ) -> ControlChange:
+        now = now_shanghai()
+        related = (
+            job_runs.c.ref_id == run.id,
+            job_runs.c.kind.in_((*EVOLUTION_JOB_KINDS, "attribution_batch")),
+        )
+        await session.execute(
+            update(job_runs)
+            .where(*related, job_runs.c.status == "queued")
+            .values(status="cancelled", cancel_requested=True, finished_at=now, updated_at=now)
+        )
+        await session.execute(
+            update(job_runs)
+            .where(*related, job_runs.c.status == "running")
+            .values(cancel_requested=True, updated_at=now)
+        )
+        claims = (
+            await session.execute(
+                select(job_runs.c.id, job_runs.c.lease_owner).where(
+                    *related, job_runs.c.status == "running"
+                )
+            )
+        ).all()
+        active = False
+        for claim in claims:
+            if worker_exited(claim.lease_owner) is True:
+                await session.execute(
+                    update(job_runs)
+                    .where(job_runs.c.id == claim.id)
+                    .values(
+                        status="cancelled",
+                        error="cancelled by user",
+                        finished_at=now,
+                        lease_owner=None,
+                        heartbeat_at=None,
+                        lease_expires_at=None,
+                    )
+                )
+            else:
+                active = True
+        events: list[ControlEvent] = []
+        if run.control_state != "cancel_requested":
+            events.append("run_cancel_requested")
+        values: dict[str, Any] = {"control_state": "cancel_requested", "next_retry_at": None}
+        if not active:
+            values.update(status="cancelled", control_state="cancelled", finished_at=now)
+            events.append("run_cancelled")
+        if not events:
+            return ControlChange(run)
+        await session.execute(
+            update(evolution_runs).where(evolution_runs.c.id == run.id).values(**values)
+        )
+        return await _audit(session, await _locked_run(session, run.id), tuple(events), actor)
 
     async def pause(self, run_id: str, wid: str, actor: str) -> ControlChange:
         async with self._database.transaction() as session:
@@ -301,6 +375,8 @@ class EvolutionControlRepository:
     async def acknowledge(self, run_id: str) -> ControlChange | None:
         async with self._database.transaction() as session:
             run = await _locked_run(session, run_id)
+            if run.control_state == "cancel_requested":
+                return await self._cancel_locked(session, run, None)
             if run.control_state != "pause_requested" or run.status not in ACTIVE_RUN:
                 return None
             await _retire_queued(session, run_id, now_shanghai(), kinds=PAUSE_JOB_KINDS)
@@ -379,7 +455,7 @@ class EvolutionControlRepository:
             ):
                 raise AppError(status_code=409, code=ErrorCode.RUN_BUSY, message="retry is not due")
             if run.control_state != "running" or run.status not in required or active:
-                if active and kind == "evolution_retry":
+                if run.control_state == "running" and active and kind == "evolution_retry":
                     existing_kind: str = (
                         await session.execute(
                             select(job_runs.c.kind).where(job_runs.c.id == active)

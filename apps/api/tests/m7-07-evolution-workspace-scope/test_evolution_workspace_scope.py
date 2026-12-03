@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 import pytest_asyncio
 from pydantic import SecretStr
 from sqlalchemy import insert, select
@@ -536,3 +537,114 @@ async def test_catalogs_follow_visible_workspaces(
         "object-a",
         "object-b",
     }
+
+
+async def test_cancel_blocked_runs_releases_only_last_target(scope: ScopeEnvironment) -> None:
+    """History survives deleting a target after every blocked run releases it."""
+    admin = _bearer(scope.space_admin_token)
+    base = f"/api/workspaces/{scope.workspace_a}/evolution"
+    target = "cancel-target"
+    async with scope.database.transaction() as session:
+        await session.execute(
+            insert(evolution_targets).values(**_target_values(target, scope.workspace_a))
+        )
+        for index in range(2):
+            values = _run_values(f"cancel-{index}", scope.workspace_a, status="blocked")
+            values["evolution_object_id"] = target
+            await session.execute(insert(evolution_runs).values(**values))
+    for index in range(2):
+        path = f"{base}/runs/cancel-{index}"
+        assert (
+            await scope.client.delete(f"{base}/targets/{target}", headers=admin)
+        ).status_code == 409
+        assert (
+            await scope.client.post(f"{path}/cancel", headers=_bearer(scope.viewer_token))
+        ).status_code == 403
+        foreign = path.replace(scope.workspace_a, scope.workspace_b)
+        assert (
+            await scope.client.post(f"{foreign}/cancel", headers=_bearer(scope.admin_token))
+        ).status_code == 404
+        assert (await scope.client.get(path, headers=admin)).json()["canCancel"]
+        response = await scope.client.post(f"{path}/cancel", headers=admin)
+        assert response.status_code == 200 and response.json()["controlState"] == "cancelled"
+        assert not response.json()["canCancel"]
+        assert (await scope.client.post(f"{path}/cancel", headers=admin)).json() == response.json()
+    assert (await scope.client.delete(f"{base}/targets/{target}", headers=admin)).status_code == 204
+    assert (await scope.client.get(path, headers=admin)).json()["status"] == "cancelled"
+
+
+async def test_local_writer_holds_target_until_thread_exits(
+    scope: ScopeEnvironment,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import threading
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    from app.db.models.jobs import JobRunRecord
+    from app.service.evolution.attribution_inputs import CaseInputArchive
+    from app.service.evolution.local_attribution import LocalAttribution
+    from tests.attribution.test_input_archive import case_input
+
+    target, run = "thread-target", "thread-run"
+    async with scope.database.transaction() as session:
+        await session.execute(
+            insert(evolution_targets).values(**_target_values(target, scope.workspace_a))
+        )
+        values = _run_values(run, scope.workspace_a, status="blocked")
+        values["evolution_object_id"] = target
+        await session.execute(insert(evolution_runs).values(**values))
+    service = LocalAttribution(
+        Mock(attribution_package_dir=tmp_path),
+        Mock(),
+        Mock(),
+        scope.database,
+        Mock(),
+        Mock(),
+        scope.app.state.payload_store,
+    )
+    item = replace(
+        case_input(),
+        run_id=run,
+        workspace_id=scope.workspace_a,
+        attribution_skill_executor_type="local_agent",
+        attribution_skill_content={"name": "example-skill"},
+    )
+    entered, release = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+    marker = tmp_path / "writer-finished"
+
+    def write(_archive: CaseInputArchive, _inputs: object) -> dict[str, str]:
+        loop.call_soon_threadsafe(entered.set)
+        assert release.wait(10)
+        marker.write_text("done")
+        return {}
+
+    monkeypatch.setattr(CaseInputArchive, "publish", write)
+
+    async def handler(_job: JobRunRecord) -> None:
+        await service.attribute(item)
+
+    runner = scope.app.state.jobs
+    runner._heartbeat_seconds = 0.02
+    runner.register_handler("attribution_batch", handler)
+    job = await runner.submit(kind="attribution_batch", ref_id=run, payload={}, created_by=None)
+    path = f"/api/workspaces/{scope.workspace_a}/evolution"
+    headers = _bearer(scope.space_admin_token)
+    try:
+        await asyncio.wait_for(entered.wait(), 3)
+        intent = await scope.client.post(f"{path}/runs/{run}/cancel", headers=headers)
+        assert intent.json()["controlState"] == "cancel_requested"
+        await asyncio.sleep(0.2)
+        assert (
+            await scope.client.delete(f"{path}/targets/{target}", headers=headers)
+        ).status_code == 409
+    finally:
+        release.set()
+        await asyncio.wait_for(runner.wait(job.id), 3)
+    assert marker.is_file()
+    assert (
+        await scope.client.delete(f"{path}/targets/{target}", headers=headers)
+    ).status_code == 204

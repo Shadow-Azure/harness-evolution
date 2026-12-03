@@ -250,7 +250,7 @@ const finalStep = {
 
 const run = {
   runId: "run-1",
-  controlState: "running" as const, canPause: false, canResume: false,
+  controlState: "running" as const, canCancel: false, canPause: false, canResume: false,
   title: "run",
   mode: "full" as const,
   evolutionObjectName: "research-suite",

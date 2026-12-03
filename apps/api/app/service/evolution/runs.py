@@ -30,6 +30,7 @@ EvolutionRunStatus = Literal[
     "completed",
     "failed",
     "interrupted",
+    "cancelled",
 ]
 EvolutionRunPushStatus = Literal[
     "pending",
@@ -434,17 +435,7 @@ def _card(summary: EvolutionRunSummaryRecord) -> EvolutionRunCard:
         cache_enabled=run.cache_enabled,
         created_by=summary.created_by_name,
         created_at=run.created_at,
-        status=cast(
-            Literal[
-                "preparing",
-                "running",
-                "blocked",
-                "completed",
-                "failed",
-                "interrupted",
-            ],
-            run.status,
-        ),
+        status=cast(EvolutionRunStatus, run.status),
         error=_error(summary),
         stats=_stats(summary),
         progress=_progress(summary),

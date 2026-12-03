@@ -23,6 +23,7 @@ const errorOpen = ref(false);
 const errorTooltipId = computed(() => `run-error-${props.run.runId}`);
 
 const statusLabel = computed(() => {
+  if (props.run.controlState === "cancel_requested") return "取消中";
   if (props.run.controlState === "paused") return "已暂停";
   if (props.run.controlState === "pause_requested") return "暂停中";
   if (props.run.attributionReview?.phase === "review") return "待人工复核 · 对象归因";
@@ -43,6 +44,8 @@ const statusLabel = computed(() => {
         : "已完成 · 无收益";
     case "failed":
       return "失败";
+    case "cancelled":
+      return "已取消";
     case "interrupted":
       return "已中断";
     default:
@@ -61,6 +64,7 @@ const statusClass = computed(() => {
   }
   if (props.run.status === "blocked") return "blocked";
   if (props.run.status === "failed") return "failed";
+  if (props.run.status === "cancelled") return "interrupted";
   if (props.run.status === "interrupted") return "interrupted";
   return "running";
 });
@@ -183,7 +187,7 @@ function closeError(): void {
       </span>
       <span class="time">{{ createdAtLabel }}</span>
       <RunControl
-        v-if="run.controlState && (run.controlState !== 'running' || (canManage && run.canPause))"
+        v-if="run.controlState && (run.controlState !== 'running' || (canManage && (run.canPause || run.canCancel)))"
         :wid="wid"
         :run="run"
         :can-manage="canManage ?? false"

@@ -27,6 +27,16 @@ function workspaceEvolutionPath(workspaceId: string, suffix: string): string {
 }
 
 /**
+ * Permanently cancel a blocked run, or retry pending cleanup.
+ * @param workspaceId Owning workspace identifier.
+ * @param runId Run to cancel.
+ * @returns Server-authoritative run controls.
+ */
+export function cancelEvolutionRun(workspaceId: string, runId: string): Promise<EvolutionRunControl> {
+  return request(workspaceEvolutionPath(workspaceId, `/runs/${encodeURIComponent(runId)}/cancel`), { method: "POST" });
+}
+
+/**
  * Request a cooperative pause at the next safe checkpoint.
  * @param workspaceId Owning workspace identifier.
  * @param runId Existing run identifier.
