@@ -16,6 +16,7 @@ export function shortBadCaseId(badCaseId: string): string {
  * @param badCaseId Real problem identifier.
  * @param tab Detail tab to select after navigation.
  * @param attributionId Optional attribution to select inside the analysis tab.
+ * @param revision Optional immutable version of this attribution.
  * @returns Session error-detail URL with explicit case, tab and attribution state.
  */
 export function badCaseDeepLink(
@@ -24,6 +25,7 @@ export function badCaseDeepLink(
   badCaseId: string,
   tab: "desc" | "attr" = "desc",
   attributionId?: string | null,
+  revision?: string | null,
 ): string {
   const query = new URLSearchParams({
     case: badCaseId,
@@ -31,6 +33,7 @@ export function badCaseDeepLink(
   });
   if (tab === "attr" && attributionId) {
     query.set("at", attributionId);
+    if (revision) query.set("revision", revision);
   }
   return `/workspaces/${encodeURIComponent(workspaceId)}/sessions/${encodeURIComponent(sessionId)}/errors?${query.toString()}`;
 }

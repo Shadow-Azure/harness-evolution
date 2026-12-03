@@ -14,6 +14,7 @@ declare module 'vue' {
     AgentFlow: typeof import('./components/agent-tree/AgentFlow.vue')['default']
     AgentNode: typeof import('./components/agent-tree/tree/nodes/AgentNode.vue')['default']
     AgentTree: typeof import('./components/agent-tree/tree/AgentTree.vue')['default']
+    AttributionFeedback: typeof import('./components/bad-cases/AttributionFeedback.vue')['default']
     BadCaseEdge: typeof import('./components/agent-tree/tree/edges/BadCaseEdge.vue')['default']
     BadCaseList: typeof import('./components/bad-cases/BadCaseList.vue')['default']
     BadCaseNode: typeof import('./components/agent-tree/tree/nodes/BadCaseNode.vue')['default']

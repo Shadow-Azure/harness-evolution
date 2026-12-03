@@ -161,6 +161,7 @@ const includeSelfReport = ref(true);
 const includeAfterObject = ref(true);
 const sameObjectOnly = ref(false);
 const cacheEnabled = ref(true);
+const reviewBeforeClustering = ref(false);
 const library = useAttributionSkillPackages(() => props.wid);
 const overridePackage = ref<string | null>(null);
 watch(() => [props.wid, targetId.value], () => { overridePackage.value = null; });
@@ -1262,6 +1263,7 @@ async function launch(mode: "full" | "cluster_only"): Promise<void> {
       mode,
       policy: currentPolicy(),
       cacheEnabled: cacheEnabled.value,
+      ...(reviewBeforeClustering.value && { reviewBeforeClustering: true }),
       ...(!cacheEnabled.value && agentAvailable.value && { attributionPackageId: selectedPackage.value }),
       page: 1,
       pageSize: POTENTIAL_PAGE_SIZE,
@@ -2281,6 +2283,25 @@ const reasonEntries = computed(() => {
                     aria-label="复用缓存归因"
                     :disabled="isBusy || (cacheEnabled && !canRecompute)"
                     @change="refreshAttribution"
+                  >
+                  <span class="slider" />
+                </label>
+              </div>
+
+              <div class="cache-option">
+                <div>
+                  <b>聚类前人工复核</b>
+                  <div class="f-note">
+                    对象归因完成后，由管理员确认本次参与聚类的归因。
+                  </div>
+                </div>
+                <label class="switch">
+                  <input
+                    v-model="reviewBeforeClustering"
+                    type="checkbox"
+                    aria-label="聚类前人工复核"
+                    data-testid="wizard-review"
+                    :disabled="isBusy"
                   >
                   <span class="slider" />
                 </label>

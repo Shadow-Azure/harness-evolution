@@ -905,6 +905,128 @@ async def test_prepare_pauses_attribution_and_resumes_missing_cases_with_one_red
     assert len(calls) == len(set(calls)) + 1
 
 
+@pytest.mark.parametrize("empty", [True, False])
+async def test_reviewed_run_persists_feedback_then_freezes_cluster_inputs(
+    launch_api: httpx.AsyncClient,
+    empty: bool,
+) -> None:
+    """Exercise launch, both review surfaces, real preparation and the shared input lock."""
+    from app.db.models.feedback import events
+
+    app = _app_of(launch_api)
+    workspace = "/api/workspaces/ws-default"
+    endpoint = "runs" if empty else "cluster-previews"
+    launched = await launch_api.post(
+        f"{workspace}/evolution/{endpoint}",
+        json=_query_body(mode="full" if empty else "cluster_only", reviewBeforeClustering=True),
+    )
+    assert launched.status_code == 202, launched.text
+    accepted = launched.json()
+    run_id = accepted["runId"]
+    base = f"{workspace}/evolution/runs/{run_id}"
+    first = await app.state.jobs.wait(accepted["jobId"])
+    assert first.result and first.result.get("yielded"), first.error
+
+    async def step() -> dict[str, Any]:
+        response = await launch_api.get(f"{base}/steps/attribution")
+        assert response.status_code == 200, response.text
+        return cast(dict[str, Any], response.json()["payload"])
+
+    state = await step()
+    assert state["review"]["phase"] == "review"
+    rows = [row for row in state["rows"] if row["conclusion"] == "attributed"]
+    assert rows and len(rows) == state["review"]["included"]
+    version = state["review"]["version"]
+    feedback_path = f"{workspace}/attribution-feedback"
+    for row in rows if empty else rows[:1]:
+        body = dict(
+            badCaseId=row["badCaseId"],
+            attributionId=row["attributionId"],
+            reportRevision=row["reportRevision"],
+            action="vote",
+            vote="down",
+            version=0,
+            runId=run_id,
+        )
+        response = await launch_api.put(feedback_path, json=body)
+        assert response.status_code == 200, response.text
+        duplicate = await launch_api.put(feedback_path, json=body)
+        assert duplicate.json()["version"] == response.json()["version"] == 1
+        report = await launch_api.get(
+            f"{workspace}/bad-cases/{row['badCaseId']}/attributions/{row['attributionId']}",
+            params={"revision": row["reportRevision"]},
+        )
+        assert report.json()["feedback"]["vote"] == "down", report.text
+        correction = {
+            **body,
+            "action": "annotate",
+            "version": 1,
+            "exclude": True,
+            "reviewVersion": version,
+            "notes": {
+                "reasons": ["unsupported_evidence"],
+                "expected": "inconclusive",
+                "comment": "trace 14",
+            },
+        }
+        saved = await launch_api.put(feedback_path, json=correction)
+        assert saved.status_code == 200 and saved.json()["inputChange"] == "excluded", saved.text
+        retried = await launch_api.put(feedback_path, json=correction)
+        assert retried.json() == saved.json()
+        version += 1
+    state = await step()
+    assert state["review"]["version"] == version
+    assert sum(row["excluded"] for row in state["rows"]) == (len(rows) if empty else 1)
+    if not empty:
+        restored = await launch_api.post(
+            f"{base}/attribution-review",
+            json={
+                "action": "restore",
+                "reportRevision": body["reportRevision"],
+                "version": version,
+            },
+        )
+        assert restored.status_code == 200, restored.text
+        version = restored.json()["version"]
+    confirmed = await launch_api.post(
+        f"{base}/attribution-review", json={"action": "confirm", "version": version}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["phase"] == ("empty" if empty else "frozen")
+    repeated = await launch_api.post(
+        f"{base}/attribution-review", json={"action": "confirm", "version": version}
+    )
+    assert repeated.json() == confirmed.json()
+    await app.state.attribution_reviews.open_review("ws-default", run_id, stats=state)
+    # A duplicate prepare dispatch cannot reopen the confirmed list.
+    assert (await step())["review"] == confirmed.json()
+    # A drawer opened before confirmation can still save its annotation.
+    correction.update(version=2, notes={"comment": "late note"})
+    late = await launch_api.put(feedback_path, json=correction)
+    assert late.status_code == 200 and late.json()["inputChange"] == "locked", late.text
+    assert (await step())["review"] == confirmed.json()
+    async with app.state.database.session() as session:
+        history = (
+            (
+                await session.execute(
+                    select(events.c.detail).where(
+                        events.c.run_id == run_id, events.c.action == "confirm"
+                    )
+                )
+            )
+            .scalars()
+            .one()
+        )
+    if empty:
+        assert history["members"] == [] and history["jobId"] is None
+        assert (await launch_api.get(f"{base}/steps/clusters")).json()["payload"]["clusters"] == []
+    else:
+        followup = await app.state.jobs.wait(history["jobId"])
+        assert followup.status == "completed", followup.error
+        clustered = await launch_api.get(f"{base}/steps/clusters")
+        assert clustered.json()["payload"]["clusters"]
+
+
 async def test_start_run_accepts_and_snapshots_query(
     launch_api: httpx.AsyncClient,
 ) -> None:

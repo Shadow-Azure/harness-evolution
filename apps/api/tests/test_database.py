@@ -684,7 +684,7 @@ async def test_empty_sqlite_database_upgrades_to_head_idempotently(tmp_path: Pat
         async with database.session() as session:
             result = await session.execute(text("SELECT version_num FROM alembic_version"))
 
-        assert result.scalar_one() == "0042"
+        assert result.scalar_one() == "0043"
         async with database.engine.connect() as connection:
             columns = await connection.run_sync(
                 lambda sync_connection: inspect(sync_connection).get_columns("users")
@@ -991,7 +991,7 @@ async def test_v2_workspace_foundation_backfills_default_workspace(
                     await session.execute(text("SELECT version_num FROM alembic_version"))
                 ).scalar_one(),
             )
-            assert revision == "0042"
+            assert revision == "0043"
             workspace_rows = (
                 (await session.execute(text("SELECT * FROM workspaces"))).mappings().all()
             )
@@ -1246,7 +1246,7 @@ async def test_bad_case_title_migration_backfills_legacy_rows(tmp_path: Path) ->
                     await session.execute(text("SELECT version_num FROM alembic_version"))
                 ).scalar_one(),
             )
-        assert revision == "0042"
+        assert revision == "0043"
         assert [dict(row) for row in rows] == [
             {
                 "bad_case_id": "legacy-long",
@@ -1472,7 +1472,7 @@ async def test_empty_mysql_database_upgrades_to_head_idempotently() -> None:
         await upgrade_database(database)
         async with database.session() as session:
             result = await session.execute(text("SELECT version_num FROM alembic_version"))
-        assert result.scalar_one() == "0042"
+        assert result.scalar_one() == "0043"
         async with database.engine.connect() as connection:
             mysql_columns = await connection.run_sync(
                 lambda sync_connection: inspect(sync_connection).get_columns("users")
@@ -3626,5 +3626,27 @@ async def test_mysql_attribution_runner_writes_cache_and_run_candidates() -> Non
         assert await repository.list_clusterable_probe_ids(run_a) == (probe_id,)
         records = await candidates.list(run_b)
         assert records[0].is_cached is True
+        from app.db.crud.attribution_reviews import AttributionReviewRepository
+        from app.service.bad_cases.feedback_schemas import FeedbackWrite
+        from tests.workspaces.helpers import backfill_legacy_associations
+
+        await backfill_legacy_associations(database)
+        reviews = AttributionReviewRepository(database)
+        snapshot = (await reviews.inputs(run_a))[0]
+        assert (await reviews.inputs(run_b))[0]["revision"] == snapshot["revision"]
+        body = FeedbackWrite(
+            bad_case_id=case_id,
+            attribution_id=probe_id,
+            report_revision=snapshot["revision"],
+            run_id=run_b,
+            vote="down",
+            action="vote",
+            version=0,
+        )
+        saved = await reviews.write("ws-default", "mysql-reviewer", body)
+        assert saved.vote == "down" and saved.version == 1
+        assert (await reviews.personal("mysql-reviewer", [snapshot["revision"]]))[
+            snapshot["revision"]
+        ].vote == "down"
     finally:
         await database.dispose()

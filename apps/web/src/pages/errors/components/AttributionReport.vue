@@ -6,6 +6,7 @@ import type {
 } from "@harness/contracts";
 import { computed } from "vue";
 
+import AttributionFeedback from "../../../components/bad-cases/AttributionFeedback.vue";
 import ErrorState from "../../../components/ui/ErrorState.vue";
 import LoadingSkeleton from "../../../components/ui/LoadingSkeleton.vue";
 import { workspacePath } from "../../../router/workspace";
@@ -59,6 +60,7 @@ const currentLink = computed(() =>
         props.problem.badCaseId,
         "attr",
         props.attribution.attributionId,
+        props.attribution.reportRevision,
       )
     : "",
 );
@@ -312,6 +314,26 @@ function move(direction: -1 | 1): void {
       </ul>
     </div>
 
+    <div
+      v-if="attribution.reportRevision"
+      class="report-feedback"
+    >
+      <div><b>这条归因准确吗？</b><small>评价当前对象版本的归因结论</small></div>
+      <AttributionFeedback
+        :key="attribution.reportRevision"
+        :wid="wid"
+        :case-id="problem.badCaseId"
+        :report-id="attribution.attributionId"
+        :revision="attribution.reportRevision"
+        :title="problem.title"
+        :target="attribution.evolutionObjectName || attribution.objectName"
+        :member="attribution.memberId ? attribution.objectName : null"
+        :target-version="attribution.objectVersion"
+        :skill="attribution.skillKey"
+        :mine="attribution.feedback"
+      />
+    </div>
+
     <div class="boundary">
       <b>结论边界</b>：该结论只作用于 {{ attribution.objectName }} {{ version }}，不会修改 bad case 本身，也不影响它与其他进化对象的潜在关系。
     </div>
@@ -356,6 +378,8 @@ function move(direction: -1 | 1): void {
 </template>
 
 <style scoped>
+.report-feedback {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-inset)}
+.report-feedback small {display:block;color:var(--text-faint);margin-top:3px}
 .attribution {
   position: relative;
   display: grid;

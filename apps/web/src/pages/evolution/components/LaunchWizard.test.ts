@@ -980,11 +980,14 @@ describe("launch wizard", { timeout: 30000 }, () => {
     const { wrapper } = await mountWizard();
     await reachStep4(wrapper);
 
+    const review = wrapper.get<HTMLInputElement>("[data-testid='wizard-review']");
+    expect(review.element.checked).toBe(false);
+    await review.setValue(true);
     await wrapper.get("[data-testid='wizard-cluster']").trigger("click");
     await flushPromises();
 
     expect(bodies).toHaveLength(1);
-    expect(bodies[0]).toMatchObject({ mode: "cluster_only" });
+    expect(bodies[0]).toMatchObject({ mode: "cluster_only", reviewBeforeClustering: true });
     expect(wrapper.emitted("launched")).toEqual([
       ["cluster_only", "run-cluster"],
     ]);

@@ -443,6 +443,58 @@ async def attribution_api(tmp_path: Path) -> AsyncIterator[AttributionApiEnviron
         )
 
 
+async def test_workspace_feedback_long_id_identity_and_permissions(
+    attribution_api: AttributionApiEnvironment,
+) -> None:
+    env = attribution_api
+    base = "/api/workspaces/ws-default"
+    read = await env.client.get(
+        f"{base}/bad-cases/{CASE}/attributions/{PROBE_NEW}", headers=env.admin
+    )
+    revision = read.json()["reportRevision"]
+    body = dict(
+        badCaseId=CASE,
+        attributionId=PROBE_NEW,
+        reportRevision=revision,
+        version=0,
+        action="vote",
+        vote="down",
+    )
+    path = f"{base}/attribution-feedback"
+    assert (await env.client.put(path, json=body)).status_code == 401
+    assert (await env.client.put(path, headers=env.outsider, json=body)).status_code in (403, 404)
+    assert (await env.client.put(path, headers=env.admin, json=body)).json()["vote"] == "down"
+    assert (
+        await env.client.put(path, headers=env.admin, json={**body, "userId": "spoof"})
+    ).status_code == 422
+    assert (
+        await env.client.put(path, headers=env.admin, json={**body, "badCaseId": CASE_EMPTY})
+    ).status_code == 404
+    assert (
+        await env.client.put(path, headers=env.admin, json={**body, "attributionId": PROBE_OLD})
+    ).status_code == 409
+    denied = await env.client.put(
+        f"/api/workspaces/{env.other_workspace}/attribution-feedback",
+        headers=env.outsider,
+        json={
+            **body,
+            "action": "annotate",
+            "notes": {},
+            "runId": RUN_ID,
+            "reviewVersion": 0,
+            "exclude": True,
+        },
+    )
+    assert denied.status_code == 403
+    assert (
+        await env.client.post(
+            f"/api/workspaces/{env.other_workspace}/evolution/runs/{RUN_ID}/attribution-review",
+            headers=env.outsider,
+            json={"action": "confirm", "version": 0},
+        )
+    ).status_code == 403
+
+
 async def test_attribution_routes_require_auth(attribution_api: AttributionApiEnvironment) -> None:
     """Both attribution reads sit behind the central bearer gate."""
     for path in (

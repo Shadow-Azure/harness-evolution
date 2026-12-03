@@ -223,6 +223,52 @@ before(async () => {
 
 after(cleanup);
 
+test("attribution-feedback shares a report vote across Session and run, restores an exclusion and confirms empty inputs", async () => {
+  const auth = await loginSession();
+  const page = await createBrowserPage();
+  try {
+    await installCookie(page, auth.cookie);
+    const run = "/workspaces/ws-default/evolution/runs/e2e-attribution-feedback-review?step=attribution";
+    const dialog = "dialog.feedback-drawer[open]";
+    const row = "tbody tr:has(.feedback-tools)";
+    const click = async (container, label) => {
+      const selector = JSON.stringify(container);
+      const button = `Array.from(document.querySelectorAll(${selector} + ' button')).find(b => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled)`;
+      await waitForDocument(page.session, `Boolean(${button})`, label);
+      await evaluate(page, `(${button}).click()`);
+    };
+    await page.session.send("Page.navigate", { url: baseUrl + run });
+    await click(row, "准确");
+    await waitForDocument(page.session, `document.querySelector("${dialog} [role=status]")?.textContent === "已记录"`, "saved upvote drawer");
+    await click(dialog, "关闭");
+    await click(row, "有误");
+    await waitForDocument(page.session, `document.querySelector("${dialog} [role=status]")?.textContent === "已记录"`, "saved downvote");
+    const box = `document.querySelector("${dialog} input[type=checkbox]")`;
+    assert.equal(await evaluate(page, `(${box}).checked`), false);
+    await click(dialog, "证据不支持结论");
+    await evaluate(page, `(${box}).click()`);
+    await click(dialog, "保存并移出");
+    await waitForDocument(page.session, `document.querySelector(".review-bar")?.textContent.includes("0 条参与")`, "excluded input persisted");
+    await click(row, "恢复");
+    await waitForDocument(page.session, `document.querySelector(".review-bar")?.textContent.includes("1 条参与")`, "restored input");
+    const href = await evaluate(page, `document.querySelector("${row} .report-id a").getAttribute("href")`);
+    await clientNavigate(page, href);
+    await waitForDocument(page.session, `document.querySelector(".report-feedback .down")?.getAttribute("aria-pressed") === "true"`, "same vote in Session");
+    await click(".report-feedback", "有误");
+    await waitForDocument(page.session, `document.querySelector("${dialog} .reasons [aria-pressed=true]")?.textContent.includes("证据不支持结论")`, "saved correction");
+    assert.equal(await evaluate(page, `Boolean(${box})`), false);
+    await click(dialog, "关闭");
+    await clientNavigate(page, run);
+    await click(row, "有误");
+    await evaluate(page, `(${box}).click()`);
+    await click(dialog, "保存并移出");
+    await click(".review-bar", "确认结束本次运行");
+    await waitForDocument(page.session, `document.querySelector(".review-bar")?.textContent.includes("名单已锁定")`, "frozen empty run");
+  } finally {
+    await page.close();
+  }
+});
+
 test("m11-02 multi-attribution error detail folds groups, pages by two and restores the at deep link", async () => {
   const auth = await loginSession();
   const page = await createBrowserPage();

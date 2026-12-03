@@ -315,6 +315,16 @@
             ],
             "title": "Executionmanifesthash"
           },
+          "feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportFeedback"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "isCached": {
             "title": "Iscached",
             "type": "boolean"
@@ -405,6 +415,17 @@
               }
             ]
           },
+          "reportRevision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportrevision"
+          },
           "reportSchemaVersion": {
             "anyOf": [
               {
@@ -433,6 +454,17 @@
               }
             ],
             "title": "Runid"
+          },
+          "skillKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skillkey"
           },
           "triggerCompare": {
             "$ref": "#/components/schemas/AttributionTriggerCompare"
@@ -1551,6 +1583,17 @@
               }
             ]
           },
+          "outputId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outputid"
+          },
           "schemaVersion": {
             "const": "probe-report/v2",
             "default": "probe-report/v2",
@@ -1593,6 +1636,41 @@
           "analysis"
         ],
         "title": "AttributionReportV2",
+        "type": "object"
+      },
+      "AttributionReview": {
+        "additionalProperties": false,
+        "properties": {
+          "excluded": {
+            "default": 0,
+            "title": "Excluded",
+            "type": "integer"
+          },
+          "included": {
+            "default": 0,
+            "title": "Included",
+            "type": "integer"
+          },
+          "phase": {
+            "enum": [
+              "preparing",
+              "review",
+              "frozen",
+              "empty"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "version": {
+            "default": 0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "phase"
+        ],
+        "title": "AttributionReview",
         "type": "object"
       },
       "AttributionRollbackWrite": {
@@ -3495,6 +3573,16 @@
         "additionalProperties": false,
         "description": "One complete run-list card contract.",
         "properties": {
+          "attributionReview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttributionReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cacheEnabled": {
             "title": "Cacheenabled",
             "type": "boolean"
@@ -3769,6 +3857,16 @@
         "additionalProperties": false,
         "description": "Complete shell consumed by the seven-step run-detail page.",
         "properties": {
+          "attributionReview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttributionReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "attributionSkill": {
             "anyOf": [
               {
@@ -5552,6 +5650,262 @@
         "title": "EvolutionTargetWrite",
         "type": "object"
       },
+      "FeedbackNotes": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model",
+                  "prompt",
+                  "error",
+                  "flow",
+                  "context"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "comment": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Comment",
+            "type": "string"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "enum": [
+                  "attributed",
+                  "non_target",
+                  "inconclusive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "reasons": {
+            "items": {
+              "enum": [
+                "target_correct",
+                "evidence_sufficient",
+                "reasoning_clear",
+                "wrong_target",
+                "wrong_category",
+                "unsupported_evidence",
+                "faulty_reasoning"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "title": "FeedbackNotes",
+        "type": "object"
+      },
+      "FeedbackReceipt": {
+        "additionalProperties": false,
+        "description": "Personal feedback plus the outcome of an optional run-only change.",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model",
+                  "prompt",
+                  "error",
+                  "flow",
+                  "context"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "comment": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Comment",
+            "type": "string"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "enum": [
+                  "attributed",
+                  "non_target",
+                  "inconclusive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "inputChange": {
+            "anyOf": [
+              {
+                "enum": [
+                  "excluded",
+                  "locked"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputchange"
+          },
+          "reasons": {
+            "items": {
+              "enum": [
+                "target_correct",
+                "evidence_sufficient",
+                "reasoning_clear",
+                "wrong_target",
+                "wrong_category",
+                "unsupported_evidence",
+                "faulty_reasoning"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "title": "Reasons",
+            "type": "array"
+          },
+          "version": {
+            "default": 0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "vote": {
+            "anyOf": [
+              {
+                "enum": [
+                  "up",
+                  "down"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vote"
+          }
+        },
+        "title": "FeedbackReceipt",
+        "type": "object"
+      },
+      "FeedbackWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "vote",
+              "annotate",
+              "withdraw"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "attributionId": {
+            "minLength": 1,
+            "title": "Attributionid",
+            "type": "string"
+          },
+          "badCaseId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Badcaseid",
+            "type": "string"
+          },
+          "exclude": {
+            "default": false,
+            "title": "Exclude",
+            "type": "boolean"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackNotes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reportRevision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Reportrevision",
+            "type": "string"
+          },
+          "reviewVersion": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewversion"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runid"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "vote": {
+            "enum": [
+              "up",
+              "down"
+            ],
+            "title": "Vote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "badCaseId",
+          "attributionId",
+          "reportRevision",
+          "action",
+          "vote",
+          "version"
+        ],
+        "title": "FeedbackWrite",
+        "type": "object"
+      },
       "GoldenExpected": {
         "additionalProperties": false,
         "description": "Expected semantic outcome and verifiable evidence constraints.",
@@ -6867,6 +7221,17 @@
               }
             ]
           },
+          "reviewBeforeClustering": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewbeforeclustering"
+          },
           "targetId": {
             "anyOf": [
               {
@@ -7250,6 +7615,126 @@
           "rootIds"
         ],
         "title": "ReplayTriggerRequest",
+        "type": "object"
+      },
+      "ReportFeedback": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model",
+                  "prompt",
+                  "error",
+                  "flow",
+                  "context"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "comment": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Comment",
+            "type": "string"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "enum": [
+                  "attributed",
+                  "non_target",
+                  "inconclusive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "reasons": {
+            "items": {
+              "enum": [
+                "target_correct",
+                "evidence_sufficient",
+                "reasoning_clear",
+                "wrong_target",
+                "wrong_category",
+                "unsupported_evidence",
+                "faulty_reasoning"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "title": "Reasons",
+            "type": "array"
+          },
+          "version": {
+            "default": 0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "vote": {
+            "anyOf": [
+              {
+                "enum": [
+                  "up",
+                  "down"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vote"
+          }
+        },
+        "title": "ReportFeedback",
+        "type": "object"
+      },
+      "ReviewWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "confirm",
+              "restore"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "reportRevision": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportrevision"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "version"
+        ],
+        "title": "ReviewWrite",
         "type": "object"
       },
       "RunAccepted": {
@@ -8973,6 +9458,16 @@
         "additionalProperties": false,
         "description": "Attribution summary plus one row per included case.",
         "properties": {
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttributionReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/StepAttributionRow"
@@ -9052,6 +9547,21 @@
             "title": "Description",
             "type": "string"
           },
+          "excluded": {
+            "default": false,
+            "title": "Excluded",
+            "type": "boolean"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportFeedback"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "memberId": {
             "anyOf": [
               {
@@ -9074,9 +9584,53 @@
             ],
             "title": "Membername"
           },
+          "objectName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objectname"
+          },
+          "objectVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objectversion"
+          },
+          "reportRevision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportrevision"
+          },
           "sessionId": {
             "title": "Sessionid",
             "type": "string"
+          },
+          "skillKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skillkey"
           },
           "source": {
             "enum": [
@@ -16284,6 +16838,96 @@
         ]
       }
     },
+    "/api/workspaces/{wid}/attribution-feedback": {
+      "put": {
+        "description": "Save this viewer's judgment on the exact workspace report version.",
+        "operationId": "write_attribution_feedback_api_workspaces__wid__attribution_feedback_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wid",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "minLength": 1,
+              "title": "Wid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Write Attribution Feedback",
+        "tags": [
+          "problems"
+        ]
+      }
+    },
     "/api/workspaces/{wid}/attribution-skill-packages": {
       "get": {
         "description": "List the built-in package and workspace uploads.",
@@ -17574,6 +18218,23 @@
               "minLength": 1,
               "title": "Attributionid",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
             }
           }
         ],
@@ -20345,6 +21006,117 @@
           }
         ],
         "summary": "Retry Attribution Job",
+        "tags": [
+          "workspace-evolution"
+        ]
+      }
+    },
+    "/api/workspaces/{wid}/evolution/runs/{run_id}/attribution-review": {
+      "post": {
+        "description": "Restore one input or freeze the list and schedule its durable continuation.",
+        "operationId": "update_attribution_review_api_workspaces__wid__evolution_runs__run_id__attribution_review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wid",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "minLength": 1,
+              "title": "Wid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "minLength": 1,
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttributionReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Password change is required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Run is unknown, out of workspace, or step not reached"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Update Attribution Review",
         "tags": [
           "workspace-evolution"
         ]
