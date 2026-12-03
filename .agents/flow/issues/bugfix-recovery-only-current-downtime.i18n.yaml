@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-recovery-only-current-downtime.md
-bugfix-recovery-only-current-downtime.md: 5a994d3cb64b97e6681c594dbbbc9900def614b1
-bugfix-recovery-only-current-downtime.en.md: abb10f11fcdb3ece5297d1ad38f7c33ce2738764
+bugfix-recovery-only-current-downtime.md: bd06bfb8015b6c0b801e4bcfbba7261f8652eba2
+bugfix-recovery-only-current-downtime.en.md: cf54a4a167fca6e6729fa0fdd685a57b6dcc313b
