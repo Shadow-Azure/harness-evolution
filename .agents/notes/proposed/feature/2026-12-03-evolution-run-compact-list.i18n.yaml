@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/notes/proposed/feature/2026-12-03-evolution-run-compact-list.md
+2026-12-03-evolution-run-compact-list.md: dc8b71cd1067c02d08ca7c67a19886cd5514d09f
+2026-12-03-evolution-run-compact-list.en.md: 4df27e63b28c42fef222a1d8ecdb5419098c9b0b
