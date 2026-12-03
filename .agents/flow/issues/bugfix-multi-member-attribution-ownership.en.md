@@ -60,7 +60,7 @@ Reading `GET /api/evolution/runs/{run_id}` and each of the seven `steps/*` endpo
 2. **Session association works by member union, i.e. object-level.** All 4 Sessions are associated; step 2 returns the hit members in `members[]` (for example `["codespec-subagent-driven-development", "code-generator", "code-generator"]`), but the current frontend does not render that field.
 3. **Step 3 candidates are object-level, not member-level.** All 4 `potential` rows have `memberId: null` and `objectName: "claude-code"`. That matches "associate when any member appears; attribute by the case's own object"; `member_id` only has a value when the case object is a member. The current UI puts `objectName` directly into the "member" column, conflating "case object" with "evolution object member".
 4. **Step 4 turns "no member" into "the first member"; this is the root cause.** All 4 `attribution` rows have `memberId: null`; `objectName` is `code-generator`, the target actually used by the probe, while `memberName` is the candidate's `claude-code`. The production report text itself contains "selected_target=code-generator" and "被评估对象 code-generator", proving the attribution executor received the first member instead of judging the whole evolution object.
-5. **The iteration patch already covers both members.** Round 1 of step 6 modifies both `agents/code-generator/AGENT.md` and `skills/codespec-subagent-driven-development/SKILL.md`, so the member-union patch logic itself works; only the round and case rows lack attribution-member labels.
+5. **The iteration patch already covers both members.** Turn 1 of step 6 modifies both `agents/code-generator/AGENT.md` and `skills/codespec-subagent-driven-development/SKILL.md`, so the member-union patch logic itself works; only the turn and case rows lack attribution-member labels.
 
 ### Seven-step conclusion
 
@@ -71,7 +71,7 @@ Reading `GET /api/evolution/runs/{run_id}` and each of the seven `steps/*` endpo
 | 3 Potential bad cases | Candidate association is object-level; `member_id=null` follows the design; the UI treats the case object as a member | Association logic is correct; display semantics are wrong |
 | 4 Object attribution | Object-level candidates fall back to the first member via `targets[0]`; the subtitle is still single-target | Root cause, plus a display gap |
 | 5 Clustering and severity | Clusters are run-level by attribution conclusion; source case rows have no attribution-member field | Clusters may span members, but display/audit lacks members |
-| 6 Iteration | The patch covers both member directories; rounds and case rows do not label members | Works, display gap |
+| 6 Iteration | The patch covers both member directories; turns and case rows do not label members | Works, display gap |
 | 7 Final test evaluation | By design the whole run has one score; the changes list does not label members | By design, display gap |
 
 ### Prototype before/after (V2 frontend)
@@ -132,7 +132,7 @@ This is not a frontend-only problem, and it is not "the candidate forgot to writ
 ### 3. Projection and contracts (`stages.py`, `runs.py`, `packages/contracts`)
 
 - Do not add "candidate member ownership" to `StepPotentialRow`; keep the case's own object and add an explicit object-level marker (for example `objectLevel: true`). `StepAttributionRow.member_name` comes only from the attribution report's `member_id`, never from `candidate.object_name`; add object-level/unresolved markers.
-- Add attribution-member fields to `StepClusterCase` (at least `member_id`, `member_name`, `object_level`) so step 5/6 source cases can show "attribution member / object-level"; add the per-round attribution-member list to `StepRound`/`StepFinalChange` where needed.
+- Add attribution-member fields to `StepClusterCase` (at least `member_id`, `member_name`, `object_level`) so step 5/6 source cases can show "attribution member / object-level"; add the per-turn attribution-member list to `StepRound`/`StepFinalChange` where needed.
 - Regenerate OpenAPI and frontend types; do not change `targets[]`, `subDirs[]` or the single-member compatibility fields.
 
 ### 4. Frontend (`apps/web/src/pages/evolution`)
@@ -140,7 +140,7 @@ This is not a frontend-only problem, and it is not "the candidate forgot to writ
 - `StepPotential.vue`: change "evolution object · member" to "evolution object / case object / Session hit members (context)"; mark the candidate as object-level and do not treat the case object as a member.
 - `StepAttribution.vue`: list all members in the subtitle; change the column to "evolution object · attribution member", showing a member when the report identifies one and "object-level" otherwise; compute the member distribution from reports (member-level + object-level), not from forced candidate ownership.
 - `StepSessions.vue`: render the backend `members[]` (deduplicated, with type) so users can see which members a Session hit; this is context for object-level association.
-- `StepCaseTable.vue`, `StepClusters.vue`, `StepIterations.vue`, `StepFinal.vue`: show the attribution member or "object-level" on source cases, rounds and changes; step 7 keeps one score per run.
+- `StepCaseTable.vue`, `StepClusters.vue`, `StepIterations.vue`, `StepFinal.vue`: show the attribution member or "object-level" on source cases, turns and changes; step 7 keeps one score per run.
 - Keep `runDetail.ts` as the single member-snapshot helper; avoid substituting `run.target` for `run.targets[]` inside components.
 
 ### 5. Tests and documentation
