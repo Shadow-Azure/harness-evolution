@@ -8,7 +8,7 @@ id: bugfix-102
 milestone: bugfix
 depends: []
 priority: P2
-status: in-progress
+status: done
 scope:
   - apps/api/app/service/evolution/**
   - apps/api/app/db/**
@@ -207,3 +207,10 @@ pnpm test:e2e --pattern multi-member
 - Do not add database tables/columns or migrations; reuse the `evolution_object_id` / `member_id` ownership columns.
 - Do not change the binding worker's member union or candidate rules, or the attribution Skill prompt protocol and executor selection.
 - Do not change the semantics of V1 six-step read endpoints or how historical runs render.
+
+
+## Delivery
+
+- Implementation PR [#777](https://github.com/Shadow-Azure/harness-evolution/pull/777) is merged into main with green CI: explicit object-level skip, step 3/4 projection and UI, historical-report compatibility, Agent Note, design doc 18 §5.2, V2 prototype and real-browser E2E are all in place.
+- Smoke evidence is in the PR #777 description and release `smoke-777-20261203` (the same synthetic run before/after; not committed to the repo).
+- Known limitation: existing wrong reports from an already-run production run are not rewritten; correcting that run needs a follow-up re-attribution/pointer-clear path. A full multi-member executor remains a follow-up issue.
