@@ -29,6 +29,9 @@ from app.service.evolution.attribution import (
     AttributionResult,
     AttributionRunner,
     AttributionRunSummary,
+    AttributionTarget,
+    BindingBatch,
+    _member_target as resolve_member_target,
     _target_for,
 )
 from app.service.evolution.potential import PotentialCase
@@ -395,6 +398,60 @@ async def test_two_member_run_explicitly_skips_the_object_level_case(
     assert skip.bad_case_id == DISCOVERY_CASE_ID
     assert skip.reason == OBJECT_LEVEL_UNATTRIBUTED
     assert skip.detail
+
+
+async def test_binding_batch_never_falls_back_to_the_first_member() -> None:
+    """BindingBatch uses the same member resolution and has no first-member fallback."""
+    batch = BindingBatch(
+        id="batch-772",
+        owner="worker-772",
+        workspace_id=WORKSPACE_ID,
+        target_type="agent",
+        target_name=MEMBER_ONE_NAME,
+        target_version="v2.0.0",
+        target_revision="tag:v2.0.0",
+        repo_url="https://example.invalid/targets.git",
+        sub_dir="agents/code-generator",
+        attribution_engine="rule-v1",
+        attribution_skill_key="attribute-badcases",
+        attribution_skill_revision=1,
+        attribution_skill_content_hash="a" * 64,
+        targets=(
+            AttributionTarget(
+                "agent",
+                MEMBER_ONE_NAME,
+                "v2.0.0",
+                "tag:v2.0.0",
+                "agents/code-generator",
+                member_id=MEMBER_ONE_ID,
+            ),
+            AttributionTarget(
+                "agent",
+                MEMBER_TWO_NAME,
+                "v2.0.0",
+                "tag:v2.0.0",
+                "skills/codespec",
+                member_id=MEMBER_TWO_ID,
+            ),
+        ),
+    )
+    discovery = potential_case(
+        DISCOVERY_CASE_ID,
+        bad_case_type="discovery",
+        hit_reason="after_object",
+        object_name=DISCOVERY_OBJECT,
+        object_type="agent",
+    )
+    assert resolve_member_target(batch, discovery) is None
+    member = potential_case(
+        MEMBER_CASE_ID,
+        bad_case_type="self",
+        member_id=MEMBER_ONE_ID,
+        object_name=MEMBER_ONE_NAME,
+        object_type="agent",
+    )
+    resolved = resolve_member_target(batch, member)
+    assert resolved is not None and resolved.member_id == MEMBER_ONE_ID
 
 
 async def test_legacy_report_without_member_keeps_category(
