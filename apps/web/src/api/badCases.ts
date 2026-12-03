@@ -83,15 +83,17 @@ export function getAttributionPage(
  * @param workspaceId Route workspace identifier.
  * @param badCaseId Stable external problem identifier.
  * @param attributionId Stable attribution deep-link identifier.
+ * @param revision Immutable output version selected in a run.
  * @returns Complete attribution detail.
  */
 export function getAttribution(
   workspaceId: string,
   badCaseId: string,
   attributionId: string,
+  revision?: string | null,
 ): Promise<AttributionDetail> {
   return request<AttributionDetail>(
-    `/api/workspaces/${encodeURIComponent(workspaceId)}/bad-cases/${encodeURIComponent(badCaseId)}/attributions/${encodeURIComponent(attributionId)}`,
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/bad-cases/${encodeURIComponent(badCaseId)}/attributions/${encodeURIComponent(attributionId)}${revision ? `?revision=${encodeURIComponent(revision)}` : ""}`,
   );
 }
 

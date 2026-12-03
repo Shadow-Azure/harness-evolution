@@ -28,6 +28,8 @@ Status: implemented
 
 ## Consequences
 
+在现有 V2 原型中，运行列表与 Session 归因分析读取同一份报告快照。按报告 ID 打开时，侧栏翻到该条归因所在页。这样评审人可以沿深链核对同一票，复用缓存的运行也能显示对应版本的评价。聚类输入单独关联运行和报告版本，点踩后需显式保存移出。[人工反馈与运行复核原型](https://github.com/Shadow-Azure/harness-evolution/issues/717)
+
 - 第 4 步的两列链接与第 3 步、错误列表共用 `badCaseDeepLink`，深链格式只有一处定义；错误详情页的 `at` 解析已有测试覆盖。
 - 契约只增加一个必填字段，不改数据库、不改归因算法；旧客户端忽略额外字段不受影响。
 - legacy 行使用持久化的 `probe_session_id`；没有 Session 的历史数据不会伪造链接。

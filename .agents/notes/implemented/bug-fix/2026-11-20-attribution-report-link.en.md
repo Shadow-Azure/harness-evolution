@@ -28,6 +28,8 @@ Changing only the template could not fix it: the error-detail deep link requires
 
 ## Consequences
 
+The V2 prototype uses the same report snapshot in the run list and Session attribution view. Opening a report by ID selects its sidebar page. Reviewers can follow the link to check their vote, including from a run that reused the same revision. Clustering input is scoped to a run and report revision. Reviewers explicitly save an exclusion after downvoting. [Feedback and run review prototype](https://github.com/Shadow-Azure/harness-evolution/issues/717)
+
 - Both step-4 links share `badCaseDeepLink` with step 3 and the error list, so the deep-link format has one definition; the error page's `at` resolution is already covered by tests.
 - The contract adds one required field; the database and attribution algorithms are unchanged, and old clients simply ignore the extra field.
 - Legacy rows use the persisted `probe_session_id`; historical data without a Session does not get a fabricated link.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any, Literal
 
@@ -12,9 +12,12 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import RowMapping
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.db.base import Database
+from app.db.crud.evolution_lock import lock_run_row
+from app.db.crud.report_snapshots import archive_report, candidate_evidence
 from app.db.external_contract import read_only_guard
 from app.db.models.domain import (
     agent_events,
@@ -119,6 +122,7 @@ class ProbeWrite:
     legacy_rule: bool = False
     evolution_object_id: str | None = None
     member_id: str | None = None
+    feedback_provenance: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         """Reject malformed identities and normalize an empty object version."""
@@ -265,6 +269,9 @@ class AttributionRecord:
     evolution_object_id: str | None = None
     member_id: str | None = None
     evolution_object_name: str | None = None
+    analyzed_at: datetime | None = None
+    binding_generation: str | None = None
+    attribution_skill_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -337,6 +344,9 @@ def _mapping(value: object) -> Mapping[str, object] | None:
 def _row_attribution(mapping: RowMapping) -> AttributionRecord:
     """Convert one joined attribution mapping into a boundary record."""
     return AttributionRecord(
+        analyzed_at=as_shanghai(mapping["analyzed_at"]) if mapping["analyzed_at"] else None,
+        binding_generation=mapping["binding_generation"],
+        attribution_skill_name=mapping["attribution_skill_name"],
         bad_case_id=mapping["bad_case_id"],
         probe_id=mapping["probe_id"],
         workspace_id=mapping["workspace_id"],
@@ -536,6 +546,8 @@ class AttributionRepository:
         values, updates = self._probe_upsert_parts(write)
         statement = self._probe_upsert_statement(values, updates)
         async with self._database.transaction() as session:
+            if run_id:
+                await self._lock_open_inputs(session, run_id)
             if write.binding_generation:
                 current = await session.scalar(
                     select(evolution_targets.c.id)
@@ -551,6 +563,9 @@ class AttributionRepository:
             await session.execute(statement)
             probe_id = await self._select_probe_id(session, write.cache_key)
             await session.execute(self._link_statement(write.bad_case_id, probe_id, now))
+            await self._freeze_output(
+                session, write.bad_case_id, probe_id, run_id, write.feedback_provenance
+            )
             if run_id is None:
                 return probe_id
             result = await session.execute(
@@ -589,8 +604,10 @@ class AttributionRepository:
             LookupError: When the run has no candidate row for this bad case.
         """
         async with self._database.transaction() as session:
+            await self._lock_open_inputs(session, run_id)
             result = await session.execute(self._reuse_statement(probe_id, run_id, now))
             await session.execute(self._link_statement(bad_case_id, probe_id, now))
+            await self._freeze_output(session, bad_case_id, probe_id, run_id)
             updated = await session.execute(
                 self._candidate_update_statement(
                     run_id,
@@ -616,6 +633,45 @@ class AttributionRepository:
         async with self._database.session() as session:
             rows = (await session.execute(statement)).all()
         return {str(row[0]): str(row[1]) for row in rows}
+
+    @staticmethod
+    async def _lock_open_inputs(session: AsyncSession, run_id: str) -> None:
+        await lock_run_row(session, run_id)
+        stats = await session.scalar(
+            select(evolution_runs.c.stats).where(evolution_runs.c.id == run_id)
+        )
+        if (stats or {}).get("attributionReview", {}).get("phase") in {"review", "frozen", "empty"}:
+            raise LookupError("attribution inputs closed for review")
+
+    async def records_for_probes(
+        self, wid: str, probes: Sequence[str]
+    ) -> dict[tuple[str, str], AttributionRecord]:
+        """Resolve legacy step rows to exact case/report pairs in this workspace."""
+        result = {}
+        async with self._database.session() as session:
+            for start in range(0, len(probes), _QUERY_CHUNK):
+                query = self._attribution_statement().where(
+                    probe_reports.c.workspace_id == wid,
+                    probe_reports.c.probe_id.in_(probes[start : start + _QUERY_CHUNK]),
+                )
+                for raw in (await session.execute(query)).mappings():
+                    record = _row_attribution(raw)
+                    result[(record.bad_case_id, record.probe_id)] = record
+        return result
+
+    async def _freeze_output(
+        self,
+        session: AsyncSession,
+        case_id: str,
+        probe_id: str,
+        run_id: str | None,
+        provenance: Mapping[str, Any] | None = None,
+    ) -> None:
+        statement = self._attribution_statement().where(
+            bad_case_analysis.c.bad_case_id == case_id, probe_reports.c.probe_id == probe_id
+        )
+        row = (await session.execute(statement)).mappings().one()
+        await archive_report(session, asdict(_row_attribution(row)), run_id, provenance=provenance)
 
     async def list_clusterable_probes(
         self,
@@ -1004,7 +1060,8 @@ class AttributionRepository:
             self._attribution_statement()
             .join(
                 evolution_run_candidates,
-                evolution_run_candidates.c.probe_id == probe_reports.c.probe_id,
+                (evolution_run_candidates.c.probe_id == probe_reports.c.probe_id)
+                & (evolution_run_candidates.c.bad_case_id == bad_case_analysis.c.bad_case_id),
             )
             .where(evolution_run_candidates.c.run_id == run_id)
             .order_by(probe_reports.c.updated_at.desc(), probe_reports.c.probe_id)
@@ -1019,6 +1076,8 @@ class AttributionRepository:
         case_id: str,
         offset: int = 0,
         limit: int = 100,
+        *,
+        workspace_id: str | None = None,
     ) -> tuple[AttributionRecord, ...]:
         """Return one case's attributions in stable newest-first page order."""
         statement = (
@@ -1028,6 +1087,8 @@ class AttributionRepository:
             .offset(offset)
             .limit(limit)
         )
+        if workspace_id:
+            statement = statement.where(probe_reports.c.workspace_id == workspace_id)
         async with self._database.session() as session:
             rows = (await session.execute(statement)).mappings().all()
         return tuple(_row_attribution(row) for row in rows)
@@ -1055,7 +1116,7 @@ class AttributionRepository:
         return {session_id: tuple(probe_ids) for session_id, probe_ids in grouped.items()}
 
     @read_only_guard("bad_case_analysis,probe_reports")
-    async def count_links(self, case_id: str) -> int:
+    async def count_links(self, case_id: str, *, workspace_id: str | None = None) -> int:
         """Count linked attributions, the pagination total rather than objects.
 
         Legacy rows without a probe cannot be projected as an ``AttributionItem``
@@ -1067,12 +1128,17 @@ class AttributionRepository:
             .select_from(self._attribution_join())
             .where(bad_case_analysis.c.bad_case_id == case_id)
         )
+        if workspace_id:
+            statement = statement.where(probe_reports.c.workspace_id == workspace_id)
         async with self._database.session() as session:
             return int((await session.execute(statement)).scalar_one())
 
     async def latest_candidate_trigger(
         self,
         probe_id: str,
+        *,
+        case_id: str | None = None,
+        workspace_id: str | None = None,
     ) -> CandidateTriggerRecord | None:
         """Return the newest run candidate that pointed at one attribution.
 
@@ -1080,34 +1146,11 @@ class AttributionRepository:
         compare ``(tree_index, event_index)`` when wall-clock times are not
         available on both sides. Candidates without a probe never match.
         """
-        object_agent = aliased(agents)
-        case_agent = aliased(agents)
-        statement = (
-            select(
-                evolution_run_candidates.c.order_state,
-                evolution_run_candidates.c.object_trigger_at,
-                evolution_run_candidates.c.case_trigger_at,
-                object_agent.c.tree_index.label("object_tree_index"),
-                evolution_run_candidates.c.object_trigger_event_index,
-                case_agent.c.tree_index.label("case_tree_index"),
-                evolution_run_candidates.c.case_trigger_event_index,
-            )
-            .select_from(
-                evolution_run_candidates.outerjoin(
-                    object_agent,
-                    object_agent.c.id == evolution_run_candidates.c.object_trigger_agent_id,
-                ).outerjoin(
-                    case_agent,
-                    case_agent.c.id == evolution_run_candidates.c.case_trigger_agent_id,
-                ),
-            )
-            .where(evolution_run_candidates.c.probe_id == probe_id)
-            .order_by(
-                evolution_run_candidates.c.created_at.desc(),
-                evolution_run_candidates.c.id.desc(),
-            )
-            .limit(1)
-        )
+        statement = candidate_evidence().where(evolution_run_candidates.c.probe_id == probe_id)
+        if case_id:
+            statement = statement.where(evolution_run_candidates.c.bad_case_id == case_id)
+        if workspace_id:
+            statement = statement.where(evolution_run_candidates.c.workspace_id == workspace_id)
         async with self._database.session() as session:
             row = (await session.execute(statement)).mappings().one_or_none()
         if row is None:
@@ -1163,6 +1206,16 @@ class AttributionRepository:
         )
         async with self._database.session() as session:
             row = (await session.execute(statement)).mappings().one_or_none()
+        return _row_attribution(row) if row is not None else None
+
+    async def record_in(
+        self, session: AsyncSession, case_id: str, probe: str
+    ) -> AttributionRecord | None:
+        """Read a report on the caller's transaction when validating a feedback revision."""
+        query = self._attribution_statement().where(
+            bad_case_analysis.c.bad_case_id == case_id, probe_reports.c.probe_id == probe
+        )
+        row = (await session.execute(query)).mappings().one_or_none()
         return _row_attribution(row) if row is not None else None
 
     def _attribution_join(self) -> Any:

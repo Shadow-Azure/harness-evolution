@@ -168,6 +168,7 @@ const attributionDetailQuery = useAttribution(
   workspaceId,
   computed(() => selectedBadCaseId.value),
   computed(() => effectiveAttributionId.value),
+  () => requestedAttributionId.value === effectiveAttributionId.value && typeof route.query.revision === "string" ? route.query.revision : null,
 );
 const canStart = computed(() =>
   canManageWorkspace(auth.workspaceById(workspaceId.value)?.role),

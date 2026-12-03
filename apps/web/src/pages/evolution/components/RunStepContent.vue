@@ -102,6 +102,7 @@ defineEmits<{
   />
   <StepFinal
     v-else-if="step?.key === 'final'"
+    :empty-review="run.attributionReview?.phase === 'empty'"
     :step="step"
     :target-version="run.target.version"
     :push-status="run.workspace.pushStatus"

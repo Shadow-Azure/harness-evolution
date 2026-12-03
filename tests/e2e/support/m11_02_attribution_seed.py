@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
@@ -18,6 +19,10 @@ from pydantic import SecretStr
 from sqlalchemy import select
 
 from app.config import DatabaseDialect, Settings
+from app.db.crud.attributions import AttributionRepository
+from app.db.crud.report_snapshots import archive_report
+from app.db.crud.attribution_reviews import AttributionReviewRepository
+from app.db.models.evolution import evolution_runs, evolution_run_candidates
 from app.db.crud.fixtures import ensure_fixture_external_tables
 from app.db.factory import create_database
 from app.db.migrate import upgrade_database
@@ -132,8 +137,7 @@ async def _seed(data_dir: Path, case_id: str, session_id: str) -> int:
                     conclusion="attributed",
                     confidence=0.68,
                     description=(
-                        "知识库条目缺少目标文件约束，归因到 project-knowledge"
-                        " 的未固定版本。"
+                        "知识库条目缺少目标文件约束，归因到 project-knowledge 的未固定版本。"
                     ),
                     analysis=(
                         "1. 检索命中的知识条目没有固定版本。\n"
@@ -169,6 +173,49 @@ async def _seed(data_dir: Path, case_id: str, session_id: str) -> int:
                         updated_at=row["updated_at"],
                     ),
                 )
+            run_id = "e2e-attribution-feedback-review"
+            now = datetime(2026, 10, 20, 12, tzinfo=SHANGHAI)
+            await session.execute(
+                evolution_runs.insert().values(
+                    id=run_id,
+                    workspace_id=workspace_id,
+                    title="归因反馈复核",
+                    mode="cluster_only",
+                    engine_key="cluster_only",
+                    eval_config={},
+                    target_type="skill",
+                    target_name="checklist-skill",
+                    target_version="v2.0.0",
+                    repo_url="https://example.invalid/skill.git",
+                    sub_dir="skills/checklist",
+                    status="preparing",
+                    progress_unit=3,
+                    stats={"attributionReview": {"phase": "preparing"}},
+                    attribution_engine="rule-v1",
+                    created_at=now,
+                )
+            )
+            await session.execute(
+                evolution_run_candidates.insert().values(
+                    id="e2e-feedback-candidate",
+                    run_id=run_id,
+                    workspace_id=workspace_id,
+                    session_id=session_id,
+                    bad_case_id=case_id,
+                    included=True,
+                    included_reason="self_report",
+                    order_state="unknown",
+                    created_at=now,
+                    is_cached=True,
+                    probe_id="probe-m11-02-0001",
+                )
+            )
+            record = await AttributionRepository(database).record_in(
+                session, case_id, "probe-m11-02-0001"
+            )
+            assert record is not None
+            await archive_report(session, asdict(record), run_id)
+        await AttributionReviewRepository(database).open_review(workspace_id, run_id)
         return len(rows)
     finally:
         await database.dispose()

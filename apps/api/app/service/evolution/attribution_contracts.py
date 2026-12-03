@@ -62,6 +62,7 @@ class AttributionAnalysis(IdentityModel):
 class AttributionReportV2(IdentityModel):
     """Structured V2 payload stored beside legacy report text columns."""
 
+    output_id: str | None = None
     source_report: dict[str, object] | None = None
     schema_version: Literal["probe-report/v2"] = REPORT_SCHEMA_VERSION
     target: AttributionTargetRef
