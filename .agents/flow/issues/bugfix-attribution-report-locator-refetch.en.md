@@ -6,7 +6,7 @@ English | [中文](bugfix-attribution-report-locator-refetch.md)
 
 ```yaml flow
 kind: issue
-id: bugfix-97
+id: bugfix-98
 milestone: bugfix
 depends:
   - bugfix-86

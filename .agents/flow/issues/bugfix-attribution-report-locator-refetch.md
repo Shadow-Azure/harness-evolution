@@ -6,7 +6,7 @@ This is by an automated agent, not a human.
 
 ```yaml flow
 kind: issue
-id: bugfix-97
+id: bugfix-98
 milestone: bugfix
 depends:
   - bugfix-86
