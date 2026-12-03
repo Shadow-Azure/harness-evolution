@@ -19,6 +19,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.db.base import Database
 from app.db.crud.bad_case_sync import BadCaseRootSyncRow, _to_row
+from app.db.crud.candidate_sources import ReportSourceFilter, report_label_expression
 from app.db.crud.read_scope import WorkspaceReadScope
 from app.db.external_contract import read_only_guard
 from app.db.models.domain import (
@@ -353,6 +354,38 @@ class OverviewRepository:
         ]
 
     @read_only_guard("bad_cases", strict=False)
+    async def case_labels(
+        self,
+        *,
+        workspace_id: str,
+        start: date | None,
+        end: date | None,
+        objects: tuple[str, ...],
+        bad_case_type: BadCaseTypeFilter,
+        source: ReportSourceFilter | None,
+    ) -> list[tuple[str | None, int]]:
+        """Count available labels across all pages before applying the preview label selection."""
+        if not await self._cases_available():
+            return []
+        conditions = _case_conditions(
+            workspace_id=workspace_id,
+            start=start,
+            end=end,
+            objects=objects,
+            bad_case_type=bad_case_type,
+        )
+        async with self._database.session() as session:
+            label = report_label_expression(session)
+            if source is not None:
+                conditions.append(source.condition(session, with_labels=False))
+            statement = select(label, func.count()).where(*conditions).group_by(label)
+            rows = (await session.execute(statement)).all()
+        return sorted(
+            [(str(value) if value is not None else None, _count(count)) for value, count in rows],
+            key=lambda row: (row[0] is None, row[0] or ""),
+        )
+
+    @read_only_guard("bad_cases", strict=False)
     async def count_cases(
         self,
         *,
@@ -361,6 +394,7 @@ class OverviewRepository:
         end: date | None,
         objects: tuple[str, ...],
         bad_case_type: BadCaseTypeFilter,
+        source: ReportSourceFilter | None = None,
     ) -> int:
         """Count every case matching the filters without applying the page bounds."""
         if not await self._cases_available():
@@ -379,6 +413,8 @@ class OverviewRepository:
             )
         )
         async with self._database.session() as session:
+            if source is not None:
+                statement = statement.where(source.condition(session))
             return int((await session.execute(statement)).scalar_one())
 
     @read_only_guard("bad_cases", strict=False)
@@ -392,6 +428,7 @@ class OverviewRepository:
         bad_case_type: BadCaseTypeFilter,
         page: int,
         page_size: int,
+        source: ReportSourceFilter | None = None,
     ) -> list[BadCasePageRow]:
         """Return one page ordered by ``created_at DESC, bad_case_id ASC``."""
         if not await self._cases_available():
@@ -420,6 +457,8 @@ class OverviewRepository:
             .limit(page_size)
         )
         async with self._database.session() as session:
+            if source is not None:
+                statement = statement.where(source.condition(session))
             rows = (await session.execute(statement)).mappings().all()
             roots = tuple(dict.fromkeys(str(row["bad_case_session_id"]) for row in rows))
             sync_states: dict[str, BadCaseRootSyncRow] = {}

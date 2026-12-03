@@ -15,7 +15,6 @@ const props = defineProps<{
   window?: { from: string; to: string } | null;
   create?: boolean;
   readonly?: boolean;
-  own?: { objectType?: string | null; objectName?: string | null };
 }>();
 const policy = defineModel<CandidatePolicy>({ required: true });
 const rules = computed(() => policy.value.rules ?? []);
@@ -64,6 +63,7 @@ watch(
   { immediate: true },
 );
 const viewing = ref<SourceRule | null>(null);
+const inspection = ref<{ rule: SourceRule } | null>(null);
 const popup = ref(false);
 const openLabels = ref<SourceRule | null>(null);
 const labelMenuStyle = ref<Record<string, string>>({});
@@ -138,6 +138,10 @@ function view(rule: SourceRule) {
   selectRule(rule);
   closeLabelMenu();
   if (props.create) popup.value = true;
+  else inspection.value = { rule };
+}
+function resetInspection() {
+  inspection.value = null;
 }
 function selectRule(rule: SourceRule) {
   viewing.value = rule;
@@ -187,26 +191,12 @@ onBeforeUnmount(() => {
   document.removeEventListener("pointerdown", closeOnOutsidePointer);
   window.removeEventListener("scroll", closeOnScroll, true);
 });
-function initialView() {
+watch(() => policy.value.mode, () => {
   viewing.value = null;
-  if (props.create) return;
-  if (policy.value.mode !== "default") {
-    if (rules.value[0]) view(rules.value[0]);
-    return;
-  }
-  if (
-    props.own?.objectName &&
-    (props.own.objectType === "agent" || props.own.objectType === "skill")
-  )
-    view({
-      kind: props.own.objectType,
-      name: props.own.objectName,
-      types: ["self"],
-      relation: "any",
-      labels: null,
-    });
-}
-watch(() => policy.value.mode, initialView, { immediate: true });
+  resetInspection();
+  closeLabelMenu();
+  popup.value = false;
+});
 function add() {
   if (policy.value.mode === "default") policy.value.mode = "combined";
   (policy.value.rules ??= []).push({
@@ -218,11 +208,12 @@ function add() {
   });
 }
 function clearView(rule: SourceRule) {
+  if (inspection.value?.rule === rule) resetInspection();
   if (viewing.value === rule) viewing.value = null;
   if (openLabels.value === rule) closeLabelMenu();
 }
 function resetRuleLabels(rule: SourceRule) {
-  clearView(rule);
+  if (openLabels.value === rule) closeLabelMenu();
   rule.labels = null;
 }
 function reportParams(rule: SourceRule, withLabels: boolean): URLSearchParams {
@@ -243,13 +234,13 @@ function reportQuery(rule: SourceRule, withLabels: boolean): string {
   return root.value + "candidate-source-reports?" + reportParams(rule, withLabels);
 }
 const optionsQuery = computed(() => {
-  const rule = viewing.value;
+  const rule = openLabels.value ?? (popup.value ? viewing.value : null);
   if (!rule) return "";
   return reportQuery(rule, false);
 });
 const query = computed(() => {
   const rule = viewing.value;
-  if (!rule || (props.create && !popup.value)) return "";
+  if (!rule || !popup.value) return "";
   if (ruleLabels(rule)?.length === 0) return "";
   const params = reportParams(rule, true);
   params.set("page", String(page.value));
@@ -361,7 +352,7 @@ watch(
         <fieldset
           v-for="(rule, i) in rules"
           :key="i"
-          :class="{ current: viewing === rule }"
+          :class="{ current: inspection?.rule === rule || openLabels === rule || (popup && viewing === rule) }"
         >
           <legend>来源 {{ i + 1 }} · {{ labelTriggerText(rule) }}</legend>
           <button
@@ -538,20 +529,22 @@ watch(
         </fieldset>
       </template>
     </section>
-    <component
-      :is="create ? ElDialog : 'section'"
-      v-if="!create || popup"
-      v-bind="
-        create
-          ? {
-            modelValue: popup,
-            title: '查看 badcase',
-            appendToBody: true,
-            width: 'min(560px, 94vw)',
-          }
-          : {}
-      "
-      @close="popup = false"
+    <div
+      v-if="!create"
+      class="case-overview"
+    >
+      <slot
+        name="reports"
+        :inspection="inspection"
+        :reset="resetInspection"
+      />
+    </div>
+    <ElDialog
+      v-else-if="popup"
+      v-model="popup"
+      title="查看 badcase"
+      append-to-body
+      width="min(560px, 94vw)"
     >
       <section class="reports">
         <header>
@@ -637,13 +630,13 @@ watch(
           </p>
         </template>
       </section>
-    </component>
+    </ElDialog>
   </div>
 </template>
 <style scoped>
 .candidate-layout {
   display: grid;
-  grid-template-columns: minmax(325px, 2fr) minmax(0, 3fr);
+  grid-template-columns: clamp(320px, 28%, 405px) minmax(0, 1fr);
   height: 100%;
 }
 .candidate-layout.single {
@@ -653,12 +646,13 @@ watch(
 .candidate-layout:not(.single) > * {
   overflow-y: auto;
   min-height: 0;
+  min-width: 0;
 }
-.candidate-layout:not(.single) > .editor,
-.candidate-layout:not(.single) > section > .reports {
+.candidate-layout:not(.single) > .editor {
   padding: 18px 24px;
 }
-.candidate-layout:not(.single) > section:has(> .reports) {
+.case-overview {
+  padding: 18px 16px;
   border-left: 1px solid var(--border);
   background: var(--bg-panel);
 }
@@ -935,6 +929,12 @@ fieldset select {
 @media (max-width: 720px) {
   .candidate-layout {
     display: block;
+    height: auto;
+  }
+  .case-overview {
+    padding: 14px;
+    border-left: 0;
+    border-top: 1px solid var(--border);
   }
   .reports {
     margin-top: 12px;

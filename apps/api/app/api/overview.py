@@ -11,8 +11,10 @@ from starlette.responses import Response
 
 from app.api.deps import require_workspace_role
 from app.api.security import BEARER_AUTH
+from app.db.crud.candidate_sources import ReportSourceFilter
 from app.db.crud.overview import BadCaseTypeFilter
 from app.errors import AppError, ErrorCode, ErrorResponse
+from app.service.evolution.candidate_policy import SourceKind
 from app.service.overview.schemas import (
     OverviewBadCaseListResponse,
     OverviewSummary,
@@ -347,8 +349,29 @@ async def get_overview_sources(
     )
 
 
+def report_source_filter(
+    kind: Annotated[SourceKind | None, Query(alias="sourceKind")] = None,
+    name: Annotated[str | None, Query(alias="sourceName", min_length=1, max_length=128)] = None,
+    labels: Annotated[
+        list[str] | None, Query(description="Labels selected on the source rule.")
+    ] = None,
+    unlabelled: Annotated[bool, Query(description="Include reports without a label.")] = False,
+) -> ReportSourceFilter | None:
+    """An optional exact reporting identity, including names containing commas."""
+    if (kind is None) != (name is None):
+        raise AppError(
+            status_code=422,
+            code=ErrorCode.VALIDATION_INVALID,
+            message="按来源规则筛选时需同时指定 sourceKind 和 sourceName",
+        )
+    if kind is None and not labels and not unlabelled:
+        return None
+    return ReportSourceFilter(kind, name, tuple(labels or ()), unlabelled)
+
+
 @router.get(
     "/bad-cases",
+    response_model_exclude_unset=True,
     dependencies=[Security(BEARER_AUTH)],
     responses=WORKSPACE_READ_RESPONSES,
 )
@@ -356,6 +379,7 @@ async def list_workspace_bad_cases(
     wid: WorkspaceId,
     request: Request,
     access: Annotated[WorkspaceAccess, Depends(require_workspace_role("viewer"))],
+    source: Annotated[ReportSourceFilter | None, Depends(report_source_filter)],
     date_from: WindowFrom = None,
     date_to: WindowTo = None,
     range_days: RangeDays = None,
@@ -364,6 +388,7 @@ async def list_workspace_bad_cases(
     page: PageNumber = 1,
     page_size: PageSize = 8,
     all_time: AllTimeQuery = False,
+    include_labels: Annotated[bool, Query(alias="includeLabels")] = False,
 ) -> OverviewBadCaseListResponse:
     """Return one filtered page of this workspace's reported cases."""
     return await overview_from(request).list_cases(
@@ -379,6 +404,8 @@ async def list_workspace_bad_cases(
             page=page,
             page_size=page_size,
             all_time=all_time,
+            source=source,
+            include_labels=include_labels,
         ),
     )
 
