@@ -146,6 +146,7 @@ describe("attribution job observability", () => {
       conclusion,
       category,
       attributionId: `report-${index}`,
+      excluded: false,
       badCaseId: `case-${index}`,
       sessionId: "session-1",
       description: "合成报告",

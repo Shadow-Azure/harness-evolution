@@ -10,6 +10,7 @@ from typing import Any, Literal, Protocol, cast
 from pydantic import Field
 
 from app.db.models.evolution import EvolutionRunSummaryRecord
+from app.service.bad_cases.feedback_schemas import AttributionReview
 from app.service.evolution.control import EvolutionRunControl, control_view
 from app.service.evolution.state import (
     PREPARE_COMPLETE_UNIT,
@@ -174,6 +175,7 @@ class EvolutionRunCard(EvolutionRunControl):
     progress: EvolutionRunProgress
     final: EvolutionRunFinal | None
     degraded: bool = False
+    attribution_review: AttributionReview | None = None
 
 
 class EvolutionRunWorkspace(IdentityModel):
@@ -448,6 +450,7 @@ def _card(summary: EvolutionRunSummaryRecord) -> EvolutionRunCard:
         progress=_progress(summary),
         final=_final(summary),
         degraded=_has_degraded_clusters(summary.run.stats),
+        attribution_review=summary.run.stats.get("attributionReview"),
     )
 
 

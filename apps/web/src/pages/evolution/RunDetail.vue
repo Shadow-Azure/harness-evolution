@@ -322,6 +322,8 @@ function refreshClustersStep(): void {
 const statusLabel = computed(() => {
   if (run.value?.controlState === "paused") return "已暂停";
   if (run.value?.controlState === "pause_requested") return "暂停中";
+  if (run.value?.attributionReview?.phase === "review") return "待人工复核 · 对象归因";
+  if (run.value?.attributionReview?.phase === "empty") return "已完成 · 复核名单为空";
   switch (run.value?.status) {
     case "preparing":
       return "准备中";

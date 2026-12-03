@@ -154,12 +154,14 @@ export function useAttributions(
  * @param workspaceId Workspace route identifier; keeps the cache space-local.
  * @param badCaseId Owning problem identifier.
  * @param attributionId Reactive selected attribution, or null.
+ * @param revision Optional immutable version pinned by a run deep link.
  * @returns Complete attribution detail with trigger evidence.
  */
 export function useAttribution(
   workspaceId: MaybeRefOrGetter<string>,
   badCaseId: Ref<string | null>,
   attributionId: Ref<string | null>,
+  revision: MaybeRefOrGetter<string | null> = null,
 ) {
   return useQuery({
     enabled: computed(
@@ -169,17 +171,14 @@ export function useAttribution(
         toValue(workspaceId).length > 0,
     ),
     queryKey: computed(() =>
-      queryKeys.attribution(
-        toValue(workspaceId),
-        badCaseId.value ?? "empty",
-        attributionId.value ?? "empty",
-      ),
+      [...queryKeys.attribution(toValue(workspaceId), badCaseId.value ?? "empty", attributionId.value ?? "empty"), toValue(revision)],
     ),
     queryFn: () =>
       getAttribution(
         toValue(workspaceId),
         badCaseId.value as string,
         attributionId.value as string,
+        toValue(revision),
       ),
     retry: false,
   });

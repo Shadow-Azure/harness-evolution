@@ -1010,6 +1010,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workspaces/{wid}/attribution-feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Write Attribution Feedback
+         * @description Save this viewer's judgment on the exact workspace report version.
+         */
+        put: operations["write_attribution_feedback_api_workspaces__wid__attribution_feedback_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workspaces/{wid}/attribution-skill-packages": {
         parameters: {
             query?: never;
@@ -1661,6 +1681,26 @@ export interface paths {
          * @description Retry only unfinished cases of one failed attribution batch.
          */
         post: operations["retry_attribution_job_api_workspaces__wid__evolution_runs__run_id__attribution_jobs__job_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspaces/{wid}/evolution/runs/{run_id}/attribution-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update Attribution Review
+         * @description Restore one input or freeze the list and schedule its durable continuation.
+         */
+        post: operations["update_attribution_review_api_workspaces__wid__evolution_runs__run_id__attribution_review_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2332,6 +2372,7 @@ export interface components {
             executionManifest?: components["schemas"]["AttributionExecutionManifest"] | null;
             /** Executionmanifesthash */
             executionManifestHash?: string | null;
+            feedback?: components["schemas"]["ReportFeedback"] | null;
             /** Iscached */
             isCached: boolean;
             /** Memberid */
@@ -2356,12 +2397,16 @@ export interface components {
             /** Reasoning */
             reasoning: string;
             report?: components["schemas"]["AttributionReportV2"] | null;
+            /** Reportrevision */
+            reportRevision?: string | null;
             /** Reportschemaversion */
             reportSchemaVersion?: string | null;
             /** Reusedcount */
             reusedCount: number;
             /** Runid */
             runId?: string | null;
+            /** Skillkey */
+            skillKey?: string | null;
             triggerCompare: components["schemas"]["AttributionTriggerCompare"];
             /**
              * Updatedat
@@ -2795,6 +2840,8 @@ export interface components {
             /** Evidence */
             evidence?: components["schemas"]["AttributionEvidence"][];
             introductionPoint?: components["schemas"]["AttributionPoint"] | null;
+            /** Outputid */
+            outputId?: string | null;
             /**
              * Schemaversion
              * @default probe-report/v2
@@ -2810,6 +2857,29 @@ export interface components {
             target: components["schemas"]["AttributionTargetRef"];
             /** Warnings */
             warnings?: string[];
+        };
+        /** AttributionReview */
+        AttributionReview: {
+            /**
+             * Excluded
+             * @default 0
+             */
+            excluded: number;
+            /**
+             * Included
+             * @default 0
+             */
+            included: number;
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "preparing" | "review" | "frozen" | "empty";
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
         };
         /**
          * AttributionRollbackWrite
@@ -3620,6 +3690,7 @@ export interface components {
          * @description One complete run-list card contract.
          */
         EvolutionRunCard: {
+            attributionReview?: components["schemas"]["AttributionReview"] | null;
             /** Cacheenabled */
             cacheEnabled: boolean;
             /**
@@ -3721,6 +3792,7 @@ export interface components {
          * @description Complete shell consumed by the seven-step run-detail page.
          */
         EvolutionRunDetail: {
+            attributionReview?: components["schemas"]["AttributionReview"] | null;
             attributionSkill: components["schemas"]["EvolutionRunAttributionSkill"] | null;
             /** Blockedstage */
             blockedStage: ("patch" | "push" | "eval" | "attribution") | null;
@@ -4398,6 +4470,77 @@ export interface components {
             /** Validationprojectid */
             validationProjectId: string;
         };
+        /** FeedbackNotes */
+        FeedbackNotes: {
+            /** Category */
+            category?: ("model" | "prompt" | "error" | "flow" | "context") | null;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /** Expected */
+            expected?: ("attributed" | "non_target" | "inconclusive") | null;
+            /** Reasons */
+            reasons?: ("target_correct" | "evidence_sufficient" | "reasoning_clear" | "wrong_target" | "wrong_category" | "unsupported_evidence" | "faulty_reasoning")[];
+        };
+        /**
+         * FeedbackReceipt
+         * @description Personal feedback plus the outcome of an optional run-only change.
+         */
+        FeedbackReceipt: {
+            /** Category */
+            category?: ("model" | "prompt" | "error" | "flow" | "context") | null;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /** Expected */
+            expected?: ("attributed" | "non_target" | "inconclusive") | null;
+            /** Inputchange */
+            inputChange?: ("excluded" | "locked") | null;
+            /** Reasons */
+            reasons?: ("target_correct" | "evidence_sufficient" | "reasoning_clear" | "wrong_target" | "wrong_category" | "unsupported_evidence" | "faulty_reasoning")[];
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
+            /** Vote */
+            vote?: ("up" | "down") | null;
+        };
+        /** FeedbackWrite */
+        FeedbackWrite: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "vote" | "annotate" | "withdraw";
+            /** Attributionid */
+            attributionId: string;
+            /** Badcaseid */
+            badCaseId: string;
+            /**
+             * Exclude
+             * @default false
+             */
+            exclude: boolean;
+            notes?: components["schemas"]["FeedbackNotes"] | null;
+            /** Reportrevision */
+            reportRevision: string;
+            /** Reviewversion */
+            reviewVersion?: number | null;
+            /** Runid */
+            runId?: string | null;
+            /** Version */
+            version: number;
+            /**
+             * Vote
+             * @enum {string}
+             */
+            vote: "up" | "down";
+        };
         /**
          * GoldenExpected
          * @description Expected semantic outcome and verifiable evidence constraints.
@@ -4928,6 +5071,8 @@ export interface components {
              */
             pageSize: number;
             policy?: components["schemas"]["PotentialPolicy"] | null;
+            /** Reviewbeforeclustering */
+            reviewBeforeClustering?: boolean | null;
             /**
              * Targetid
              * @description Deprecated alias for evolutionObjectId, kept for one release.
@@ -5072,6 +5217,39 @@ export interface components {
              * @description Root session ids to unwaive before the next replay batch.
              */
             rootIds: string[];
+        };
+        /** ReportFeedback */
+        ReportFeedback: {
+            /** Category */
+            category?: ("model" | "prompt" | "error" | "flow" | "context") | null;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /** Expected */
+            expected?: ("attributed" | "non_target" | "inconclusive") | null;
+            /** Reasons */
+            reasons?: ("target_correct" | "evidence_sufficient" | "reasoning_clear" | "wrong_target" | "wrong_category" | "unsupported_evidence" | "faulty_reasoning")[];
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
+            /** Vote */
+            vote?: ("up" | "down") | null;
+        };
+        /** ReviewWrite */
+        ReviewWrite: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "confirm" | "restore";
+            /** Reportrevision */
+            reportRevision?: string | null;
+            /** Version */
+            version: number;
         };
         /**
          * RunAccepted
@@ -5733,6 +5911,7 @@ export interface components {
          * @description Attribution summary plus one row per included case.
          */
         StepAttributionPayload: {
+            review?: components["schemas"]["AttributionReview"] | null;
             /** Rows */
             rows: components["schemas"]["StepAttributionRow"][];
             summary: components["schemas"]["StepAttributionSummary"];
@@ -5758,12 +5937,26 @@ export interface components {
             confidence: number | null;
             /** Description */
             description: string;
+            /**
+             * Excluded
+             * @default false
+             */
+            excluded: boolean;
+            feedback?: components["schemas"]["ReportFeedback"] | null;
             /** Memberid */
             memberId?: string | null;
             /** Membername */
             memberName?: string | null;
+            /** Objectname */
+            objectName?: string | null;
+            /** Objectversion */
+            objectVersion?: string | null;
+            /** Reportrevision */
+            reportRevision?: string | null;
             /** Sessionid */
             sessionId: string;
+            /** Skillkey */
+            skillKey?: string | null;
             /**
              * Source
              * @enum {string}
@@ -10065,6 +10258,68 @@ export interface operations {
             };
         };
     };
+    write_attribution_feedback_api_workspaces__wid__attribution_feedback_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackReceipt"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_attribution_skill_packages_api_workspaces__wid__attribution_skill_packages_get: {
         parameters: {
             query?: never;
@@ -10861,7 +11116,9 @@ export interface operations {
     };
     get_workspace_case_attribution_api_workspaces__wid__bad_cases__badCaseId__attributions__attributionId__get: {
         parameters: {
-            query?: never;
+            query?: {
+                revision?: string | null;
+            };
             header?: never;
             path: {
                 wid: string;
@@ -12661,6 +12918,78 @@ export interface operations {
             };
             /** @description Run is unknown, out of workspace, or step not reached */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_attribution_review_api_workspaces__wid__evolution_runs__run_id__attribution_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wid: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttributionReview"];
+                };
+            };
+            /** @description Authentication is required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Password change is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Run is unknown, out of workspace, or step not reached */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

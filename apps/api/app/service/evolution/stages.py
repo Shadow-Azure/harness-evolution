@@ -10,15 +10,18 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import asdict
 from datetime import date, datetime
 from typing import Any, Literal, cast
 
 from pydantic import Field
 
+from app.db.crud.attribution_reviews import AttributionReviewRepository, archived_record
 from app.db.crud.attributions import AttributionRecord, EvolutionRunCandidateRepository
 from app.db.crud.bad_cases import BadCaseRepository
 from app.db.crud.evolution import EvolutionRepository
 from app.db.crud.probe_query import ProbeHitRow, ProbeQueryRepository
+from app.db.crud.report_snapshots import revision_of
 from app.db.models.evolution import (
     EvolutionRoundRecord,
     EvolutionRunCandidateRecord,
@@ -26,6 +29,7 @@ from app.db.models.evolution import (
     ProbeClusterRecord,
 )
 from app.errors import AppError, ErrorCode
+from app.service.bad_cases.feedback_schemas import AttributionReview, ReportFeedback
 from app.service.evolution.attribution_contracts import AttributionConclusion
 from app.service.evolution.patch_source import PatchBundle
 from app.service.evolution.potential import (
@@ -218,12 +222,20 @@ class StepAttributionRow(IdentityModel):
     member_id: str | None = None
     member_name: str | None = None
 
+    report_revision: str | None = None
+    feedback: ReportFeedback | None = None
+    excluded: bool = False
+    object_name: str | None = None
+    object_version: str | None = None
+    skill_key: str | None = None
+
 
 class StepAttributionPayload(IdentityModel):
     """Attribution summary plus one row per included case."""
 
     summary: StepAttributionSummary
     rows: list[StepAttributionRow]
+    review: AttributionReview | None = None
 
 
 class StepClusterCase(IdentityModel):
@@ -508,6 +520,7 @@ class EvolutionStageService:
         candidates: EvolutionRunCandidateRepository,
         attributions: Any,
         bad_cases: BadCaseRepository,
+        reviews: AttributionReviewRepository | None = None,
     ) -> None:
         """Bind the run, probe, candidate, attribution, and bad-case readers."""
         self._runs = runs
@@ -515,6 +528,7 @@ class EvolutionStageService:
         self._candidates = candidates
         self._attributions = attributions
         self._bad_cases = bad_cases
+        self._reviews = reviews
 
     async def step(
         self,
@@ -522,6 +536,7 @@ class EvolutionStageService:
         key: StepKey,
         *,
         workspace_ids: Sequence[str] | None = None,
+        viewer: str | None = None,
         page: int = 1,
         page_size: int | None = None,
     ) -> EvolutionStep:
@@ -552,7 +567,15 @@ class EvolutionStageService:
                 details={"key": key},
             ) from exc
         facts = await self._facts(run, clusters)
-        return await self.build_step_payload(facts, key, page=page, page_size=page_size)
+        result = await self.build_step_payload(facts, key, page=page, page_size=page_size)
+        if viewer and self._reviews and isinstance(result, EvolutionStepAttribution):
+            rows = result.payload.rows
+            personal = await self._reviews.personal(
+                viewer, [r.report_revision for r in rows if r.report_revision]
+            )
+            for row in rows:
+                row.feedback = personal.get(row.report_revision or "")
+        return result
 
     async def _facts(
         self,
@@ -736,7 +759,31 @@ class EvolutionStageService:
 
     async def _attribution(self, facts: _RunFacts) -> EvolutionStepAttribution:
         """Assemble per-case attribution conclusions and their counts."""
-        rows = _legacy_attribution_rows(facts) if facts.legacy else _v2_attribution_rows(facts)
+        exclusions: dict[str, bool] = {}
+        if self._reviews and not facts.legacy:
+            frozen = await self._reviews.inputs(facts.run.id)
+            reports = facts.attribution_by_case
+            for item in frozen:
+                reports[item["bad_case_id"]] = archived_record(item["record"])
+                exclusions[item["bad_case_id"]] = item["excluded"]
+            rows = _v2_attribution_rows(facts, reports)
+            for row in rows:
+                row.excluded = exclusions.get(row.bad_case_id, False)
+        elif facts.legacy:
+            rows = _legacy_attribution_rows(facts)
+            if self._reviews:
+                linked = await self._reviews.reports.records_for_probes(
+                    facts.run.workspace_id, [r.attribution_id for r in rows]
+                )
+                for row in rows:
+                    record = linked.get((row.bad_case_id, row.attribution_id))
+                    if record:
+                        row.report_revision = revision_of(asdict(record))
+                        row.object_name = record.probe_object
+                        row.object_version = record.object_version
+                        row.skill_key = record.attribution_skill_name
+        else:
+            rows = _v2_attribution_rows(facts)
         potential = len(rows) if facts.legacy else sum(case.included for case in facts.candidates)
         reused = sum(1 for row in rows if row.source == "cached")
         non_target = sum(
@@ -745,6 +792,7 @@ class EvolutionStageService:
         return EvolutionStepAttribution(
             **self._shell(facts, "attribution", detail=f"{len(rows)} 条"),
             payload=StepAttributionPayload(
+                review=(facts.run.stats or {}).get("attributionReview"),
                 summary=StepAttributionSummary(
                     potential=potential,
                     reused=reused,
@@ -1037,9 +1085,11 @@ def _legacy_potential_rows(facts: _RunFacts) -> list[StepPotentialRow]:
     return rows
 
 
-def _v2_attribution_rows(facts: _RunFacts) -> list[StepAttributionRow]:
+def _v2_attribution_rows(
+    facts: _RunFacts, reports: dict[str, AttributionRecord] | None = None
+) -> list[StepAttributionRow]:
     """Map candidates and their primary attribution to step-4 rows."""
-    primary = facts.attribution_by_case
+    primary = reports if reports is not None else facts.attribution_by_case
     rows: list[StepAttributionRow] = []
     for candidate in facts.candidates:
         if not candidate.included or candidate.probe_id is None:
@@ -1057,6 +1107,10 @@ def _v2_attribution_rows(facts: _RunFacts) -> list[StepAttributionRow]:
                 bad_case_id=candidate.bad_case_id,
                 session_id=candidate.session_id,
                 attribution_id=record.probe_id,
+                report_revision=revision_of(asdict(record)),
+                object_name=record.probe_object,
+                object_version=record.object_version,
+                skill_key=record.attribution_skill_name,
                 category=category,
                 conclusion=cast(AttributionConclusion, record.conclusion),
                 description=record.probe_description,
