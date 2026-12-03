@@ -550,7 +550,7 @@ async def test_cancel_blocked_runs_releases_only_last_target(scope: ScopeEnviron
         )
         for index in range(2):
             values = _run_values(f"cancel-{index}", scope.workspace_a, status="blocked")
-            values["target_config_id"] = target
+            values["evolution_object_id"] = target
             await session.execute(insert(evolution_runs).values(**values))
     for index in range(2):
         path = f"{base}/runs/cancel-{index}"
@@ -594,7 +594,7 @@ async def test_local_writer_holds_target_until_thread_exits(
             insert(evolution_targets).values(**_target_values(target, scope.workspace_a))
         )
         values = _run_values(run, scope.workspace_a, status="blocked")
-        values["target_config_id"] = target
+        values["evolution_object_id"] = target
         await session.execute(insert(evolution_runs).values(**values))
     service = LocalAttribution(
         Mock(attribution_package_dir=tmp_path),

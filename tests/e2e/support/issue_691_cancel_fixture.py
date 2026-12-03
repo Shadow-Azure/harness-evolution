@@ -22,7 +22,7 @@ async def main():
             ))
             await session.execute(update(evolution_runs).where(
                 evolution_runs.c.id=="run-v2-blocked-attribution"
-            ).values(target_config_id="cancel-target-691", title="取消冒烟 · 阻塞运行", next_retry_at=None))
+            ).values(evolution_object_id="cancel-target-691", title="取消冒烟 · 阻塞运行", next_retry_at=None))
     finally:
         await database.dispose()
 
