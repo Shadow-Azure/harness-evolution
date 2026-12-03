@@ -6463,6 +6463,21 @@
             "title": "Items",
             "type": "array"
           },
+          "labelCounts": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SourceLabelCount"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Label counts for the reporter and type, before label filtering or paging.",
+            "title": "Labelcounts"
+          },
           "page": {
             "minimum": 1.0,
             "title": "Page",
@@ -17771,6 +17786,87 @@
               "default": false,
               "description": "Return every reported case regardless of date; the list's empty date filter sends this, and any from/to/range is then ignored.",
               "title": "Alltime",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeLabels",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Includelabels",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sourceKind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "skill",
+                    "agent"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sourcekind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sourceName",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sourcename"
+            }
+          },
+          {
+            "description": "Labels selected on the source rule.",
+            "in": "query",
+            "name": "labels",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Labels selected on the source rule.",
+              "title": "Labels"
+            }
+          },
+          {
+            "description": "Include reports without a label.",
+            "in": "query",
+            "name": "unlabelled",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Include reports without a label.",
+              "title": "Unlabelled",
               "type": "boolean"
             }
           }

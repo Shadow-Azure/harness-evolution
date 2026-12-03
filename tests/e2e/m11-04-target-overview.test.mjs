@@ -189,6 +189,21 @@ async function setControl(page, selector, value) {
   );
 }
 
+async function selectSourceOnLastCard(page, sourceName) {
+  const card = ".candidate-layout fieldset:last-of-type";
+  await click(page, `${card} .el-select__wrapper`);
+  await waitForDocument(page.session, `(() => {
+    const input = document.querySelector("${card} input[aria-controls]");
+    const menu = document.getElementById(input?.getAttribute("aria-controls"));
+    const option = [...(menu?.querySelectorAll('[role="option"]') ?? [])].find(el =>
+      el.querySelector(".source-option span")?.textContent.trim() === ${JSON.stringify(sourceName)}
+    );
+    if (!option?.getBoundingClientRect().height) return false;
+    option.click();
+    return true;
+  })()`, `select reported source ${sourceName}`);
+}
+
 async function navigateTargets(page, wid = workspaceId) {
   await page.session.send("Page.navigate", {
     url: `${baseUrl}/workspaces/${wid}/overview?tab=targets`,
@@ -537,8 +552,13 @@ test("m11-04 target overview renders, filters, paginates, and analyses one objec
       "targets tab restores the shared window",
     );
 
+    await page.session.send("Page.navigate", {
+      url: `${baseUrl}/workspaces/${workspaceId}/overview?tab=targets&range=custom&from=2026-10-01&to=2026-10-31`,
+    });
     const rulesEntry = "[data-testid^='ov-target-side-rules-']";
-    const targetId = await evaluate(page, `document.querySelector("${rulesEntry}").dataset.testid.replace("ov-target-side-rules-", "")`);
+    const targetId = await waitForDocument(page.session,
+      `document.querySelector("${rulesEntry}")?.dataset.testid.replace("ov-target-side-rules-", "")`,
+      "target card in the seed window");
     const targetEntry = `[data-testid="ov-target-side-rules-${targetId}"]`;
     assert.equal(await evaluate(page, `(() => {
       const card = document.querySelector('[data-testid="ov-target-side-item-${targetId}"]');
@@ -548,10 +568,17 @@ test("m11-04 target overview renders, filters, paginates, and analyses one objec
     })()`), true);
     await click(page, targetEntry);
     await click(page, ".candidate-layout .editor header button");
-    await click(page, ".candidate-layout .el-select__wrapper");
-    await click(page, ".candidate-source-menu .el-select-dropdown__item");
+    const sourceName = "synthetic-review";
+    await selectSourceOnLastCard(page, sourceName);
     await click(page, ".candidate-layout .types button");
-    await waitForDocument(page.session, 'document.querySelector(".candidate-layout .reports")?.textContent.includes("条上报")', "per-source reports");
+    const scopedReports = `(() => {
+      const panel = document.querySelector(".candidate-reports");
+      if (panel?.querySelector(".source-scope")?.textContent.trim() !== ${JSON.stringify("Skill · " + sourceName)}) return false;
+      const rows = [...panel.querySelectorAll('[data-testid="ov-case-row"]')];
+      return rows.some(row => row.querySelector(".idlink, .id-plain")?.textContent.trim() === "badcase-synthetic-0003")
+        && rows.every(row => row.querySelector(".chip")?.textContent.trim() === ${JSON.stringify(sourceName)});
+    })()`;
+    await waitForDocument(page.session, scopedReports, "overview rows from the selected source");
     await click(page, ".candidate-layout .editor header button");
     await click(page, ".el-dialog__footer .el-button--primary");
     await waitForDocument(page.session, `(() => {
@@ -560,15 +587,7 @@ test("m11-04 target overview renders, filters, paginates, and analyses one objec
       const [red, green, blue] = getComputedStyle(error).color.match(/\\d+/g).map(Number);
       return red > green && red > blue;
     })()`, "incomplete source validation in red");
-    await click(page, ".candidate-layout fieldset:last-of-type .el-select__wrapper");
-    await waitForDocument(page.session, `(() => {
-      const input = document.querySelector(".candidate-layout fieldset:last-of-type input[aria-controls]");
-      const menu = document.getElementById(input?.getAttribute("aria-controls"));
-      const option = menu?.querySelector(".el-select-dropdown__item");
-      if (!option || !option.getBoundingClientRect().height) return false;
-      option.click();
-      return true;
-    })()`, "choose the source on the second card");
+    await selectSourceOnLastCard(page, sourceName);
     await waitForDocument(page.session, '!document.querySelector(".candidate-layout fieldset:last-of-type .types button").disabled', "second source selected");
     await click(page, ".el-dialog__footer .el-button--primary");
     await waitForDocument(page.session, '!document.querySelector(".candidate-layout")', "saved rules");
@@ -576,12 +595,15 @@ test("m11-04 target overview renders, filters, paginates, and analyses one objec
     const policy = saved.items.find((item) => item.id === targetId).candidatePolicy;
     assert.equal(policy.mode, "combined");
     assert.equal(policy.rules.length, 1);
-    assert.ok(policy.rules[0].name);
+    assert.equal(policy.rules[0].name, sourceName);
     await waitForDocument(page.session, `document.querySelector('${targetEntry}').parentElement.textContent.includes("1 条")`, "unique source count on card");
     await click(page, targetEntry);
     await waitForDocument(page.session,
-      `document.querySelector(".candidate-layout .reports header")?.textContent.includes(${JSON.stringify(policy.rules[0].name)})`,
-      "saved source reopens in the report pane");
+      `document.querySelector(".candidate-reports .source-scope")?.textContent.trim() === "全部来源" &&
+       document.querySelector(".candidate-reports [data-testid='ov-case-link-badcase-synthetic-0005']") !== null`,
+      "reopened preview includes reports from other workspace sources");
+    await click(page, ".candidate-layout .types button");
+    await waitForDocument(page.session, scopedReports, "saved source filters the reopened preview");
     assert.deepEqual(violations, []);
   } finally {
     await page.close();

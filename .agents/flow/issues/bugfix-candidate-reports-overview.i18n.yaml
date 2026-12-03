@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/flow/issues/bugfix-candidate-reports-overview.md
+bugfix-candidate-reports-overview.md: c3c1075ebf2882f82a4a9f90dd9897c02000c7e2
+bugfix-candidate-reports-overview.en.md: 4c8781aaf9f5a61cd6790ab3dc7324a0d7fba8f9

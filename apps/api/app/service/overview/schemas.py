@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import Field
 
 from app.service.bad_cases.session_status import BadCaseTraceStatus
+from app.service.evolution.candidate_policy import SourceLabelCount
 from app.service.identity.schemas import IdentityModel
 
 BadCaseType = Literal["self", "discovery"]
@@ -176,3 +177,7 @@ class OverviewBadCaseListResponse(IdentityModel):
     total: int = Field(ge=0)
     page: int = Field(ge=1)
     page_size: int = Field(ge=1)
+    label_counts: list[SourceLabelCount] | None = Field(
+        default=None,
+        description="Label counts for the reporter and type, before label filtering or paging.",
+    )
