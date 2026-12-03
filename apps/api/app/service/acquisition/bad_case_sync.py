@@ -224,7 +224,6 @@ class BadCaseRootSyncService:
         self._source = source
         self._settings = settings
         self._payload_store = payload_store
-        self._session_source_fetcher = session_source_fetcher
         self._fetcher = SnapshotSessionFetcher(
             report=session_source_fetcher,
             global_source=source,

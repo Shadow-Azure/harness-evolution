@@ -19,6 +19,7 @@ scope:
   - .agents/flow/**
   - .agents/notes/**
   - docs/**
+  - plans/**
 adr:
   - ../../notes/implemented/feature/2026-12-01-payload-source-locator-store.md
 github:
