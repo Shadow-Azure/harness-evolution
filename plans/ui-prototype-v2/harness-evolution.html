@@ -640,6 +640,16 @@
   }
 .evo-app .chip.model { font-family: var(--mono); font-size: 10.5px; color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 35%, transparent); background: color-mix(in srgb, var(--cyan) 9%, transparent); }
 .evo-app .chip.kind { font-family: var(--mono); font-size: 10.5px; color: var(--purple); border-color: color-mix(in srgb, var(--purple) 35%, transparent); background: color-mix(in srgb, var(--purple) 9%, transparent); }
+.evo-app .chip.kind.muted { color: var(--text-faint); border-color: var(--border); background: var(--bg-inset); }
+.evo-app .member-summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset); }
+.evo-app .member-summary .ms-label { font-size: 11px; color: var(--text-faint); }
+.evo-app .member-summary .ms-item { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--text-dim); }
+.evo-app .member-summary .ms-item b { font-family: var(--mono); font-size: 12px; color: var(--text); }
+.evo-app .member-summary .ms-sub { color: var(--text-faint); font-size: 10.5px; }
+.evo-app .member-summary .ms-total { margin-left: auto; color: var(--text-faint); font-size: 10.5px; }
+.evo-app .member-inline { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.evo-app .evo-member { white-space: nowrap; }
+.evo-app .evo-member .cell-sub { display: block; margin-top: 2px; color: var(--text-faint); font-size: 10px; }
 .evo-app .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
 .evo-app .badge.running { color: var(--blue); background: color-mix(in srgb, var(--blue) 13%, transparent); }
 .evo-app .badge.done-ok { color: var(--green); background: color-mix(in srgb, var(--green) 13%, transparent); }
@@ -5300,7 +5310,9 @@ function evRunModel(run) {
     row.attributionId = `AR-${runShort}-${String(idx + 1).padStart(3, '0')}`;
     const notObject = !evIsMember(run, row.c.objectName) && row.c.type === 'discovery' && (h % 4 === 0);
     const member = evReportMember(run, row);
-    const previous = !fixtureRun && evLatestReport.get(evReportCacheKey(row.c, member.name, run.target.version));
+    const memberKey = member ? member.name : '__object__';
+    const previous = !fixtureRun && evLatestReport.get(evReportCacheKey(row.c, memberKey, run.target.version));
+    row.objectLevel = !member;
     row.hasReport = !!previous || h % 2 === 0;
     row.reportSkill = previous?.skill || (row.hasReport ? evReportSkill(run, h) : null);
     row.cached = run.cache !== false && row.hasReport;
@@ -5465,17 +5477,21 @@ const evLatestReport = new Map();
 function evReportCacheKey(c, objectName, version) {
   return JSON.stringify([c.workspace, c.id, objectName, version]);
 }
+/* 候选关联在进化对象级：只有 case 自身对象就是成员时才记录成员；
+   发现型 case 保持对象级（member=null），不在候选阶段强行分配成员。 */
 function evReportMember(run, row) {
-  const members = evRunMembers(run);
-  return members.find(m => m.name === row.c.objectName) || row.a.hitMembers[0] || members[0];
+  return evRunMembers(run).find(m => m.name === row.c.objectName) || null;
 }
 function evAttachReports(run) {
   for (const row of run.model.potentialRows) {
     if (run.preparing || row.skipped) continue;
     const c = row.c;
     const member = evReportMember(run, row);
+    const objectLevel = !member;
+    const memberKey = member ? member.name : '__object__';
+    const memberName = member ? member.name : evRunGroupName(run);
     const version = run.target.version;
-    const key = evReportCacheKey(c, member.name, version);
+    const key = evReportCacheKey(c, memberKey, version);
     let report = row.cached && evLatestReport.get(key);
     if (!report) {
       const atIso = row.cached ? c.createdAt : run.createdAt;
@@ -5483,14 +5499,16 @@ function evAttachReports(run) {
       const definitions = window.V2?.user && run.workspace === V2.wsId ? v2SkillState().items : [V2_SKILL_FIXTURES.default, V2_SKILL_FIXTURES.seed];
       const promptTemplate = definitions.find(item => item.name === skill)?.prompt || null;
       const attributed = row.conclusion === 'attributed';
-      const reason = attributed ? `${member.name} 的输出进入了「${c.title}」对应的异常分支。` : `当前轨迹未显示「${c.title}」由 ${member.name} 的输出引起。`;
+      const reason = objectLevel
+        ? (attributed ? `「${c.title}」没有归属到单个成员；按进化对象整体评估为问题。` : `当前轨迹未显示「${c.title}」由单个成员引起；按进化对象整体判为非该对象问题。`)
+        : (attributed ? `${member.name} 的输出进入了「${c.title}」对应的异常分支。` : `当前轨迹未显示「${c.title}」由 ${member.name} 的输出引起。`);
       report = {
-        id: row.attributionId, caseId: c.id, objectName: member.name, objectKind: member.kind, version,
+        id: row.attributionId, caseId: c.id, objectName: memberName, objectKind: member ? member.kind : 'group', member: member ? member.name : null, objectLevel, version,
         runId: row.cached ? null : run.id, at: atIso.slice(0, 16).replace('T', ' '), atIso,
         skill, promptTemplate, cached: row.cached, policy: run.policy,
         category: row.category, conclusion: row.conclusion, confidence: row.confidence, reason,
         objectTrigger: row.a.line, caseTrigger: c.triggerLine,
-        reasoning: [`在关联 Session 定位 ${member.name} 的执行位置 L${row.a.line}`, `核对「${c.title}」的上报位置 L${c.triggerLine} 与异常输入`, reason],
+        reasoning: [`在关联 Session 定位进化对象的触发位置 L${row.a.line}`, `核对「${c.title}」的上报位置 L${c.triggerLine} 与异常输入`, reason],
       };
     }
     evLatestReport.set(key, report);
@@ -5716,6 +5734,61 @@ function evRunGroupName(run) {
   return g ? evGroupName(g) : `${run.target.kind}:${run.target.name}`;
 }
 function evTargetLabel(run) { return `${evRunGroupName(run)}（${evRunMembers(run).length} 个对象）`; }
+/* 多成员投影：潜在关联在进化对象级；成员 chip 只来自“case 自身对象是成员”
+   或归因结论明确识别出的成员。对象级 case 显式标成“对象级”，不把 case 自身
+   object_name 当成成员，也不静默退回首个成员。 */
+function evMemberChip(member) {
+  if (!member) return '<span class="chip kind muted">对象级</span>';
+  return `<span class="chip kind">${member.kind}:${evEsc(member.name)}</span>`;
+}
+function evAttributionChip(member) {
+  return member ? evMemberChip(member) : '<span class="chip kind muted">对象级</span>';
+}
+function evAttributionStats(run) {
+  const stats = new Map();
+  for (const member of evRunMembers(run)) stats.set(member.name, { member, reports: 0 });
+  stats.set('__object__', { member: null, reports: 0 });
+  for (const row of run.model.potentialRows) {
+    if (!row.report) continue;
+    const key = row.report.member || '__object__';
+    if (!stats.has(key)) stats.set(key, { member: null, reports: 0 });
+    stats.get(key).reports += 1;
+  }
+  return [...stats.values()].filter(item => item.member || item.reports > 0);
+}
+function evAttributionSummary(run) {
+  const stats = evAttributionStats(run);
+  const reports = stats.reduce((total, item) => total + item.reports, 0);
+  return `<div class="member-summary" data-ev-attribution-summary>
+    <span class="ms-label">归因成员分布</span>
+    ${stats.map(item => `<span class="ms-item" data-member="${evEsc(item.member ? item.member.name : '__object__')}">${evAttributionChip(item.member)}<b>${item.reports}</b><span>条报告</span></span>`).join('')}
+    <span class="ms-total">${reports} 条报告 / ${run.model.potentialRows.length} 条潜在 case · 潜在关联在进化对象级</span>
+  </div>`;
+}
+function evMemberForCase(run, caseId) {
+  const row = run.model.potentialRows.find(item => item.c.id === caseId);
+  if (row) {
+    if (row.report) {
+      return row.report.member ? evRunMembers(run).find(member => member.name === row.report.member) || null : null;
+    }
+    return evReportMember(run, row);
+  }
+  const c = caseById(caseId);
+  return c ? evRunMembers(run).find(member => member.name === c.objectName) || null : null;
+}
+function evClusterMemberChips(run, cluster) {
+  const members = [];
+  let objectLevel = false;
+  for (const caseId of cluster.caseIds || []) {
+    const member = evMemberForCase(run, caseId);
+    if (member) {
+      if (!members.some(item => item.name === member.name)) members.push(member);
+    } else {
+      objectLevel = true;
+    }
+  }
+  return `${members.map(member => evMemberChip(member)).join('')}${objectLevel ? evAttributionChip(null) : ''}`;
+}
 /* 改动范围：每个成员目录一个 glob，与后端 patch_source._allowed_paths 一致。 */
 function evAllowedPaths(run) {
   const dirs = (run.worktree && run.worktree.subDirs) || [(run.worktree && run.worktree.subDir)];
@@ -5883,14 +5956,20 @@ function evStepAssoc(run) {
   const rows = slice.map(a => `<tr>
     <td><b>${evEsc(a.sess.short)}</b><span class="cell-sub mono">${a.sid}</span></td>
     <td><span class="v2-badge ok">已出现</span></td>
+    <td><span class="member-inline">${(a.hitMembers || []).map(member => evMemberChip(member)).join('')}</span></td>
     <td class="mono">L${a.line}</td>
     <td class="mono">${a.cases.length}</td>
     <td class="mono">${a.potential.length}</td>
   </tr>`).join('');
+  const memberSummary = evRunMembers(run).map(member => {
+    const count = assoc.filter(a => (a.hitMembers || []).some(item => item.name === member.name)).length;
+    return `<span class="ms-item">${evMemberChip(member)}<b>${count}</b><span>个 Session</span></span>`;
+  }).join('');
   return `<div class="card panel">
-    <div class="sec-title">第 2 步 · Session 关联 <span class="sub">只展示对象出现过的 Session；未出现的 Session 已跳过</span></div>
+    <div class="sec-title">第 2 步 · Session 关联 <span class="sub">任一成员出现即关联；未出现的 Session 已跳过</span></div>
     <div class="f-inline" style="margin-bottom:8px"><span class="v2-badge ok">关联 ${assoc.length}</span><span class="v2-note">时间段内共 ${m.sessions.length} 个 Session；未出现 ${skipped} 个已跳过</span></div>
-    <table class="rep"><thead><tr><th>Session</th><th>对象出现</th><th>对象触发点</th><th>bad case</th><th>潜在 bad case</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="waiting">没有对象出现过的 Session；可回第 1 步调整时间段或选择其他对象</td></tr>'}</tbody></table>
+    <div class="member-summary"><span class="ms-label">命中成员</span>${memberSummary}<span class="ms-total">${assoc.length} 个关联 Session / ${m.sessions.length} 个上报 Session</span></div>
+    <table class="rep"><thead><tr><th>Session</th><th>对象出现</th><th>命中成员</th><th>成员触发点</th><th>bad case</th><th>潜在 bad case</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="waiting">没有对象出现过的 Session；可回第 1 步调整时间段或选择其他对象</td></tr>'}</tbody></table>
     <div class="pager"><button class="btn" data-action="ev-run-page" data-target="assoc" data-id="${run.id}" data-delta="-1" ${page <= 1 ? 'disabled' : ''}>← 上一页</button><span class="pager-info">第 <b>${page}</b> / ${pages} 页 · 共 <b>${assoc.length}</b> 个关联 Session</span><button class="btn" data-action="ev-run-page" data-target="assoc" data-id="${run.id}" data-delta="1" ${page >= pages ? 'disabled' : ''}>下一页 →</button></div>
   </div>`;
 }
@@ -5903,13 +5982,15 @@ function evStepPotential(run) {
   run.potentialPage = page;
   const slice = m.potentialRows.slice((page - 1) * pageSize, page * pageSize);
   const rows = slice.map(r => {
-    const includedBy = r.c.type === 'self' && r.c.objectName === run.target.name
+    const includedBy = r.c.type === 'self' && evIsMember(run, r.c.objectName)
       ? 'self 上报'
       : (r.c.triggerLine > r.a.line ? `触发点 L${r.c.triggerLine} > 对象 L${r.a.line}` : '自定义策略');
     return `<tr>
       <td class="session-cell" title="${evEsc(r.a.sess.short)}"><b>${evEsc(r.a.sess.short)}</b><span class="cell-sub mono">${r.a.sid}</span></td>
       <td>${evCaseLink(r.c)}<span class="cell-sub">${evEsc(r.c.title)}</span></td>
-      <td><span class="v2-badge">${evEsc(r.c.objectName)}</span></td>
+      <td><span class="v2-badge">${evEsc(evRunGroupName(run))}</span><span class="cell-sub">潜在关联 · 对象级</span></td>
+      <td class="mono">${evEsc(r.c.objectName)}</td>
+      <td><span class="member-inline">${(r.a.hitMembers || []).map(member => evMemberChip(member)).join('')}</span></td>
       <td>${evCaseType(r.c)}</td>
       <td class="mono">L${r.c.triggerLine}</td>
       <td class="mono">L${r.a.line}</td>
@@ -5917,20 +5998,30 @@ function evStepPotential(run) {
     </tr>`;
   }).join('');
   return `<div class="card panel">
-    <div class="sec-title">第 3 步 · 潜在 bad case <span class="sub">默认策略：对象自身 self 上报 或 触发点在对象触发点之后</span></div>
+    <div class="sec-title">第 3 步 · 潜在 bad case <span class="sub">任一成员出现即关联；潜在关联在进化对象级</span></div>
     <div class="f-inline" style="margin-bottom:8px"><span class="v2-badge ${run.policy === 'default' ? 'ok' : ''}">${run.policy === 'default' ? '默认策略' : '自定义策略'}</span><span class="v2-note">时间段内共 ${m.cases.length} 个 bad case，筛选出 ${m.potentialRows.length} 个潜在 bad case</span></div>
-    <table class="rep"><thead><tr><th>Session</th><th>bad case</th><th>object_name</th><th>类型</th><th>bad case 触发点</th><th>对象触发点</th><th>命中原因</th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="waiting">没有命中潜在策略的 bad case</td></tr>'}</tbody></table>
+    <div class="member-summary"><span class="ms-label">潜在关联</span><span class="ms-item">${evMemberChip(null)}<span>${m.potentialRows.length} 条候选按进化对象关联；member_id 只在 case 自身对象就是成员时记录</span></span><span class="ms-total">任一成员出现即关联</span></div>
+    <table class="rep"><thead><tr><th>Session</th><th>bad case</th><th>进化对象</th><th>case 对象</th><th>Session 命中成员</th><th>类型</th><th>bad case 触发点</th><th>对象触发点</th><th>命中原因</th></tr></thead><tbody>${rows || '<tr><td colspan="9" class="waiting">没有命中潜在策略的 bad case</td></tr>'}</tbody></table>
+    <p class="v2-note" style="margin-top:9px">潜在关联是进化对象级：任一成员出现在 Session 中即可关联；case 自身对象不是成员时（例如外部 agent）仍归属该进化对象，不在候选阶段强制分配成员。成员归属在归因结论中再判断。</p>
     <div class="pager"><button class="btn" data-action="ev-run-page" data-target="potential" data-id="${run.id}" data-delta="-1" ${page <= 1 ? 'disabled' : ''}>← 上一页</button><span class="pager-info">第 <b>${page}</b> / ${pages} 页 · 共 <b>${m.potentialRows.length}</b> 个潜在 bad case</span><button class="btn" data-action="ev-run-page" data-target="potential" data-id="${run.id}" data-delta="1" ${page >= pages ? 'disabled' : ''}>下一页 →</button></div>
   </div>`;
 }
 
 function evStepAttr(run) {
   const m = run.model;
+  const members = evRunMembers(run);
+  const memberCopy = members.length > 1
+    ? `本 run 含 ${members.length} 个成员：${members.map(member => evMemberChip(member)).join(' ')}`
+    : evEsc(run.target.name);
   const rows = m.potentialRows.map(r => {
     const category = r.conclusion === 'not-object' ? '非该对象问题' : r.category;
+    const reportMember = r.report?.member ? members.find(member => member.name === r.report.member) || null : null;
+    const candidateMember = evReportMember(run, r);
+    const targetChip = r.report ? evAttributionChip(reportMember) : evAttributionChip(candidateMember);
     return `<tr>
       <td class="mono attr-source">${evCaseLink(r.c)}</td>
-      <td class="mono attr-report">${r.report ? `<a class="idlink" href="${caseDeepLink(r.c.id, 'attr', r.report.id)}" target="_blank" rel="noopener" title="打开这份归因报告">${evEsc(r.report.id)}</a>${evRunMembers(run).length > 1 ? `<span class="cell-sub">${evEsc(r.report.objectName)}</span>` : ''}` : '—'}</td>
+      <td class="evo-member">${targetChip}<span class="cell-sub">case 对象：${evEsc(r.c.objectName)}</span></td>
+      <td class="mono attr-report">${r.report ? `<a class="idlink" href="${caseDeepLink(r.c.id, 'attr', r.report.id)}" target="_blank" rel="noopener" title="打开这份归因报告">${evEsc(r.report.id)}</a>` : '—'}</td>
       <td>${r.report ? evTypeChip(category) : '—'}</td>
       <td class="attr-desc"><span title="${evEsc(r.c.detail)}">${evEsc(r.c.detail)}</span></td>
       <td>${r.skipped ? '<span class="v2-badge warn">跳过</span>' : (r.cached ? '<span class="v2-badge">缓存</span>' : '<span class="v2-badge">重算</span>')}</td>
@@ -5940,7 +6031,7 @@ function evStepAttr(run) {
     </tr>`;
   }).join('');
   return `<div class="card panel">
-    <div class="sec-title">第 4 步 · 对象归因 <span class="sub">${evRunMembers(run).length > 1 ? '按成员分别归因' : evEsc(run.target.name)} · ${evEsc(run.target.version)} · Skill ${evEsc(evRunSkill(run))}</span></div>
+    <div class="sec-title">第 4 步 · 对象归因 <span class="sub">${memberCopy} · ${evEsc(run.target.version)} · Skill ${evEsc(evRunSkill(run))}</span></div>
     <div class="wz-stats" style="margin-bottom:10px">
       <span class="st"><b>${m.potentialRows.length}</b><span>潜在 bad case</span></span>
       <span class="st accent"><b>${m.attributed.length}</b><span>可归因</span></span>
@@ -5949,9 +6040,10 @@ function evStepAttr(run) {
       <span class="st"><b>${m.missing}</b><span>尚无报告</span></span>
       <span class="st"><b>${m.fresh}</b><span>本次新增</span></span>
     </div>
+    ${evAttributionSummary(run)}
     ${afReviewBar(run)}
-    <div class="af-table"><table class="rep"><thead><tr><th>来源 bad case</th><th>归因报告 ID</th><th>分类</th><th>问题现象/描述</th><th>结果来源</th><th>置信度</th><th>本次聚类</th><th>我的反馈</th></tr></thead><tbody>${rows || '<tr><td colspan="8" class="waiting">没有需要归因的潜在 bad case</td></tr>'}</tbody></table></div>
-    <p class="v2-note" style="margin-top:9px">「非该对象问题」是当前对象版本的一条归因结论，不修改 bad case 本身，也不影响它与其他对象的潜在关系。本次使用 ${evEsc(evRunSkill(run))}；缓存开启时复用每例最新完成报告，缺报告项跳过；关闭缓存时按本次所选 Skill 重算。</p>
+    <div class="af-table"><table class="rep"><thead><tr><th>来源 bad case</th><th>进化对象 · 归因成员</th><th>归因报告 ID</th><th>分类</th><th>问题现象/描述</th><th>结果来源</th><th>置信度</th><th>本次聚类</th><th>我的反馈</th></tr></thead><tbody>${rows || '<tr><td colspan="9" class="waiting">没有需要归因的潜在 bad case</td></tr>'}</tbody></table></div>
+    <p class="v2-note" style="margin-top:9px">「非该对象问题」是当前对象版本的一条归因结论，不修改 bad case 本身，也不影响它与其他对象的潜在关系。归因先按进化对象整体判定；结论能定位到成员时才标成员，否则标「对象级」，不借用其他成员。本次使用 ${evEsc(evRunSkill(run))}；缓存开启时复用每例最新完成报告，缺报告项跳过；关闭缓存时按本次所选 Skill 重算。</p>
   </div>`;
 }
 
@@ -5970,11 +6062,11 @@ function evEval(ev, accepted) {
     <div style="font-size:11.5px;color:var(--text-dim)">评测集得分差 ${evDelta(ev.cand - ev.cur)} · ${accepted ? '有收益，candidate 已提升为 current' : '无收益，current 保持不变'}</div>
   </div>`;
 }
-function evCaseTable(c) {
+function evCaseTable(run, c) {
   const rows = (c.caseIds || []).map(id => caseById(id)).filter(Boolean);
   if (!rows.length) return '<div class="v2-note">无来源 bad case</div>';
-  return `<table class="rep"><thead><tr><th>bad case</th><th>标题</th><th>object_name</th><th>类型</th><th>触发点</th><th>上报时间</th></tr></thead><tbody>
-    ${rows.map(x => `<tr><td>${evCaseLink(x)}</td><td>${evEsc(x.title)}</td><td class="mono">${evEsc(x.objectName)}</td><td>${evCaseType(x)}</td><td class="mono">L${x.triggerLine}</td><td class="mono">${x.clock}</td></tr>`).join('')}
+  return `<table class="rep"><thead><tr><th>bad case</th><th>标题</th><th>进化对象 · 成员</th><th>类型</th><th>触发点</th><th>上报时间</th></tr></thead><tbody>
+    ${rows.map(x => `<tr><td>${evCaseLink(x)}</td><td>${evEsc(x.title)}</td><td class="evo-member">${evAttributionChip(evMemberForCase(run, x.id))}<span class="cell-sub">case 对象：${evEsc(x.objectName)}</span></td><td>${evCaseType(x)}</td><td class="mono">L${x.triggerLine}</td><td class="mono">${x.clock}</td></tr>`).join('')}
   </tbody></table>`;
 }
 /* 方案 A：默认紧凑 commit 卡 + 按需展开 Markdown 全文（原型内联渲染，仅演示展示层） */
@@ -6009,11 +6101,12 @@ function evMarkdown(source) {
 function evCommitMessage(run, c) {
   const delta = c.eval.cand - c.eval.cur;
   const caseIds = (c.caseIds || []).slice(0, 4);
+  const memberNames = evRunMembers(run).map(member => member.name).join('、');
   return [
-    `evolve(${run.target.name}@${run.target.version}): 修复${c.title}`,
+    `evolve(${memberNames}@${run.target.version}): 修复${c.title}`,
     '',
     '## 问题',
-    `${run.target.name}@${run.target.version} 的聚类「${c.title}」包含需要处理的来源问题：${caseIds.join('、')}。`,
+    `${memberNames}@${run.target.version} 的聚类「${c.title}」包含需要处理的来源问题：${caseIds.join('、')}。`,
     '',
     '## 分析',
     c.phenomenon,
@@ -6057,12 +6150,12 @@ function evCluster(run, c, i) {
   return `<div class="cluster ${open ? 'open' : ''}">
     <div class="cluster-head" data-action="ev-toggle-cluster" data-key="${key}">
       <span class="rank">#${i + 1}</span><span class="ctitle">${evEsc(c.title)}</span>${evTypeChip(c.type)}
-      <span class="meta">bad case ×${(c.caseIds || []).length}</span><span class="meta">置信度 ${(c.conf * 100).toFixed(0)}%</span>${evSevHTML(c.sev)}
+      <span class="meta">bad case ×${(c.caseIds || []).length}</span><span class="member-inline">${evClusterMemberChips(run, c)}</span><span class="meta">置信度 ${(c.conf * 100).toFixed(0)}%</span>${evSevHTML(c.sev)}
       <span class="tail">${state}<span class="caret">▶</span></span>
     </div>
     ${open ? `<div class="cluster-body">
-      <div class="cb-sec"><div class="cb-label">来源 bad case（${(c.caseIds || []).length} 个 · 由归因结论聚类而来）</div>${evCaseTable(c)}</div>
-      <div class="cb-sec"><div class="cb-label">归因复核（拉取 ${evEsc(run.target.name)}@${run.target.version} 源码）</div>
+      <div class="cb-sec"><div class="cb-label">来源 bad case（${(c.caseIds || []).length} 个 · 由归因结论聚类而来）</div>${evCaseTable(run, c)}</div>
+      <div class="cb-sec"><div class="cb-label">归因复核（逐成员源码，${run.target.version}）</div>
         <div class="attr-line">判定：<b>问题真实存在</b> · 置信度 <b class="mono">${(c.conf * 100).toFixed(0)}%</b> · 严重程度 <b class="mono">${c.sev.toFixed(1)}</b>/10</div></div>
       ${done || active ? `<div class="cb-sec"><div class="cb-label">生成的 edit patch（current → candidate）</div>${evDiff(c.patch)}</div>` : ''}
       ${done ? `<div class="cb-sec"><div class="cb-label">评测对比（验证集）</div>${evEval(c.eval, c.accepted)}</div>
@@ -6155,7 +6248,7 @@ function evStepCluster(run) {
     return `<div class="cluster ${open ? 'open' : ''}">
       <div class="cluster-head" data-action="ev-toggle-cluster" data-key="${key}">
         <span class="rank">#${i + 1}</span><span class="ctitle">${evEsc(c.id)} · ${evEsc(c.title)}</span>${evTypeChip(c.type)}
-        <span class="meta">bad case ×${(c.caseIds || []).length}</span><span class="meta">置信度 ${(c.conf * 100).toFixed(0)}%</span>${evSevHTML(c.sev)}
+        <span class="meta">bad case ×${(c.caseIds || []).length}</span><span class="member-inline">${evClusterMemberChips(run, c)}</span><span class="meta">置信度 ${(c.conf * 100).toFixed(0)}%</span>${evSevHTML(c.sev)}
         <span class="tail"><span class="caret">▶</span></span>
       </div>
       <div class="cluster-desc">
@@ -6163,7 +6256,7 @@ function evStepCluster(run) {
         <p>${evEsc(c.phenomenon || '暂无聚类问题描述')}</p>
       </div>
       ${open ? `<div class="cluster-body">
-        <div class="cb-sec"><div class="cb-label">来源 bad case（${(c.caseIds || []).length} 个 · 点 ID 跳到错误详情）</div>${evCaseTable(c)}</div>
+        <div class="cb-sec"><div class="cb-label">来源 bad case（${(c.caseIds || []).length} 个 · 点 ID 跳到错误详情）</div>${evCaseTable(run, c)}</div>
       </div>` : ''}
     </div>`;
   }).join('');
@@ -6202,7 +6295,7 @@ function evStepFinal(run) {
       <span class="desc">best <b class="mono">${evEsc(f.bestVersion)}</b> 测试集得分 <b class="mono">${f.bestScore.toFixed(1)}</b> vs 初始 ${run.target.version} <b class="mono">${f.initScore.toFixed(1)}</b>（${evDelta(f.bestScore - f.initScore)}）</span>
     </div>
     <div class="cb-sec"><div class="cb-label">best 相对初始版本的修改点（${accepted.length} 个已接纳 patch）</div>
-      <div class="changes-list">${accepted.map(c => `<div class="ch"><span class="mono" style="color:var(--green);font-weight:700">${c.commit}</span><span>[${c.id}] ${evEsc(c.title)}</span>${evTypeChip(c.type)}<span style="color:var(--text-faint);font-size:11px">来源 ${(c.caseIds || []).length} 个 bad case</span></div>`).join('') || '<span class="v2-note">无</span>'}</div></div>
+      <div class="changes-list">${accepted.map(c => `<div class="ch"><span class="mono" style="color:var(--green);font-weight:700">${c.commit}</span><span>[${c.id}] ${evEsc(c.title)}</span><span class="member-inline">${evClusterMemberChips(run, c)}</span>${evTypeChip(c.type)}<span style="color:var(--text-faint);font-size:11px">来源 ${(c.caseIds || []).length} 个 bad case</span></div>`).join('') || '<span class="v2-note">无</span>'}</div></div>
     <div class="cb-sec"><div class="cb-label">测试集对比（best vs 初始）</div>
       <table class="metrics"><thead><tr><th>指标</th><th>初始 ${run.target.version}</th><th>${evEsc(f.bestVersion)}</th><th>Δ</th></tr></thead>
       <tbody>${f.metrics.map(mt => `<tr><td>${evEsc(mt.name)}</td><td class="num">${mt.init}</td><td class="num">${mt.best}</td><td>${evDelta(mt.delta, mt.unit, mt.lowerBetter)}</td></tr>`).join('')}</tbody></table></div>
