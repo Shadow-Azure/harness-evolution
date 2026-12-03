@@ -30,7 +30,7 @@ pnpm test:api:serial
 pnpm test:db
 pnpm test:db:mysql
 pnpm test:integration
-pnpm test:e2e
+pnpm test:e2e -- --shard i/4
 pnpm performance:report [--local]
 pnpm fixtures:check
 pnpm fixtures:seed

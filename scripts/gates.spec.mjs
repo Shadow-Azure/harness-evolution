@@ -21,6 +21,7 @@ import { recommend, worktreePaths } from "./route-gates.mjs";
 import { applyGithubRef, githubSyncAdapter, parseGithubState, planRetirements, renderIssueBody, runSync } from "./flow-sync.mjs";
 import { verifyFlowDiff } from "./verify-flow.mjs";
 import { checkContracts, compareContractFiles } from "./contract.mjs";
+import { countDeclaredTests, parseShard, selectShard } from "./run-e2e.mjs";
 import { browserViolations } from "../tests/support/runtime.mjs";
 import { assignShards, parseShardOption, resolveCoverageFlags } from "./run-api.mjs";
 
@@ -405,14 +406,73 @@ test("E2E runner rejects an unmatched test-name pattern before starting services
   const runner = readFileSync("scripts/run-e2e.mjs", "utf8");
   assert.match(runner, /timeout:/);
   assert.match(runner, /killSignal: "SIGTERM"/);
-  assert.match(runner, /--test-concurrency=1/);
+  assert.match(runner, /--test-concurrency=\$\{options\.concurrency\}/);
   assert.match(runner, /env: \{ \.\.\.process\.env, AI_AGENT_PROVIDER: "fake" \}/);
-  assert.match(runner, /selectedFiles = files\.filter/);
+  assert.match(runner, /selectShard\(selectedFiles/);
   assert.match(runner, /nodeArguments\.push\(\.\.\.selectedFiles\)/);
   assert.match(
     readFileSync("tests/e2e/m3-session-browser.test.mjs", "utf8"),
     /m3-session-browser matches the prototype/,
   );
+});
+
+test("E2E shard selector accepts i/n and rejects malformed values", () => {
+  assert.deepEqual(parseShard("2/4"), { index: 2, total: 4 });
+  for (const value of [undefined, "", "4", "0/4", "5/4", "1/0", "a/b", "1/2/3"])
+    assert.equal(parseShard(value), null, String(value));
+});
+
+test("E2E shard allocation is deterministic and balances declared tests", () => {
+  const files = ["a.test.mjs", "b.test.mjs", "c.test.mjs", "d.test.mjs"];
+  const weights = new Map([["a.test.mjs", 10], ["b.test.mjs", 1], ["c.test.mjs", 1], ["d.test.mjs", 1]]);
+  const weightOf = (file) => weights.get(file);
+
+  assert.deepEqual(selectShard(files, { index: 1, total: 2 }, weightOf), ["a.test.mjs"]);
+  assert.deepEqual(selectShard(files, { index: 2, total: 2 }, weightOf), ["b.test.mjs", "c.test.mjs", "d.test.mjs"]);
+  assert.deepEqual(
+    selectShard(files, { index: 1, total: 2 }, weightOf),
+    selectShard(files, { index: 1, total: 2 }, weightOf),
+  );
+  assert.equal(countDeclaredTests("test('one', () => {}); it('two', () => {});"), 2);
+  assert.equal(countDeclaredTests("// no tests"), 1);
+});
+
+test("E2E runner rejects an invalid shard before starting services", () => {
+  const result = spawnSync(process.execPath, ["scripts/run-e2e.mjs", "--shard", "5/4", "--list"], {
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /invalid shard/);
+  assert.doesNotMatch(result.stdout, /harness-e2e-|Starting development server/);
+});
+
+test("E2E runner partitions every test file across four shards", () => {
+  const expected = readdirSync("tests/e2e")
+    .filter((file) => file.endsWith(".test.mjs"))
+    .sort();
+  const seen = [];
+
+  for (let index = 1; index <= 4; index += 1) {
+    const result = spawnSync(
+      process.execPath,
+      ["scripts/run-e2e.mjs", "--shard", `${index}/4`, "--list"],
+      { encoding: "utf8", timeout: 10_000 },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const files = result.stdout
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((file) => path.basename(file))
+      .sort();
+    seen.push(...files);
+  }
+
+  assert.deepEqual(seen.sort(), expected);
+  assert.equal(new Set(seen).size, seen.length);
 });
 
 test("route gates require contract checks for API and shared contract changes", () => {
@@ -726,6 +786,10 @@ test("test gates execute frontend, backend, integration, and 80% coverage", () =
   // The e2e step wraps the suite in a one-shot retry shell block, so match
   // the command itself rather than the exact single-line `run:` form.
   assert.match(ci, /pnpm test:e2e/);
+  assert.match(ci, /strategy:\s*\n\s*fail-fast: false\s*\n\s*matrix:\s*\n\s*shard: \[1, 2, 3, 4\]/);
+  assert.match(ci, /pnpm test:e2e -- --shard \$\{\{ matrix\.shard \}\}\/4/);
+  assert.ok(ci.includes("e2e-integration:"), "集成测试必须独立成 lane");
+  assert.match(ciOkNeeds, /e2e-integration/);
   assert.match(ci, /pnpm fixtures:check$/m);
   assert.match(ci, /pnpm fixtures:seed$/m);
   assert.match(ci, /run: pnpm verify:local-data$/m);

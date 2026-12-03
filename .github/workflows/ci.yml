@@ -236,8 +236,46 @@ jobs:
         run: pnpm verify:local-data
 
   e2e:
+    # 真实浏览器套件按测试文件拆成 4 个分片并行：每个文件仍独占自己的
+    # API/Vite/SQLite/Chrome，分片内保持串行；分片只改变执行拓扑，不减少用例。
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/pyproject.toml
+      - run: pnpm install --frozen-lockfile
+      - name: Python 环境
+        run: |
+          python -m venv apps/api/.venv
+          apps/api/.venv/bin/python -m pip install -e 'apps/api[dev]'
+      - name: 真实浏览器 E2E（分片 ${{ matrix.shard }}/4）
+        # 分片内仍允许一次整分片重试；健康分片约 5–7 分钟。
+        env:
+          HE_E2E_TIMEOUT_MS: "600000"
+        timeout-minutes: 24
+        run: |
+          pnpm test:e2e -- --shard ${{ matrix.shard }}/4 || {
+            echo "::warning::e2e shard ${{ matrix.shard }}/4 failed or stalled; retrying once"
+            pnpm test:e2e -- --shard ${{ matrix.shard }}/4
+          }
+
+  e2e-integration:
+    # 集成测试独立成 lane，不再占用浏览器分片的前置时间；与 e2e 分片并行。
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v4
@@ -258,16 +296,6 @@ jobs:
       - name: 跨栈集成测试（Web → Vite proxy → FastAPI）
         timeout-minutes: 5
         run: pnpm test:integration
-      - name: 真实浏览器 E2E
-        # A slow runner can still be on case 81 after 15 minutes. Allow both full attempts.
-        env:
-          HE_E2E_TIMEOUT_MS: "1200000"
-        timeout-minutes: 42
-        run: |
-          pnpm test:e2e || {
-            echo "::warning::real-browser suite failed or stalled; retrying once"
-            pnpm test:e2e
-          }
 
   build-lane:
     runs-on: ubuntu-latest
@@ -424,6 +452,7 @@ jobs:
         api-coverage,
         db-sqlite,
         e2e,
+        e2e-integration,
         build-lane,
         docs-flow,
         mysql,
