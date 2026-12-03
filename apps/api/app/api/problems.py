@@ -6,10 +6,12 @@ from fastapi import APIRouter, Depends, Path, Query, Request, Security
 
 from app.api.deps import require_workspace_role
 from app.api.security import BEARER_AUTH
+from app.db.crud.attribution_reviews import AttributionReviewRepository
 from app.db.crud.read_scope import WorkspaceReadScope
-from app.errors import ErrorResponse
+from app.errors import AppError, ErrorCode, ErrorResponse
 from app.service.bad_cases.attribution import AttributionReadService
 from app.service.bad_cases.attribution_schemas import AttributionDetail, AttributionPage
+from app.service.bad_cases.feedback_schemas import FeedbackReceipt, FeedbackWrite
 from app.service.identity.principals import Principal
 from app.service.problems.schemas import (
     BadCase,
@@ -35,6 +37,32 @@ OptionalSessionId = Annotated[
     str | None,
     Query(alias="sessionId", min_length=1, max_length=36),
 ]
+
+
+@workspace_router.put(
+    "/attribution-feedback",
+    dependencies=[Security(BEARER_AUTH)],
+    responses={
+        403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+    },
+)
+async def write_attribution_feedback(
+    wid: WorkspaceId,
+    body: FeedbackWrite,
+    request: Request,
+    access: Annotated[WorkspaceAccess, Depends(require_workspace_role("viewer"))],
+) -> FeedbackReceipt:
+    """Save this viewer's judgment on the exact workspace report version."""
+    if body.exclude and access.role not in ("space_admin", "global_admin"):
+        raise AppError(
+            status_code=403,
+            code=ErrorCode.WORKSPACE_FORBIDDEN,
+            message="只有工作区管理员可以调整聚类名单",
+        )
+    reviews = cast(AttributionReviewRepository, request.app.state.attribution_reviews)
+    return await reviews.write(wid, request.state.principal.user_id, body)
 
 
 def problems_from(request: Request) -> ProblemService:
@@ -258,10 +286,13 @@ async def get_workspace_case_attribution(
     attribution_id: AttributionId,
     request: Request,
     access: Annotated[WorkspaceAccess, Depends(require_workspace_role("viewer"))],
+    revision: Annotated[str | None, Query(pattern=r"^[a-f0-9]{64}$")] = None,
 ) -> AttributionDetail:
     """Return one attribution only while it is linked to the requested problem."""
     return await attribution_read_from(request).detail(
         bad_case_id,
         attribution_id,
         WorkspaceReadScope.for_workspace(access.workspace_id),
+        revision=revision,
+        viewer=request.state.principal.user_id,
     )

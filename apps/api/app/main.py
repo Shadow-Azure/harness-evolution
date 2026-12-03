@@ -35,6 +35,7 @@ from app.api.workspaces import router as workspaces_router
 from app.config import Settings
 from app.data_dir import probe_data_directory
 from app.db.base import Database
+from app.db.crud.attribution_reviews import AttributionReviewRepository
 from app.db.crud.attribution_skill_packages import AttributionSkillPackageRepository
 from app.db.crud.attribution_skills import AttributionSkillRepository
 from app.db.crud.attributions import AttributionRepository, EvolutionRunCandidateRepository
@@ -367,6 +368,7 @@ def create_app(
         waiver=replay_waiver,
     )
     bad_case_repository = BadCaseRepository(resolved_database)
+    attribution_reviews = AttributionReviewRepository(resolved_database)
     problems = ProblemService(
         ProblemRepository(resolved_database),
         BadCaseService(bad_case_repository),
@@ -375,6 +377,7 @@ def create_app(
     attribution_read = AttributionReadService(
         AttributionRepository(resolved_database),
         ProblemRepository(resolved_database),
+        attribution_reviews,
     )
     target_repository = EvolutionTargetRepository(resolved_database)
     resolved_git_remote = git_remote or SubprocessGitRemote(
@@ -469,6 +472,7 @@ def create_app(
         run_candidate_repository,
         attribution_repository,
         bad_case_repository,
+        reviews=attribution_reviews,
     )
     evolution_launch = EvolutionLaunchService(
         evolution_targets,
@@ -503,6 +507,7 @@ def create_app(
         evolution_events,
         resolver,
         attribution_jobs=attribution_jobs,
+        reviews=attribution_reviews,
         agent=ai_agent_provider,
         failure_policy=resolved_settings.effective_ai_agent_failure_policy,
     )
@@ -786,6 +791,7 @@ def create_app(
     app.state.bad_case_ingest = bad_case_ingest
     app.state.problems = problems
     app.state.attribution_read = attribution_read
+    app.state.attribution_reviews = attribution_reviews
     app.state.evolution_repository = evolution_repository
     app.state.evolution_targets = evolution_targets
     app.state.payload_store = payload_store

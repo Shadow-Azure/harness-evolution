@@ -214,7 +214,10 @@ class AttributionJobService:
                 message="attribution requires a running control state",
                 details={"controlState": run.control_state},
             )
-        if run.progress_unit != 3:
+        if (
+            run.progress_unit != 3
+            or (run.stats.get("attributionReview") or {}).get("phase") == "review"
+        ):
             raise AppError(
                 status_code=409,
                 code=ErrorCode.RUN_BUSY,

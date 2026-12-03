@@ -335,6 +335,9 @@ class EvolutionLaunchService:
                 ),
             },
             "cache_enabled": body.cache_enabled,
+            "stats": {"attributionReview": {"phase": "preparing", "version": 0}}
+            if body.review_before_clustering
+            else {},
             "attribution_engine": _attribution_engine(effective_skill),
             "attribution_skill_key": (
                 effective_skill.skill_key if effective_skill is not None else None

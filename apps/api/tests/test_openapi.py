@@ -103,6 +103,8 @@ def test_openapi_exposes_implemented_identity_and_error_contracts() -> None:
         "/api/workspaces/{wid}/evolution/runs/{run_id}",
         "/api/workspaces/{wid}/evolution/runs/{run_id}/events",
         "/api/workspaces/{wid}/evolution/runs/{run_id}/retry",
+        "/api/workspaces/{wid}/attribution-feedback",
+        "/api/workspaces/{wid}/evolution/runs/{run_id}/attribution-review",
         "/api/workspaces/{wid}/evolution/runs/{run_id}/attribution-jobs",
         "/api/workspaces/{wid}/evolution/runs/{run_id}/attribution-jobs/{job_id}/retry",
         "/api/workspaces/{wid}/evolution/runs/{run_id}/attribution-jobs/{job_id}/cancel",
@@ -467,6 +469,7 @@ def test_openapi_exposes_implemented_identity_and_error_contracts() -> None:
     run_card = components["EvolutionRunCard"]
     assert set(run_card["properties"]) == {
         "runId",
+        "attributionReview",
         "controlState",
         "pauseRequestedAt",
         "pausedAt",

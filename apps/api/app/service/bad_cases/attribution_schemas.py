@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from app.service.bad_cases.feedback_schemas import ReportFeedback
 from app.service.evolution.attribution_contracts import (
     AttributionExecutionManifest,
     AttributionReportV2,
@@ -74,6 +75,10 @@ class AttributionWarning(IdentityModel):
 
 class AttributionDetail(AttributionItem):
     """One attribution with its reasoning, evidence warnings, and trigger compare."""
+
+    skill_key: str | None = None
+    report_revision: str | None = None
+    feedback: ReportFeedback | None = None
 
     reason: str
     reasoning: str

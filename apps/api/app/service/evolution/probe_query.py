@@ -64,6 +64,7 @@ class ProbeQueryRequest(IdentityModel):
     policy: PotentialPolicy | None = None
     attribution_package_id: str | None = Field(default=None, max_length=64)
     cache_enabled: bool = True
+    review_before_clustering: bool | None = None
 
     @property
     def object_id(self) -> str | None:

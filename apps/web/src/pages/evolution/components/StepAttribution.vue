@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import type {
   AttributionJobView,
+  ReviewWrite,
   EvolutionRunCard,
   EvolutionStepAttribution,
   StepAttributionRow,
 } from "@harness/contracts";
 import { ElMessage } from "element-plus/es/components/message/index";
 import { computed, ref } from "vue";
+import { useQueryClient } from "@tanstack/vue-query";
+import AttributionFeedback from "../../../components/bad-cases/AttributionFeedback.vue";
+import { updateReview } from "../../../api/attributionFeedback";
+import { queryKeys } from "../../../api/queryKeys";
 
 import { formatApiError } from "../../../app/apiError";
 import { useAttributionJobs } from "../../../composables/useAttributionJobs";
@@ -33,6 +38,25 @@ const mutating = computed(
     attributionJobs.retry.isPending.value === true ||
     attributionJobs.cancel.isPending.value === true,
 );
+
+const query = useQueryClient();
+const savingReview = ref(false);
+const review = computed(() => props.step.payload.review);
+const canAdjust = computed(() => canWrite.value && review.value?.phase === "review");
+async function changeInputs(action: ReviewWrite["action"], revision?: string) {
+  if (!canAdjust.value || !review.value || savingReview.value) return;
+  operationError.value = "";
+  savingReview.value = true;
+  try {
+    await updateReview(props.wid, props.run.runId, { action, version: review.value.version, reportRevision: revision });
+    ElMessage.success(action === "restore" ? "已恢复到本次聚类" : "已确认本次聚类名单");
+  } catch (error) {
+    operationError.value = formatApiError(error, "复核名单更新失败").message;
+  } finally {
+    await query.invalidateQueries({ queryKey: queryKeys.evolutionRuns(props.wid) });
+    savingReview.value = false;
+  }
+}
 
 const summary = computed(() => props.step.payload.summary);
 const evolutionObjectLabel = computed(
@@ -179,7 +203,7 @@ async function cancelJob(jobId: string): Promise<void> {
           <span v-if="latestJob.observation.skillRevision"> · {{ latestJob.observation.skillRevision }}</span>
         </div>
         <div
-          v-if="canWrite"
+          v-if="canWrite && (!review || review.phase === 'preparing')"
           class="runtime-actions"
         >
           <button
@@ -250,6 +274,24 @@ async function cancelJob(jobId: string): Promise<void> {
     >
       {{ operationError }}
     </p>
+    <section
+      v-if="review"
+      class="review-bar"
+    >
+      <div><b>聚类前人工复核</b><span> · {{ review.phase === "review" ? "待确认" : review.phase === "preparing" ? "等待归因完成" : "名单已锁定" }}</span></div>
+      <div>
+        <span>{{ review.included }} 条参与 · {{ review.excluded }} 条已移出</span>
+        <button
+          v-if="canAdjust"
+          type="button"
+          class="btn primary"
+          :disabled="savingReview"
+          @click="changeInputs('confirm')"
+        >
+          {{ review.included ? "确认并开始聚类" : "确认结束本次运行" }}
+        </button>
+      </div>
+    </section>
     <div
       v-if="step.payload.rows.length"
       class="table-scroll"
@@ -264,12 +306,14 @@ async function cancelJob(jobId: string): Promise<void> {
             <th>问题现象 / 描述</th>
             <th>结果来源</th>
             <th>置信度</th>
+            <th>本次聚类</th>
+            <th>我的反馈</th>
           </tr>
         </thead>
         <tbody>
           <tr
             v-for="row in step.payload.rows"
-            :key="row.attributionId"
+            :key="row.badCaseId + row.attributionId"
           >
             <td
               class="id mono"
@@ -299,6 +343,7 @@ async function cancelJob(jobId: string): Promise<void> {
                     row.badCaseId,
                     'attr',
                     row.attributionId,
+                    row.reportRevision,
                   )
                 "
                 :aria-label="`归因报告 ${row.attributionId}，在新窗口打开归因分析`"
@@ -325,6 +370,40 @@ async function cancelJob(jobId: string): Promise<void> {
             <td class="mono">
               {{ confidenceLabel(row.confidence) }}
             </td>
+            <td class="membership">
+              {{ row.excluded ? "已移出" : row.conclusion === "attributed" || (!row.conclusion && row.category) ? "参与" : "不参与" }}
+              <button
+                v-if="row.excluded && canAdjust && row.reportRevision"
+                type="button"
+                class="restore"
+                :disabled="savingReview"
+                @click="changeInputs('restore', row.reportRevision)"
+              >
+                恢复
+              </button>
+            </td>
+            <td>
+              <AttributionFeedback
+                v-if="row.reportRevision"
+                :key="row.reportRevision"
+                :wid="wid"
+                :run-id="run.runId"
+                :case-id="row.badCaseId"
+                :report-id="row.attributionId"
+                :revision="row.reportRevision"
+                :target="run.evolutionObjectName || row.objectName || run.target.name"
+                :member="row.memberId ? row.memberName : null"
+                :target-version="row.objectVersion || run.target.version"
+                :title="row.description"
+                :skill="row.skillKey"
+                :mine="row.feedback"
+                :review="review"
+                :attributed="row.conclusion === 'attributed'"
+                :excluded="row.excluded"
+                :can-adjust="canAdjust"
+              />
+              <span v-else>—</span>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -339,6 +418,9 @@ async function cancelJob(jobId: string): Promise<void> {
 </template>
 
 <style scoped>
+.review-bar {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--border);border-radius:8px;padding:10px;margin:12px 0;background:var(--bg-inset);font-size:12px}
+.review-bar span {color:var(--text-dim)} .review-bar button {margin-left:8px}
+.membership {white-space:nowrap}.restore {border:0;background:transparent;color:var(--blue);cursor:pointer}
 .card {
   border: 1px solid var(--border);
   border-radius: 12px;

@@ -56,6 +56,7 @@ from app.service.evolution.attribution_executor import (
     AttributionExecutorTarget,
     resolve_attribution_executor,
 )
+from app.service.evolution.attribution_inputs import disk_id
 from app.service.evolution.candidate_policy import CandidatePolicy, policy_version
 from app.service.evolution.control import PauseAtCheckpoint
 from app.service.evolution.engine.contracts import ConfigError, RunBlocked
@@ -1081,10 +1082,40 @@ class AttributionRunner:
                 result = await engine.attribute(item)
                 now = self._now()
                 manifest = item.execution_manifest
-                report = build_attribution_report(item, result)
+                output_id = new_id()
+                report = build_attribution_report(item, result).model_copy(
+                    update={"output_id": output_id}
+                )
                 await self._store.write_probe_and_link(
                     ProbeWrite(
-                        probe_id=new_id(),
+                        probe_id=output_id,
+                        feedback_provenance={
+                            "trigger": item.batch_trigger,
+                            "batchId": item.run_id,
+                            "inputHash": item.local_input_hash,
+                            "inputArchive": (
+                                f"attribute_input/batches/{disk_id(item.run_id)}/"
+                                f"{disk_id(item.bad_case_id)}/manifest.json"
+                            )
+                            if item.local_input_hash
+                            else None,
+                            "promptHash": (item.attribution_skill_content.get("files") or {}).get(
+                                "SKILL.md"
+                            ),
+                            "skillArchive": (
+                                "attribute_skill/snapshots/"
+                                f"{item.attribution_skill_content_hash}/skill/SKILL.md"
+                            )
+                            if item.attribution_skill_executor_type == "local_agent"
+                            else None,
+                            "objectTriggerAt": item.object_trigger_at.isoformat()
+                            if item.object_trigger_at
+                            else None,
+                            "caseTriggerAt": item.case_trigger_at.isoformat()
+                            if item.case_trigger_at
+                            else None,
+                            "orderState": item.order_state,
+                        },
                         workspace_id=run.workspace_id,
                         session_id=candidate.session_id,
                         bad_case_id=candidate.bad_case_id,

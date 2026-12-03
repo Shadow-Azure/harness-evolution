@@ -238,6 +238,11 @@ test("m4 error detail restores five states, folded attributions, tabs, unfiltere
   assert.ok(selectedAttributions.total > 0);
   const selectedAttribution = selectedAttributions.items[0];
   assert.ok(selectedAttribution);
+  const output = await apiGet(
+    `/api/workspaces/ws-default/bad-cases/${encodeURIComponent(selected.badCaseId)}/attributions/${encodeURIComponent(selectedAttribution.attributionId)}`,
+    auth.accessToken,
+  );
+  assert.match(output.reportRevision, /^[a-f0-9]{64}$/);
   const otherSession = sessions.items.find((item) => item.id !== sessionId);
   assert.ok(otherSession);
 
@@ -471,7 +476,7 @@ test("m4 error detail restores five states, folded attributions, tabs, unfiltere
     assert.equal(attribution.position, undefined);
     assert.deepEqual(attribution.deepLink, {
       text: selectedAttribution.attributionId.slice(0, 8),
-      href: `${ws}/sessions/${sessionId}/errors?case=${selected.badCaseId}&tab=attr&at=${selectedAttribution.attributionId}`,
+      href: `${ws}/sessions/${sessionId}/errors?case=${selected.badCaseId}&tab=attr&at=${selectedAttribution.attributionId}&revision=${output.reportRevision}`,
       title: selectedAttribution.attributionId,
       target: "_blank",
       rel: "noopener noreferrer",
