@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-evolution-run-cancel.md
-bugfix-evolution-run-cancel.md: d63a8aada4b1cc5f8e1334d7a42fad85a52bc683
-bugfix-evolution-run-cancel.en.md: da9d9ae1dc889305700d9f472885e705cbbbbe5a
+bugfix-evolution-run-cancel.md: c84bf2b5266763be2fe447e9fb72d7c8a25d82de
+bugfix-evolution-run-cancel.en.md: 20bfbf6cea6e133ceb967aa5369c214afacd0901

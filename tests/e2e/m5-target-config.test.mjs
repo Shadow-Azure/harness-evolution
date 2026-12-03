@@ -1012,7 +1012,7 @@ test("m5 target configuration and attribution-skill binding support admin CRUD a
     );
     await waitForDocument(
       page.session,
-      `document.querySelector(".operation-error")?.textContent.includes("有进行中 run")`,
+      `document.querySelector(".operation-error")?.textContent.includes("可在自进化列表取消已阻塞的运行")`,
       "target in use error",
     );
     await runTool("complete", runId);

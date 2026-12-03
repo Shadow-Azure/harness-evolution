@@ -518,7 +518,7 @@ stateDiagram-v2
 
 `status` 映射与前端不推算的约定不变（[05 §3.6](05-api-design.md)）：`range / sessions / potential / attribution / clusters / iteration / final`，进度公式 `5 + M + 1`。历史 V1 run 只由 `build_step_payload` 的兼容分支映射为同样的七步 DTO。
 
-### 5.1.1 协作式暂停与阻塞运行取消
+### 5.1.1 协作式暂停
 
 用户控制状态独立于执行状态：`running → pause_requested → paused → running`。控制服务统一暂停请求、检查点确认及继续入队。暂停先持久化意图，当前不可分的模型调用、Git 操作或提交操作可结束；worker 在阶段及批次边界保存产物并退出，不持有串行执行锁等待用户。确认暂停后不得开始新的外部副作用；其他 run 可以使用 worker。
 

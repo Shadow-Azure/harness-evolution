@@ -965,7 +965,7 @@ V1 的 `POST /api/evolution/probes/query` 进入兼容期，V2 页面不调用�
 
 ### 4.10 自进化运行（异步任务）
 
-#### 用户暂停、继续与取消
+#### 用户暂停与继续
 
 工作空间运行列表卡片和详情返回 `controlState=running|pause_requested|paused|cancel_requested|cancelled`、`pauseRequestedAt`、`pausedAt`、`pausedBy`、`canPause`、`canResume`、`canCancel`；执行 `status`、七步游标和历史分组口径保持独立。历史行迁移默认 `running`。只有 `preparing/running` 的运行可暂停或继续。阻塞运行可取消。动作权限为当前空间管理员或全局管理员，成员可读取状态。
 
