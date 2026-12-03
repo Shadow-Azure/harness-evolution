@@ -64,4 +64,4 @@ Chinese bodies require Background, Goals, Design authority, Implementation, Impl
 
 ## Tooling
 
-`pnpm flow:new-issue -- --milestone <id> --id <milestone-NN> --priority <P0> --slug <kebab> --title <Chinese title> --title-en <English title> --scope <glob,glob> --depends <id,id>` scaffolds three files; complete the body contract before readiness.
+`pnpm flow:new-issue -- --milestone <id> --id <milestone-N+> --priority <P0> --slug <kebab> --title <Chinese title> --title-en <English title> --scope <glob,glob> --depends <id,id>` scaffolds three files; complete the body contract before readiness.
