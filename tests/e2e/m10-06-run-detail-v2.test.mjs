@@ -387,7 +387,8 @@ test("m10-06 run detail pages sessions and potential, explains attribution sourc
       sessions.sessionWidth < sessions.tableWidth * 0.75,
       `Session column ${sessions.sessionWidth}px of ${sessions.tableWidth}px`,
     );
-    assert.equal(sessions.headers.length, 4);
+    assert.equal(sessions.headers.length, 5);
+    assert.ok(sessions.headers.some((header) => header.text.includes("命中成员")));
     for (const header of sessions.headers) {
       assert.ok(header.width >= 100, `${header.text} column is ${header.width}px`);
       assert.ok(header.left >= 0, `${header.text} column starts off screen`);

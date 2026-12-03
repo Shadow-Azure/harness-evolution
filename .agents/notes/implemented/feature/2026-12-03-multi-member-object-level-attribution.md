@@ -26,6 +26,6 @@ Status: implemented
 
 ## Consequences
 
-对象级 case 不再产生错误的首成员报告，也不会进入聚类；第 4 步会显示对象级行与 `OBJECT_LEVEL_UNATTRIBUTED` 跳过原因。第二成员即使 0 条报告也能在成员摘要中看到。单成员与历史 run 保持原路径和缓存键。生产 run 的 4 条 `claude-code` discovery case 会显示为对象级未归因，而不是全部归到 `code-generator`；这是当前 executor 尚不支持多成员定义时的诚实降级。后续若要让对象级 case 真正参与归因，需要单独设计多成员 executor/Skill 契约。
+对象级 case 不再产生错误的首成员报告，也不会进入聚类；第 4 步会显示对象级行与 `OBJECT_LEVEL_UNATTRIBUTED` 跳过原因。第二成员即使 0 条报告也能在成员摘要中看到。单成员与历史 run 保持原路径和缓存键。新 run 的 4 条 `claude-code` discovery case 会显示为对象级未归因，而不是全部归到 `code-generator`；已有历史报告仍按持久化的 `member_id`/`probe_object` 显示，本 PR 不会自动改写它们的归属；要修正已发生的错误报告，需要重新归因或清理候选指针（留作后续）。这是当前 executor 尚不支持多成员定义时的诚实降级；后续若要让对象级 case 真正参与归因，需要单独设计多成员 executor/Skill 契约。
 
 实现与测试：`apps/api/tests/attribution/test_object_level_attribution.py`、`apps/api/tests/evolution/test_m10_04_stages.py`、`apps/web/src/pages/evolution/components/StepContent.test.ts`；UI 基线为 `plans/ui-prototype-v2/harness-evolution.html` 的多成员原型。

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
@@ -395,6 +395,27 @@ async def test_two_member_run_explicitly_skips_the_object_level_case(
     assert skip.bad_case_id == DISCOVERY_CASE_ID
     assert skip.reason == OBJECT_LEVEL_UNATTRIBUTED
     assert skip.detail
+
+
+async def test_legacy_report_without_member_keeps_category(
+    two_member: ObjectLevelHarness,
+) -> None:
+    """A pre-backfill report with member_id=None is not an object-level skip."""
+    run = await _load_run(two_member.database, two_member.run_id)
+    facts = await _facts_with(two_member.database, run, with_reports=True)
+    records = await AttributionRepository(two_member.database).list_run_attributions(run.id)
+    member_record = next(record for record in records if record.bad_case_id == MEMBER_CASE_ID)
+    legacy = replace(member_record, member_id=None)
+    rows = {
+        row.bad_case_id: row
+        for row in _v2_attribution_rows(facts, reports={MEMBER_CASE_ID: legacy})
+    }
+    row = rows[MEMBER_CASE_ID]
+    assert row.object_level is False
+    assert row.member_id is None
+    assert row.member_name == legacy.probe_object
+    assert row.category is not None
+    assert row.attribution_id == legacy.probe_id
 
 
 async def test_two_member_projection_creates_object_level_rows(

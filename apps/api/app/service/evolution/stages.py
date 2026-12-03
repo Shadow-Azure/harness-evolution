@@ -1201,8 +1201,15 @@ def _v2_attribution_rows(
                 source="cached" if candidate.is_cached else "fresh",
                 confidence=record.confidence,
                 member_id=record.member_id,
-                member_name=member_names.get(record.member_id) if record.member_id else None,
-                object_level=record.member_id is None,
+                # Historical reports can predate the member backfill; keep their
+                # probe object name and category instead of turning them into
+                # object-level skipped rows.
+                member_name=(
+                    member_names.get(record.member_id)
+                    if record.member_id
+                    else (record.probe_object or candidate.object_name)
+                ),
+                object_level=False,
             ),
         )
     return rows
@@ -1262,6 +1269,11 @@ def _cluster_cases(facts: _RunFacts, cluster_id: str) -> list[StepClusterCase]:
     for candidate in candidates:
         record = reports.get(candidate.bad_case_id)
         member_id = record.member_id if record is not None else candidate.member_id
+        member_name = member_names.get(member_id) if member_id else None
+        if record is not None and member_name is None:
+            # Pre-backfill reports keep their probe object name; they are not
+            # object-level skips just because member_id is null.
+            member_name = record.probe_object or candidate.object_name
         rows.append(
             StepClusterCase(
                 bad_case_id=candidate.bad_case_id,
@@ -1276,8 +1288,8 @@ def _cluster_cases(facts: _RunFacts, cluster_id: str) -> list[StepClusterCase]:
                 trigger_at=candidate.case_trigger_at,
                 created_at=candidate.created_at,
                 member_id=member_id,
-                member_name=member_names.get(member_id) if member_id else None,
-                object_level=member_id is None,
+                member_name=member_name,
+                object_level=record is None and member_id is None,
             ),
         )
     return rows
