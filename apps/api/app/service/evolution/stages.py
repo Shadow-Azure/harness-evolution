@@ -1162,6 +1162,7 @@ def _v2_attribution_rows(
             continue
         record = primary.get(candidate.bad_case_id)
         if record is None:
+            member_id = candidate.member_id
             rows.append(
                 StepAttributionRow(
                     bad_case_id=candidate.bad_case_id,
@@ -1172,9 +1173,9 @@ def _v2_attribution_rows(
                     description=_candidate_description(facts, candidate),
                     source="skipped",
                     confidence=None,
-                    member_id=None,
-                    member_name=None,
-                    object_level=True,
+                    member_id=member_id,
+                    member_name=member_names.get(member_id) if member_id else None,
+                    object_level=member_id is None,
                     object_name=candidate.object_name,
                     object_version=candidate.object_revision,
                 ),
@@ -1260,7 +1261,11 @@ def _cluster_cases(facts: _RunFacts, cluster_id: str) -> list[StepClusterCase]:
     rows: list[StepClusterCase] = []
     for candidate in candidates:
         record = reports.get(candidate.bad_case_id)
-        member_id = record.member_id if record is not None else None
+        member_id = (
+            record.member_id
+            if record is not None
+            else candidate.member_id
+        )
         rows.append(
             StepClusterCase(
                 bad_case_id=candidate.bad_case_id,

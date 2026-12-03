@@ -198,7 +198,7 @@ function categoryClass({ category, conclusion, objectLevel }: StepAttributionRow
 
 function sourceLabel(source: StepAttributionRow["source"]): string {
   if (source === "cached") return "缓存";
-  if (source === "skipped") return "对象级";
+  if (source === "skipped") return "跳过";
   return "新增";
 }
 
@@ -520,7 +520,7 @@ async function cancelJob(jobId: string): Promise<void> {
               <span
                 class="source-chip"
                 :class="row.source"
-              >{{ sourceLabel(row.source) }}</span>
+              >{{ row.objectLevel ? "对象级" : sourceLabel(row.source) }}</span>
             </td>
             <td class="mono">
               {{ confidenceLabel(row.confidence) }}

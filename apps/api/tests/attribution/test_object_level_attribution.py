@@ -440,13 +440,22 @@ async def test_two_member_projection_creates_object_level_rows(
     assert member_case.member_name == MEMBER_ONE_NAME
     assert member_case.object_level is False
 
-    # A report-less projection states object-level instead of inventing a member.
+    # A report-less member case keeps its candidate member instead of being
+    # silently promoted to object-level; only a member-less candidate is
+    # object-level.
     facts_without_reports = await _facts_with(harness.database, run, with_reports=False)
     (unreported_case,) = _cluster_cases(facts_without_reports, "cluster-member")
     assert unreported_case.bad_case_id == MEMBER_CASE_ID
-    assert unreported_case.member_id is None
-    assert unreported_case.member_name is None
-    assert unreported_case.object_level is True
+    assert unreported_case.member_id == MEMBER_ONE_ID
+    assert unreported_case.member_name == MEMBER_ONE_NAME
+    assert unreported_case.object_level is False
+    unreported_attr = {
+        row.bad_case_id: row for row in _v2_attribution_rows(facts_without_reports)
+    }[MEMBER_CASE_ID]
+    assert unreported_attr.source == "skipped"
+    assert unreported_attr.member_id == MEMBER_ONE_ID
+    assert unreported_attr.member_name == MEMBER_ONE_NAME
+    assert unreported_attr.object_level is False
 
 
 async def test_single_member_run_still_attributes_the_discovery_case(
