@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -24,11 +25,12 @@ from app.db.factory import create_database
 from app.db.migrate import upgrade_database
 from app.db.models.domain import trajectory_payloads
 from app.errors import AppError, ErrorCode
-from app.service.acquisition.bad_case_sync import GlobalSessionFetcher, ReportSessionFetcher
+from app.service.acquisition.bad_case_sync import SnapshotSessionFetcher
 from app.service.acquisition.local_sessions import LocalAgentPayload
 from app.service.acquisition.payload_store import (
     PayloadIdentity,
     ReportUrlLocator,
+    SessionQueryLocator,
     UnresolvedLocator,
     UpstreamPayloadStore,
 )
@@ -231,7 +233,10 @@ async def test_report_url_failure_falls_back_to_session_query(
     fetcher = FailingThenGlobalFetcher(content)
     store = UpstreamPayloadStore(
         database,
-        session_fetcher=_FallbackRecordingFetcher(fetcher),
+        session_fetcher=SnapshotSessionFetcher(
+            report=fetcher,
+            global_source=cast("BaseBadCaseSyncSource", fetcher),
+        ),
     )
     result = await store.get(PayloadIdentity("claude-code", ROOT, ROOT))
     assert result == content
@@ -243,35 +248,31 @@ async def test_report_url_failure_falls_back_to_session_query(
     )
 
 
-class _FallbackRecordingFetcher:
-    """Route snapshots to the recording fetcher, exactly like root sync."""
+@dataclass
+class RecordingReportFetcher:
+    """Return one session projection and record the report client call."""
 
-    def __init__(self, fetcher: FailingThenGlobalFetcher) -> None:
-        self._fetcher = fetcher
+    content: str
+    calls: list[dict[str, object]] = field(default_factory=list)
 
     async def fetch(
         self,
         *,
+        session_url_template: str,
         session_id: str,
         expected_parent_id: str | None,
-        snapshot: SessionSourceSnapshot,
+        declared_runtime: str | None = None,
     ) -> SessionInfo:
-        """Dispatch one snapshot kind to its underlying reader."""
-        if snapshot.kind == "report":
-            report = ReportSessionFetcher(self._fetcher, snapshot.session_url_template or "x")
-            return await report.fetch(
-                session_id=session_id,
-                expected_parent_id=expected_parent_id,
-                snapshot=snapshot,
-            )
-        global_fetcher = GlobalSessionFetcher(
-            cast("BaseBadCaseSyncSource", self._fetcher),
+        """Return the captured content and keep the call coordinates."""
+        self.calls.append(
+            {
+                "template": session_url_template,
+                "session_id": session_id,
+                "parent": expected_parent_id,
+                "runtime": declared_runtime,
+            },
         )
-        return await global_fetcher.fetch(
-            session_id=session_id,
-            expected_parent_id=expected_parent_id,
-            snapshot=snapshot,
-        )
+        return _session_info(self.content)
 
 
 class FailingThenGlobalFetcher:
@@ -346,3 +347,82 @@ def _session_info(content: str) -> SessionInfo:
         agent_meta=None,
         trajectory=SessionTrajectory(content=content, line_count=len(content.splitlines())),
     )
+
+
+@pytest.mark.asyncio
+async def test_report_url_refetches_without_global_source(database: Database) -> None:
+    """A report locator must not depend on the global source being configured."""
+    content = json.dumps({"type": "user"}) + "\n"
+    encoded = content.encode("utf-8")
+    now = now_shanghai()
+    template = "https://report.test/s/{sessionId}?run=run-1&exp=1&sig=s"
+    await _seed(
+        database,
+        LocalAgentPayload(
+            root_session_id=ROOT,
+            agent_id=ROOT,
+            agent_kind="main",
+            content=content,
+            content_hash=hashlib.sha256(encoded).hexdigest(),
+            line_count=1,
+            agent_meta=None,
+            source_updated_at=now,
+            discovered_at=now,
+            locator=ReportUrlLocator(template=template, runtime="claude-code"),
+        ),
+    )
+    report = RecordingReportFetcher(content)
+    store = UpstreamPayloadStore(
+        database,
+        session_fetcher=SnapshotSessionFetcher(report=report, global_source=None),
+    )
+
+    result = await store.get(PayloadIdentity("claude-code", ROOT, ROOT))
+
+    assert result == content
+    assert report.calls == [
+        {
+            "template": template,
+            "session_id": ROOT,
+            "parent": None,
+            "runtime": "claude-code",
+        },
+    ]
+
+
+@pytest.mark.asyncio
+async def test_session_query_locator_without_global_source_stays_unavailable(
+    database: Database,
+) -> None:
+    """A global locator keeps the established unavailable error."""
+    content = json.dumps({"type": "user"}) + "\n"
+    encoded = content.encode("utf-8")
+    now = now_shanghai()
+    await _seed(
+        database,
+        LocalAgentPayload(
+            root_session_id=ROOT,
+            agent_id=ROOT,
+            agent_kind="main",
+            content=content,
+            content_hash=hashlib.sha256(encoded).hexdigest(),
+            line_count=1,
+            agent_meta=None,
+            source_updated_at=now,
+            discovered_at=now,
+            locator=SessionQueryLocator(
+                baseUrl="https://query.test",
+                sessionId=ROOT,
+            ),
+        ),
+    )
+    store = UpstreamPayloadStore(
+        database,
+        session_fetcher=SnapshotSessionFetcher(report=None, global_source=None),
+    )
+
+    with pytest.raises(AppError) as error:
+        await store.get(PayloadIdentity("claude-code", ROOT, ROOT))
+
+    assert error.value.code is ErrorCode.SESSION_QUERY_UNAVAILABLE
+    assert error.value.message == "bad-case sync source is not configured"

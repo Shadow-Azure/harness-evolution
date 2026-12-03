@@ -74,7 +74,7 @@ from app.service.acquisition.bad_case_catalog_sync_coordinator import (
 )
 from app.service.acquisition.bad_case_sync import (
     BadCaseRootSyncService,
-    GlobalSessionFetcher,
+    SnapshotSessionFetcher,
 )
 from app.service.acquisition.bad_case_sync_coordinator import (
     KIND as BAD_CASE_ROOT_SYNC_KIND,
@@ -292,7 +292,10 @@ def create_app(
     payload_store = UpstreamPayloadStore(
         resolved_database,
         trajectory_source=resolved_source,
-        session_fetcher=GlobalSessionFetcher(resolved_bad_case_sync_source),
+        session_fetcher=SnapshotSessionFetcher(
+            report=session_source_fetcher,
+            global_source=resolved_bad_case_sync_source,
+        ),
     )
     pull_service = UpstreamPullService(
         resolved_database,
