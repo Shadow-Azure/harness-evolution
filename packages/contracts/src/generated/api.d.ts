@@ -4748,6 +4748,11 @@ export interface components {
         OverviewBadCaseListResponse: {
             /** Items */
             items: components["schemas"]["BadCaseListItem"][];
+            /**
+             * Labelcounts
+             * @description Label counts for the reporter and type, before label filtering or paging.
+             */
+            labelCounts?: components["schemas"]["SourceLabelCount"][] | null;
             /** Page */
             page: number;
             /** Pagesize */
@@ -10835,6 +10840,13 @@ export interface operations {
                 pageSize?: number;
                 /** @description Return every reported case regardless of date; the list's empty date filter sends this, and any from/to/range is then ignored. */
                 allTime?: boolean;
+                includeLabels?: boolean;
+                sourceKind?: ("skill" | "agent") | null;
+                sourceName?: string | null;
+                /** @description Labels selected on the source rule. */
+                labels?: string[] | null;
+                /** @description Include reports without a label. */
+                unlabelled?: boolean;
             };
             header?: never;
             path: {

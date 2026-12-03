@@ -129,7 +129,7 @@ async function evaluate(page, expression) {
 
 async function openRulesDialog(page) {
   await page.session.send("Page.navigate", {
-    url: `${baseUrl}/workspaces/ws-default/overview?tab=targets`,
+    url: `${baseUrl}/workspaces/ws-default/overview?tab=targets&range=custom&from=2026-10-01&to=2026-11-30`,
   });
   await waitForDocument(
     page.session,
@@ -267,14 +267,57 @@ test("候选规则来源标签下拉多选与预览跟随", async () => {
       })()`,
       "candidate rules content",
     );
-    await waitForDocument(
-      page.session,
-      `document.body.textContent.includes("显示 10 / 10 条上报")`,
-      "initial labelled report count",
-    );
+    if (variant === "before") {
+      await waitForDocument(page.session, `document.body.textContent.includes("显示 10 / 10 条上报")`, "original preview");
+      await captureScreenshot(page, "before-01-dialog-all.png");
+      return;
+    }
+    const list = ".candidate-layout [data-testid='ov-case-list']";
+    const total = `document.querySelector("${list} [data-testid='ov-pager'] .info")?.textContent.trim().split(" · ")[0]`;
+    const clickFilter = async (group, label) => {
+      const clicked = await evaluate(page, `(() => {
+        const buttons = [...document.querySelectorAll('.candidate-reports [aria-label="${group}"] button')];
+        const button = buttons.find(el => el.firstChild.textContent.trim() === ${JSON.stringify(label)});
+        button?.click();
+        return !!button;
+      })()`);
+      assert.equal(clicked, true, `missing ${group} option ${label}`);
+    };
+    const overview = await fetch(`${baseUrl}/api/workspaces/ws-default/bad-cases?allTime=true`, {
+      headers: { authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    assert.equal(overview.status, 200);
+    const workspace = await overview.json();
+    assert.ok(workspace.total > 10);
+    await waitForDocument(page.session, `${total} === "共 ${workspace.total} 条"`, "all workspace reports");
+    assert.deepEqual(await evaluate(page, `[...document.querySelectorAll("${list} tbody :is(.idlink,.id-plain)")].map(el => el.textContent.trim())`),
+      workspace.items.map(item => item.badCaseId));
+    assert.equal(await evaluate(page, `document.querySelectorAll("${list} th").length`), 9);
+    assert.equal(await evaluate(page, `!!document.querySelector("${list} .list-head")`), false);
     await nextFrame(page);
     await captureScreenshot(page, `${variant}-01-dialog-all.png`);
-    if (variant === "before") return;
+    await evaluate(page, `document.querySelector(".candidate-layout .types button").click()`);
+    await waitForDocument(page.session, `${total} === "共 10 条"`, "reports from this rule");
+    await evaluate(page, `document.querySelector("${list} [data-testid='ov-page-next']").click()`);
+    await waitForDocument(page.session, `document.querySelectorAll("${list} tbody tr").length === 2`, "second source page");
+
+    await clickFilter("类型", "self");
+    await waitForDocument(page.session, `${total} === "共 5 条"`, "self across all pages");
+    await clickFilter("标签", "review");
+    await waitForDocument(page.session, `${total} === "共 1 条" && !!document.querySelector("${list} [data-testid='ov-case-link-badcase-issue-723-00']")`, "self and review");
+    await clickFilter("标签", "tool-use");
+    await waitForDocument(page.session, `${total} === "共 2 条" && !!document.querySelector("${list} [data-testid='ov-case-link-badcase-issue-723-02']")`, "union of two preview labels");
+    await clickFilter("类型", "discovery");
+    await waitForDocument(page.session, `${total} === "共 2 条" && !!document.querySelector("${list} [data-testid='ov-case-link-badcase-issue-723-03']")`, "type intersects the two labels");
+    await clickFilter("标签", "全部");
+    await waitForDocument(page.session, `${total} === "共 5 条"`, "all discovery labels");
+    await clickFilter("标签", "无标签");
+    await waitForDocument(page.session, `${total} === "共 1 条" && !!document.querySelector("${list} [data-testid='ov-case-link-badcase-issue-723-09']")`, "unlabelled discovery");
+    await clickFilter("类型", "self");
+    await waitForDocument(page.session, `!!document.querySelector("${list} [data-testid='ov-case-empty']")`, "no unlabelled self report");
+    await clickFilter("标签", "全部");
+    await clickFilter("类型", "全部");
+    await waitForDocument(page.session, `${total} === "共 10 条"`, "entire source restored");
 
     assert.equal(
       await evaluate(
@@ -306,7 +349,7 @@ test("候选规则来源标签下拉多选与预览跟随", async () => {
     );
     await waitForDocument(
       page.session,
-      `document.body.textContent.includes("显示 8 / 10 条上报")`,
+      `${total} === "共 8 条" && document.querySelectorAll("${list} tbody tr").length === 8`,
       "filtered report count",
     );
     await nextFrame(page);
@@ -374,7 +417,29 @@ test("候选规则来源标签下拉多选与预览跟随", async () => {
       `document.querySelector(".label-trigger").textContent.includes("全部标签")`,
       "select all restores labels",
     );
-    for (const width of [1280, 1440]) {
+    await evaluate(page, `document.querySelector(".label-trigger").click()`);
+    await evaluate(page, `document.querySelector(".candidate-layout .editor header .btn").click()`);
+    const newCard = ".candidate-layout fieldset:last-of-type";
+    await evaluate(page, `(() => {
+      const kind = document.querySelector("${newCard} .fields select");
+      kind.value = "agent"; kind.dispatchEvent(new Event("change", { bubbles: true }));
+      document.querySelector("${newCard} .el-select__wrapper").click();
+    })()`);
+    const exploreOption = `[...document.querySelectorAll(".candidate-source-menu .el-select-dropdown__item")].find(el => el.getClientRects().length && el.querySelector(".source-option span")?.textContent.trim() === "Explore")`;
+    await waitForDocument(page.session, `!!(${exploreOption})`, "reported agent options in new card");
+    await evaluate(page, `(${exploreOption}).click()`);
+    await evaluate(page, `document.querySelector("${newCard} .types button").click()`);
+    await waitForDocument(page.session, `${total} === "共 2 条" && document.querySelector(".source-scope").textContent.includes("Explore")`, "newly added agent source");
+    assert.equal(await evaluate(page, `document.querySelectorAll('.candidate-reports [aria-label="标签"] button').length`), 2);
+    await clickFilter("类型", "discovery");
+    await waitForDocument(page.session, `${total} === "共 1 条"`, "new source discovery");
+    await evaluate(page, `document.querySelector(".candidate-layout fieldset .types button").click()`);
+    await waitForDocument(page.session, `${total} === "共 10 条"`, "back to first card");
+    await evaluate(page, `document.querySelector(".candidate-reports .scope-link").click()`);
+    await waitForDocument(page.session, `${total} === "共 ${workspace.total} 条"`, "reset to workspace");
+    assert.equal(await evaluate(page, `document.querySelector(".candidate-reports .source-scope").textContent.trim()`), "全部来源");
+    assert.equal(await evaluate(page, `document.querySelector(".candidate-layout .label-trigger").textContent.includes("全部标签")`), true);
+    for (const width of [390, 1280, 1440]) {
       await page.session.send("Emulation.setDeviceMetricsOverride", {
         width,
         height: 900,
@@ -385,7 +450,8 @@ test("候选规则来源标签下拉多选与预览跟随", async () => {
       assert.equal(
         await evaluate(
           page,
-          `document.documentElement.scrollWidth > window.innerWidth`,
+          `document.documentElement.scrollWidth > window.innerWidth ||
+            document.querySelector(".case-overview").getBoundingClientRect().right > window.innerWidth`,
         ),
         false,
       );

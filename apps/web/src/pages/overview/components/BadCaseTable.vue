@@ -61,6 +61,8 @@ const props = defineProps({
     type: Array as () => string[],
     default: () => [],
   },
+  resultsOnly: Boolean,
+  openTraceInNewTab: Boolean,
   filtered: {
     type: Boolean,
     default: false,
@@ -174,12 +176,12 @@ const outOfRange = computed(
  */
 const initialLoading = computed(() => props.loading && props.items.length === 0);
 const emptyTitle = computed(() =>
-  props.filtered
+  props.resultsOnly ? "当前条件下没有上报记录" : props.filtered
     ? "当前筛选没有命中 bad case"
     : "这个空间还没有 bad case",
 );
 const emptyDescription = computed(() =>
-  props.filtered
+  props.resultsOnly ? "可调整预览类型、标签或左侧来源规则。" : props.filtered
     ? "清空列表的日期、上报来源或问题类型后再试。"
     : "上报 bad case 后，这里会按上报时间倒序列出最近的问题。",
 );
@@ -245,7 +247,10 @@ function caseHref(item: BadCaseListItem): string {
     data-testid="ov-case-list"
     :aria-busy="loading ? 'true' : 'false'"
   >
-    <div class="list-head">
+    <div
+      v-if="!resultsOnly"
+      class="list-head"
+    >
       <div class="head-copy">
         <h2>bad case 列表</h2>
         <div class="hint">
@@ -354,7 +359,7 @@ function caseHref(item: BadCaseListItem): string {
       class="table-state"
       :code="code"
       data-testid="ov-case-error"
-      message="bad case 列表加载失败，请重试；趋势与统计不受影响。"
+      message="bad case 列表加载失败，请重试。"
       @retry="emit('retry')"
     />
     <EmptyState
@@ -431,6 +436,8 @@ function caseHref(item: BadCaseListItem): string {
                   class="trace-link"
                   :data-testid="`ov-case-view-${item.badCaseId}`"
                   :to="caseHref(item)"
+                  :target="openTraceInNewTab ? '_blank' : undefined"
+                  :rel="openTraceInNewTab ? 'noopener' : undefined"
                   :title="`查看 ${item.badCaseId} 的轨迹状态`"
                 >
                   查看

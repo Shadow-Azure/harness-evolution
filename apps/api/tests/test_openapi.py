@@ -649,6 +649,11 @@ def test_openapi_exposes_implemented_identity_and_error_contracts() -> None:
         "allTime",
         "objects",
         "badCaseType",
+        "sourceKind",
+        "sourceName",
+        "labels",
+        "unlabelled",
+        "includeLabels",
         "page",
         "pageSize",
     }
@@ -659,6 +664,20 @@ def test_openapi_exposes_implemented_identity_and_error_contracts() -> None:
     assert list_parameters["pageSize"]["schema"]["default"] == 8
     assert list_parameters["pageSize"]["schema"]["maximum"] == 50
     assert list_parameters["badCaseType"]["schema"]["default"] == "all"
+    for name in ("sourceKind", "sourceName", "labels", "unlabelled", "includeLabels"):
+        assert list_parameters[name]["required"] is False
+    assert list_parameters["sourceKind"]["schema"]["anyOf"][0]["enum"] == ["skill", "agent"]
+    assert list_parameters["labels"]["schema"]["anyOf"][0] == {
+        "type": "array",
+        "items": {"type": "string"},
+    }
+    assert list_parameters["unlabelled"]["schema"]["default"] is False
+    assert list_parameters["includeLabels"]["schema"]["default"] is False
+    case_list = components["OverviewBadCaseListResponse"]
+    assert "labelCounts" not in case_list["required"]
+    assert case_list["properties"]["labelCounts"]["anyOf"][0]["items"] == {
+        "$ref": "#/components/schemas/SourceLabelCount"
+    }
     for path in (
         "/api/workspaces/{wid}/overview/summary",
         "/api/workspaces/{wid}/overview/trend",

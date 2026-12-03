@@ -6,6 +6,7 @@ import type {
   OverviewSourceListResponse,
   OverviewSummary,
   OverviewTrendResponse,
+  SourceRule,
   TargetCaseListResponse,
   TargetDetailResponse,
   TargetOverviewItem,
@@ -62,6 +63,10 @@ export type TargetOverviewItemView = TargetOverviewItem & {
 /** One overview list page including its type filter and paging. */
 export type OverviewCaseFilters = OverviewFilters & {
   badCaseType?: OverviewBadCaseType;
+  /** Exact reporter when inspecting a candidate source card. */
+  source?: Pick<SourceRule, "kind" | "name">;
+  labels?: SourceRule["labels"];
+  includeLabels?: boolean;
   /** Ignore every date boundary and return all reported cases. */
   allTime?: boolean;
   page?: number;
@@ -217,6 +222,15 @@ export function listOverviewBadCases(
   appendObjects(query, filters.objects);
   if (filters.badCaseType && filters.badCaseType !== "all") {
     query.set("badCaseType", filters.badCaseType);
+  }
+  if (filters.source) {
+    query.set("sourceKind", filters.source.kind);
+    query.set("sourceName", filters.source.name);
+  }
+  if (filters.includeLabels) query.set("includeLabels", "true");
+  for (const label of filters.labels ?? []) {
+    if (label === null) query.set("unlabelled", "true");
+    else query.append("labels", label);
   }
   query.set("page", String(filters.page ?? 1));
   query.set("pageSize", String(filters.pageSize ?? OVERVIEW_PAGE_SIZE));

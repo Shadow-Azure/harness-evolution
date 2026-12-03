@@ -2,6 +2,7 @@
 import type { CandidatePolicy } from "@harness/contracts";
 import { request } from "../../../api/http";
 import CandidateRules from "../../evolution/targets/components/CandidateRules.vue";
+import CandidateCaseOverview from "./CandidateCaseOverview.vue";
 import type {
   EvolutionTarget,
   EvolutionTargetWrite,
@@ -119,6 +120,11 @@ const activeGrain = computed(
 const effectiveWindow = computed(
   () => trendQuery.data.value?.window ?? props.sharedWindow,
 );
+const ruleWindow = computed(() => {
+  const { range, from, to } = props.state;
+  if (range === "custom") return { from, to };
+  return effectiveWindow.value ?? fallbackCustomWindow(range);
+});
 
 const caseTargets = computed(() =>
   props.state.caseTarget ? [props.state.caseTarget] : props.state.targets,
@@ -186,14 +192,14 @@ function shanghaiToday(): string {
   }).format(new Date());
 }
 
-function fallbackCustomWindow(): { from: string; to: string } {
+function fallbackCustomWindow(days = 90): { from: string; to: string } {
   const to = shanghaiToday();
   const [year, month, day] = to.split("-").map(Number) as [
     number,
     number,
     number,
   ];
-  const start = new Date(Date.UTC(year, month - 1, day - 89));
+  const start = new Date(Date.UTC(year, month - 1, day - days + 1));
   return { from: start.toISOString().slice(0, 10), to };
 }
 
@@ -736,22 +742,30 @@ watch(
       :close-on-click-modal="!ruleSaving"
       :close-on-press-escape="!ruleSaving"
       :show-close="!ruleSaving"
-      width="min(1080px, calc(100vw - 36px))"
+      width="min(1500px, calc(100vw - 36px))"
       @close="ruleTarget = null"
     >
       <template #header>
         <small>进化对象总览 / {{ ruleTarget.objectType }} · {{ ruleTarget.objectName }}</small>
         <h2>潜在 bad case 候选规则</h2>
-        <p>选择来源，并查看该来源已经上报的问题。</p>
+        <p>可查看工作区的全部上报，也可点击来源卡片中的「查看 badcase」按规则筛选。</p>
       </template>
       <div class="rule-body">
         <CandidateRules
           v-model="ruleDraft"
           :workspace-id="workspaceId"
-          :window="effectiveWindow"
-          :own="ruleTarget.members?.[0] ?? ruleTarget"
+          :window="ruleWindow"
           :readonly="!canManage || ruleSaving"
-        />
+        >
+          <template #reports="{ inspection, reset }">
+            <CandidateCaseOverview
+              :workspace-id="workspaceId"
+              :inspection="inspection"
+              :window="ruleWindow"
+              @reset="reset"
+            />
+          </template>
+        </CandidateRules>
       </div>
       <template #footer>
         <span class="rule-scope"><b>应用范围</b> 自动归因 · 进化对象总览 · 自进化向导</span>
@@ -801,6 +815,7 @@ watch(
 <style scoped>
 :global(.el-dialog.candidate-policy-dialog) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: min(788px, calc(100dvh - 36px));
   margin: max(18px, calc((100dvh - 788px) / 2)) auto;
@@ -823,7 +838,7 @@ watch(
 }
 :global(.candidate-policy-dialog .el-dialog__header h2) { margin: 4px 0 6px; }
 :global(.candidate-policy-dialog .el-dialog__header p) { margin: 0; color: var(--text-dim); }
-:global(.candidate-policy-body) { min-height: 0; padding: 0; }
+:global(.candidate-policy-body) { min-width: 0; min-height: 0; padding: 0; }
 .rule-body { height: 100%; overflow: auto; }
 .rule-scope { margin-right: auto; font-size: 12px; text-align: left; }
 

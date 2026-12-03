@@ -1,10 +1,11 @@
 """Workspace-scoped queries over canonical bad cases and their assignments."""
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, case, false, func, or_, select
+from sqlalchemy import and_, case, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import Database
@@ -49,6 +50,30 @@ def _scope(workspace: str) -> Any:
         c.object_name != "",
         c.bad_case_type.in_(("self", "discovery")),
     )
+
+
+@dataclass(frozen=True)
+class ReportSourceFilter:
+    """Exact reporting identity and optional label selection shared by both report lists."""
+
+    kind: str | None
+    name: str | None
+    labels: tuple[str, ...] = ()
+    unlabelled: bool = False
+
+    def condition(self, session: AsyncSession, *, with_labels: bool = True) -> Any:
+        identity = (
+            and_(bad_cases.c.object_type == self.kind, _name(session) == self.name)
+            if self.kind is not None
+            else true()
+        )
+        if not with_labels or not (self.labels or self.unlabelled):
+            return identity
+        label = report_label_expression(session)
+        selected = label.in_(self.labels)
+        if self.unlabelled:
+            selected = or_(selected, label.is_(None))
+        return and_(identity, selected)
 
 
 def _label_sort_key(label: str | None) -> tuple[bool, str]:
@@ -132,10 +157,9 @@ class CandidateSourcesRepository:
     ) -> dict[str, Any]:
         c = bad_cases.c
         async with self.database.session() as session:
+            source = ReportSourceFilter(kind, name, tuple(labels), unlabelled)
             scope = and_(
                 _scope(workspace),
-                c.object_type == kind,
-                _name(session) == name,
                 c.bad_case_type.in_(types),
                 c.created_at >= start,
                 c.created_at < end,
@@ -144,23 +168,15 @@ class CandidateSourcesRepository:
             count_rows = (
                 await session.execute(
                     select(label_expr, func.count())
-                    .where(scope)
+                    .where(scope, source.condition(session, with_labels=False))
                     .group_by(label_expr)
                     .order_by(label_expr)
                 )
             ).all()
             counts = sorted(count_rows, key=lambda row: _label_sort_key(row[0]))
-            filtered = scope
+            filtered = and_(scope, source.condition(session))
             if filter_type:
                 filtered = and_(filtered, c.bad_case_type == filter_type)
-            if labels or unlabelled:
-                filtered = and_(
-                    filtered,
-                    or_(
-                        label_expr.in_(labels),
-                        label_expr.is_(None) if unlabelled else false(),
-                    ),
-                )
             total = (
                 await session.execute(select(func.count()).select_from(bad_cases).where(filtered))
             ).scalar_one()

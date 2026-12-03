@@ -20,11 +20,14 @@ from app.service.evolution.potential import resolve_policy
 from app.utils.time import SHANGHAI
 from tests.m10_02_potential_support import (
     TARGET_NAME,
+    WORKSPACE_B,
     Harness,
     PreviewApi,
     seed_case,
     seed_event,
+    seed_probe,
     seed_session,
+    seed_workspace,
 )
 
 EARLY = datetime(2026, 11, 17, 8, 30, tzinfo=SHANGHAI)
@@ -334,3 +337,73 @@ async def test_policy_api_round_trips_labels_and_reports_label_counts(
         "case-api-review",
         "case-api-unlabelled",
     }
+
+
+async def test_overview_source_drilldown_pages_the_same_workspace_rows(
+    preview_api: PreviewApi,
+) -> None:
+    api = preview_api
+    url = f"/api/workspaces/{api.workspace_id}/bad-cases"
+    session = "source-overview-session"
+    name = "Review,Skill"
+    await seed_session(api.database, session_id=session, started_at=EARLY)
+    await seed_workspace(api.database, WORKSPACE_B)
+    for case_id, workspace, kind, reporter, report_type, label in (
+        ("a-labelled", api.workspace_id, "skill", name, "self", "review"),
+        ("b-unlabelled", api.workspace_id, "skill", name, "self", None),
+        ("other-label", api.workspace_id, "skill", name, "self", "tools"),
+        ("other-type", api.workspace_id, "skill", name, "discovery", "review"),
+        ("other-kind", api.workspace_id, "agent", name, "self", "review"),
+        ("other-name", api.workspace_id, "skill", name.lower(), "self", "review"),
+        ("other-workspace", WORKSPACE_B, "skill", name, "self", "review"),
+    ):
+        await seed_case(
+            api.database,
+            case_id=case_id,
+            workspace_id=workspace,
+            session_id=session,
+            object_type=kind,
+            object_name=reporter,
+            case_type=report_type,
+            label=label,
+            created_at=CASE_AFTER,
+        )
+    await seed_probe(api.database, case_id="a-labelled", session_id=session)
+    all_cases = await api.client.get(url, params={"allTime": True}, headers=api.reader)
+    assert all_cases.status_code == 200, all_cases.text
+    original = {row["badCaseId"]: row for row in all_cases.json()["items"]}
+    assert len(original) == 6
+    assert original["a-labelled"]["attributionCount"] == 1
+    filters = {
+        "sourceKind": "skill",
+        "sourceName": name,
+        "badCaseType": "self",
+        "labels": "review",
+        "from": "2026-11-17",
+        "to": "2026-11-17",
+        "unlabelled": "true",
+        "pageSize": "1",
+        "includeLabels": "true",
+    }
+    for page, expected in enumerate(("a-labelled", "b-unlabelled"), start=1):
+        scoped = await api.client.get(
+            url, params={**filters, "page": str(page)}, headers=api.reader
+        )
+        assert scoped.status_code == 200, scoped.text
+        assert scoped.json()["total"] == 2
+        assert scoped.json()["items"] == [original[expected]]
+        assert scoped.json()["labelCounts"] == [
+            {"label": "review", "count": 1},
+            {"label": "tools", "count": 1},
+            {"label": None, "count": 1},
+        ]
+    assert "labelCounts" not in all_cases.json()
+    workspace_labels = await api.client.get(
+        url,
+        params={"allTime": True, "labels": "review", "includeLabels": True, "pageSize": 1},
+        headers=api.reader,
+    )
+    assert workspace_labels.json()["total"] == 4
+    assert workspace_labels.json()["labelCounts"][0] == {"label": "review", "count": 4}
+    invalid = await api.client.get(url, params={"sourceName": name}, headers=api.reader)
+    assert invalid.status_code == 422
