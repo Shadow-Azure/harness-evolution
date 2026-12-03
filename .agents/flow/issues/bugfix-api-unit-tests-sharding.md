@@ -35,7 +35,7 @@ github:
 
 ### 问题场景
 
-`ci-ok` 是分支保护唯一 required check（ruleset "Protect main"），必须等全部 lane 结束；e2e 浏览器套件的串行问题由 [#754](https://github.com/Shadow-Azure/harness-evolution/issues/754) 另案处理（实现 PR [#761](https://github.com/Shadow-Azure/harness-evolution/pull/761) 在审），它合入后 `unit-tests-api` 就是唯一超过 10 分钟的 lane。2026-12-02/03 成功运行里这条 lane 的 job 墙钟如下：
+`ci-ok` 是分支保护唯一 required check（ruleset "Protect main"），必须等全部 lane 结束；e2e 浏览器套件的串行问题由 [#754](https://github.com/Shadow-Azure/harness-evolution/issues/754) 另案处理（实现 PR [#761](https://github.com/Shadow-Azure/harness-evolution/pull/761) 已合入），`unit-tests-api` 就是唯一超过 10 分钟的 lane。2026-12-02/03 成功运行里这条 lane 的 job 墙钟如下：
 
 | Run | 分支/事件 | unit-tests-api job | setup | pytest 步骤 |
 |---|---|---:|---:|---:|
@@ -97,7 +97,7 @@ pytest 输出 2718 通过 / 28 跳过；当前 main 本地 `pytest --collect-onl
 
 - 登记先行：把 flow issue 编号从两位放宽到两位以上（`scripts/flow-lib.mjs` 与 `scripts/flow-new-issue.mjs` 的 id 正则），本 issue 是第一个三位数编号；除此之外不携带与分片无关的改动。
 - `scripts/run-api.mjs` 增加 `--shard i/n`（与 `run-e2e.mjs` 的 `--shard` 同形）和 `--list`：先以 `pytest --collect-only -q` 收集全部测试文件的声明用例数，按用例数加权做贪心分配（最重文件优先放进当前最轻分片）——同输入两次运行得到同一映射；`--list` 打印分片映射，CI 里写入 `GITHUB_STEP_SUMMARY`。
-- 分片模式与聚焦选择区分：`--shard` 不触发 `selectsTests()` 的 `--no-cov` 短路，照常 `--cov=app --cov-branch` 收集，但不注入 `--cov-fail-under`；无 `--shard` 的整跑语义（含 90% 阈值）保持不变。
+- 分片模式与聚焦选择区分：`--shard` 不触发 `selectsTests()` 的 `--no-cov` 短路，照常 `--cov=app --cov-branch` 收集，并注入 `--cov-fail-under=0` 显式压过 `pyproject.toml` 的 `fail_under = 90`（阈值仍只由聚合 job 判定）；无 `--shard` 的整跑语义（含 90% 阈值）保持不变。
 - [ci.yml](https://github.com/Shadow-Azure/harness-evolution/blob/main/.github/workflows/ci.yml#L92-L145) 把 `unit-tests-api` 改为 matrix（3 片起步，`fail-fast: false`），每片独立 venv + pip，`-n 8 --dist worksteal` 跑本片文件，上传 `.coverage` artifact（按分片编号命名）；job timeout 按实测最慢分片收紧。
 - 新增聚合 job `api-coverage`：`needs: [unit-tests-api]`（矩阵全部 leg 通过后运行），下载各分片 artifact，`coverage combine` 后 `coverage report --fail-under=90`，把全量覆盖率表写进 job summary；失败一票否决，并加入 `ci-ok.needs`。
 - 若 combine 后出现跨 runner 路径差异，补 `[tool.coverage.paths]` 映射；不改变 90% 口径。

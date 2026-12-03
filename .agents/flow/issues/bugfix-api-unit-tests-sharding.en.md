@@ -35,7 +35,7 @@ github:
 
 ### Problem scenario
 
-`ci-ok` is the only required check on branch protection (ruleset "Protect main") and must wait for every lane; the serial-execution problem of the real-browser e2e suite is handled separately by [#754](https://github.com/Shadow-Azure/harness-evolution/issues/754) (implementation PR [#761](https://github.com/Shadow-Azure/harness-evolution/pull/761) under review), and once it lands `unit-tests-api` becomes the only lane over 10 minutes. Successful runs on 2026-12-02/03 show this lane's job wall clock:
+`ci-ok` is the only required check on branch protection (ruleset "Protect main") and must wait for every lane; the serial-execution problem of the real-browser e2e suite is handled separately by [#754](https://github.com/Shadow-Azure/harness-evolution/issues/754) (implementation PR [#761](https://github.com/Shadow-Azure/harness-evolution/pull/761) now merged), and `unit-tests-api` is the only lane over 10 minutes. Successful runs on 2026-12-02/03 show this lane's job wall clock:
 
 | Run | Branch/event | unit-tests-api job | setup | pytest step |
 |---|---|---:|---:|---:|
@@ -97,7 +97,7 @@ Conclusion: the main cause is 2751 cases sharing a single job's 4 vCPUs, followe
 
 - Registration prerequisite: widen flow issue ids from two digits to two or more (the id regex in `scripts/flow-lib.mjs` and `scripts/flow-new-issue.mjs`); this issue is the first three-digit id, and no other changes unrelated to sharding are carried.
 - Add `--shard i/n` (same shape as `run-e2e.mjs`'s `--shard`) and `--list` to `scripts/run-api.mjs`: first collect each test file's declared case count via `pytest --collect-only -q`, then assign greedily weighted by case count (heaviest file first into the currently lightest shard) — the same input always yields the same mapping; `--list` prints the mapping, and CI writes it to `GITHUB_STEP_SUMMARY`.
-- Distinguish shard mode from focused selection: `--shard` must not trigger `selectsTests()`'s `--no-cov` shortcut — collection stays `--cov=app --cov-branch` but no `--cov-fail-under` is injected; the full-run semantics without `--shard` (including the 90% threshold) stay unchanged.
+- Distinguish shard mode from focused selection: `--shard` must not trigger `selectsTests()`'s `--no-cov` shortcut — collection stays `--cov=app --cov-branch` with an explicit `--cov-fail-under=0` overriding pyproject's `fail_under = 90` (the threshold stays with the aggregation job); the full-run semantics without `--shard` (including the 90% threshold) stay unchanged.
 - Turn `unit-tests-api` in [ci.yml](https://github.com/Shadow-Azure/harness-evolution/blob/main/.github/workflows/ci.yml#L92-L145) into a matrix (start at 3 shards, `fail-fast: false`), each shard with its own venv + pip running its files under `-n 8 --dist worksteal`, uploading a `.coverage` artifact named by shard index; tighten the job timeout to the measured slowest shard.
 - Add an aggregation job `api-coverage`: `needs: [unit-tests-api]` (runs after all matrix legs pass), downloads each shard's artifact, runs `coverage combine` then `coverage report --fail-under=90`, and writes the full coverage table into the job summary; failure vetoes, and the job joins `ci-ok.needs`.
 - If `combine` reveals cross-runner path differences, add a `[tool.coverage.paths]` mapping; the 90% contract stays unchanged.

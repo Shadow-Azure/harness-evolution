@@ -232,7 +232,7 @@ test("shard option parsing accepts i/n and rejects invalid values", () => {
 });
 
 test("coverage flags defer the threshold on shards and keep full-run semantics", () => {
-  assert.deepEqual(resolveCoverageFlags({ shard: { index: 1, total: 3 }, selectsTests: false }), []);
+  assert.deepEqual(resolveCoverageFlags({ shard: { index: 1, total: 3 }, selectsTests: false }), ["--cov-fail-under=0"]);
   assert.deepEqual(resolveCoverageFlags({ shard: null, selectsTests: false }), ["--cov-fail-under=90"]);
   assert.deepEqual(resolveCoverageFlags({ shard: null, selectsTests: true }), ["--no-cov"]);
 });

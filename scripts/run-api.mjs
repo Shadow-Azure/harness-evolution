@@ -151,14 +151,16 @@ export function renderShardMapping(shards) {
 
 /**
  * Resolve the coverage flags for a run. Shard runs collect coverage but defer
- * the 90% judgement to the api-coverage aggregation job; focused selections
- * disable coverage entirely; full runs enforce the threshold.
+ * the 90% judgement to the api-coverage aggregation job: they pass an explicit
+ * `--cov-fail-under=0` so pyproject's `fail_under = 90` does not veto a subset
+ * run. Focused selections disable coverage entirely; full runs enforce the
+ * threshold.
  * @param {{shard: {index: number, total: number} | null, selectsTests: boolean}} options
  *   Shard descriptor (null when not sharding) and whether the run selects paths.
  * @returns {string[]} Coverage flags to append to the pytest command line.
  */
 export function resolveCoverageFlags({ shard, selectsTests: focused }) {
-  if (shard) return [];
+  if (shard) return ["--cov-fail-under=0"];
   return focused ? ["--no-cov"] : ["--cov-fail-under=90"];
 }
 

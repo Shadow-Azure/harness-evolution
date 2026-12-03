@@ -58,7 +58,7 @@ Choose gates by change surface before committing:
 
 When unsure, run `pnpm route:gates`.
 
-`-- --shard i/n` shards the API suite; the threshold is judged once by `api-coverage`.
+`-- --shard i/n` shards the API suite; `api-coverage` judges the threshold.
 
 ## Upstream integration
 

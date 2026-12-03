@@ -58,7 +58,7 @@ pnpm contract:check
 
 不确定时跑 `pnpm route:gates`。
 
-`-- --shard i/n` 分片；阈值由 `api-coverage` 合并判定。
+`-- --shard i/n` 分片；阈值 `api-coverage` 判定。
 
 ## 上游联调
 

@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-api-unit-tests-sharding.md
-bugfix-api-unit-tests-sharding.md: ecbebdf35adcdb4c681c34a359bd27022d546de0
-bugfix-api-unit-tests-sharding.en.md: fa1f98074661cc7915a79f6a7dc9432eaa9e0590
+bugfix-api-unit-tests-sharding.md: c32df8eef6931b2853b2f8ee7f83abdb4315b375
+bugfix-api-unit-tests-sharding.en.md: ef69f95b04b8d0e4ceedc9a585b4d28cd2b6f1a9
