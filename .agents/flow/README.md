@@ -64,4 +64,4 @@ github: {number, url}
 
 ## 工具
 
-`pnpm flow:new-issue -- --milestone <id> --id <milestone-NN> --priority <P0> --slug <kebab> --title <中文标题> --title-en <English title> --scope <glob,glob> --depends <id,id>` 生成三件套骨架；生成后必须补齐正文契约。
+`pnpm flow:new-issue -- --milestone <id> --id <milestone-两位以上数字> --priority <P0> --slug <kebab> --title <中文标题> --title-en <English title> --scope <glob,glob> --depends <id,id>` 生成三件套骨架；生成后必须补齐正文契约。

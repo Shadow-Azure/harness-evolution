@@ -90,15 +90,19 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   unit-tests-api:
-    # API 套件用 pytest-xdist 并发（4 vCPU runner 上 8 worker，I/O 等待可重叠）；
-    # pytest-cov 自动合并 worker 数据，
-    # 90% 分支覆盖率仍由本 job 单独判定，不做跨 job coverage 聚合。
-    # 本 job 只跑 Python 测试：pnpm 仅用于转发 package.json 脚本，不需要
-    # node_modules，因此跳过 pnpm install，把 setup 压到 venv + pip。
-    # 共享 runner 上用例增长到 2.6k+ 后实测 18–20+ 分钟；放宽到 30 分钟，
-    # 避免慢 runner 在套件执行到一半时被 job 超时取消。
+    # 套件按测试文件声明用例数加权拆成 3 个 matrix 分片（run-api.mjs --shard，
+    # 分片内仍 pytest-xdist -n 8 worksteal）。分片只收集覆盖率、不判阈值：
+    # 每片把 .coverage 数据文件作为 artifact 交给 api-coverage，coverage
+    # combine 合并后统一判定 90% 分支阈值。共享 runner 上单 job 已到
+    # 12–21 分钟，分片把墙钟摊到多个 runner（见 bugfix-100 / #763）。
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 12
+    env:
+      COVERAGE_FILE: coverage-api-shard-${{ matrix.shard }}.dat
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v4
@@ -116,22 +120,30 @@ jobs:
           python -m venv apps/api/.venv
           apps/api/.venv/bin/python -m pip install -e 'apps/api[dev]'
           echo "SETUP_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
-      - name: API 单元测试（pytest -n 8，覆盖率 ≥90%）
+      - name: API 单元测试分片 ${{ matrix.shard }}/3（pytest -n 8，覆盖率收集）
         shell: bash
         run: |
           start=$(date +%s)
-          pnpm test:api -- -n 8 --dist worksteal 2>&1 | tee "$RUNNER_TEMP/pytest.log"
+          pnpm test:api -- -n 8 --dist worksteal --shard ${{ matrix.shard }}/3 2>&1 | tee "$RUNNER_TEMP/pytest.log"
           echo "API_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+      - name: 上传分片覆盖率数据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-coverage-shard-${{ matrix.shard }}
+          path: apps/api/coverage-api-shard-${{ matrix.shard }}.dat
+          if-no-files-found: error
+          retention-days: 1
       - name: CI 摘要
         if: always()
         run: |
           {
-            echo "## unit-tests-api"
+            echo "## unit-tests-api 分片 ${{ matrix.shard }}/3"
             echo
             echo "| 阶段 | 耗时 |"
             echo "|---|---:|"
             echo "| setup（checkout + venv） | ${SETUP_SECONDS:-未完成}s |"
-            echo "| api pytest（-n 8） | ${API_SECONDS:-未完成}s |"
+            echo "| api pytest 分片（-n 8） | ${API_SECONDS:-未完成}s |"
             if [ -f "$RUNNER_TEMP/pytest.log" ]; then
               echo
               echo "<details><summary>最慢用例（--durations=25）</summary>"
@@ -142,6 +154,54 @@ jobs:
               echo
               echo "</details>"
             fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  api-coverage:
+    # 聚合 lane：下载全部分片的覆盖率数据，coverage combine 合并后以
+    # 全仓 app/ 口径判定 90% 分支阈值；失败由 ci-ok 一票否决。
+    needs: [unit-tests-api]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/pyproject.toml
+      - name: Python 环境
+        run: |
+          python -m venv apps/api/.venv
+          apps/api/.venv/bin/python -m pip install -e 'apps/api[dev]'
+      - name: 下载分片覆盖率数据
+        uses: actions/download-artifact@v4
+        with:
+          pattern: api-coverage-shard-*
+          path: ${{ runner.temp }}/api-coverage
+      - name: 合并覆盖率并判定 90% 分支阈值
+        run: |
+          cd apps/api
+          mapfile -t files < <(find "${{ runner.temp }}/api-coverage" -name 'coverage-api-shard-*.dat' | sort)
+          if [ "${#files[@]}" -ne 3 ]; then
+            echo "::error::期望 3 份分片覆盖率数据，实有 ${#files[@]}"
+            exit 1
+          fi
+          .venv/bin/python -m coverage combine "${files[@]}"
+          .venv/bin/python -m coverage report --fail-under=90 | tee "$RUNNER_TEMP/coverage.log"
+          {
+            echo "## api-coverage"
+            echo
+            echo "<details open><summary>全量覆盖率（coverage combine 3 分片，fail-under=90）</summary>"
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/coverage.log"
+            echo '```'
+            echo
+            echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
 
   db-sqlite:
@@ -176,8 +236,46 @@ jobs:
         run: pnpm verify:local-data
 
   e2e:
+    # 真实浏览器套件按测试文件拆成 4 个分片并行：每个文件仍独占自己的
+    # API/Vite/SQLite/Chrome，分片内保持串行；分片只改变执行拓扑，不减少用例。
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/pyproject.toml
+      - run: pnpm install --frozen-lockfile
+      - name: Python 环境
+        run: |
+          python -m venv apps/api/.venv
+          apps/api/.venv/bin/python -m pip install -e 'apps/api[dev]'
+      - name: 真实浏览器 E2E（分片 ${{ matrix.shard }}/4）
+        # 分片内仍允许一次整分片重试；健康分片约 5–7 分钟。
+        env:
+          HE_E2E_TIMEOUT_MS: "600000"
+        timeout-minutes: 24
+        run: |
+          pnpm test:e2e -- --shard ${{ matrix.shard }}/4 || {
+            echo "::warning::e2e shard ${{ matrix.shard }}/4 failed or stalled; retrying once"
+            pnpm test:e2e -- --shard ${{ matrix.shard }}/4
+          }
+
+  e2e-integration:
+    # 集成测试独立成 lane，不再占用浏览器分片的前置时间；与 e2e 分片并行。
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v4
@@ -198,16 +296,6 @@ jobs:
       - name: 跨栈集成测试（Web → Vite proxy → FastAPI）
         timeout-minutes: 5
         run: pnpm test:integration
-      - name: 真实浏览器 E2E
-        # A slow runner can still be on case 81 after 15 minutes. Allow both full attempts.
-        env:
-          HE_E2E_TIMEOUT_MS: "1200000"
-        timeout-minutes: 42
-        run: |
-          pnpm test:e2e || {
-            echo "::warning::real-browser suite failed or stalled; retrying once"
-            pnpm test:e2e
-          }
 
   build-lane:
     runs-on: ubuntu-latest
@@ -361,8 +449,10 @@ jobs:
         api-static,
         unit-tests-web,
         unit-tests-api,
+        api-coverage,
         db-sqlite,
         e2e,
+        e2e-integration,
         build-lane,
         docs-flow,
         mysql,

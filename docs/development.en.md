@@ -30,7 +30,7 @@ pnpm test:api:serial
 pnpm test:db
 pnpm test:db:mysql
 pnpm test:integration
-pnpm test:e2e
+pnpm test:e2e -- --shard i/4
 pnpm performance:report [--local]
 pnpm fixtures:check
 pnpm fixtures:seed
@@ -57,6 +57,8 @@ Choose gates by change surface before committing:
 | Documentation examples or links | `pnpm verify:docs` |
 
 When unsure, run `pnpm route:gates`.
+
+`-- --shard i/n` shards the API suite; `api-coverage` judges the threshold.
 
 ## Upstream integration
 

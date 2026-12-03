@@ -30,7 +30,7 @@ pnpm test:api:serial
 pnpm test:db
 pnpm test:db:mysql
 pnpm test:integration
-pnpm test:e2e
+pnpm test:e2e -- --shard i/4
 pnpm performance:report [--local]
 pnpm fixtures:check
 pnpm fixtures:seed
@@ -57,6 +57,8 @@ pnpm contract:check
 | 涉及文档示例或死链 | `pnpm verify:docs` |
 
 不确定时跑 `pnpm route:gates`。
+
+`-- --shard i/n` 分片；阈值 `api-coverage` 判定。
 
 ## 上游联调
 

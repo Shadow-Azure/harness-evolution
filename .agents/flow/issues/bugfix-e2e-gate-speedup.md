@@ -8,7 +8,7 @@ id: bugfix-34
 milestone: bugfix
 depends: []
 priority: P2
-status: ready
+status: done
 scope:
   - .github/workflows/**
   - scripts/run-e2e.mjs
@@ -18,6 +18,7 @@ scope:
   - package.json
   - docs/development.md
   - docs/development.en.md
+  - docs/development.i18n.yaml
   - AGENTS.md
   - .agents/**
 adr:

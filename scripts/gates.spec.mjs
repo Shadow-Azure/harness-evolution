@@ -21,7 +21,9 @@ import { recommend, worktreePaths } from "./route-gates.mjs";
 import { applyGithubRef, githubSyncAdapter, parseGithubState, planRetirements, renderIssueBody, runSync } from "./flow-sync.mjs";
 import { verifyFlowDiff } from "./verify-flow.mjs";
 import { checkContracts, compareContractFiles } from "./contract.mjs";
+import { countDeclaredTests, parseShard, selectShard } from "./run-e2e.mjs";
 import { browserViolations } from "../tests/support/runtime.mjs";
+import { assignShards, parseShardOption, resolveCoverageFlags } from "./run-api.mjs";
 
 const roadmap = `# Roadmap
 
@@ -184,6 +186,55 @@ test("bootstrap is limited to the first milestone", () => {
   const broken = tree();
   broken.issues[0].data.milestone = "m1";
   assert.match(validateTree(broken, { exists: () => true }).join("\n"), /第一个 milestone/);
+});
+
+test("issue ids accept two or more digits and reject single digits", () => {
+  const threeDigit = tree();
+  threeDigit.issues[0].data.id = "m0-100";
+  assert.deepEqual(validateTree(threeDigit, { exists: () => true }), []);
+  const singleDigit = tree();
+  singleDigit.issues[0].data.id = "m0-1";
+  assert.match(validateTree(singleDigit, { exists: () => true }).join("\n"), /稳定规划编号/);
+});
+
+test("shard assignment is deterministic, balanced, and covers every file once", () => {
+  const counts = new Map([
+    ["tests/a/test_a.py", 50],
+    ["tests/b/test_b.py", 40],
+    ["tests/c/test_c.py", 30],
+    ["tests/d/test_d.py", 20],
+    ["tests/e/test_e.py", 10],
+    ["tests/f/test_f.py", 6],
+    ["tests/g/test_g.py", 4],
+    ["tests/h/test_h.py", 2],
+    ["tests/i/test_i.py", 1],
+  ]);
+  const first = assignShards(counts, 3);
+  const second = assignShards(new Map([...counts].reverse()), 3);
+  assert.deepEqual(first, second);
+  const totals = first.map((shard) => shard.total);
+  const sum = totals.reduce((a, b) => a + b, 0);
+  assert.equal(sum, 163);
+  const heaviest = Math.max(...totals);
+  assert.ok(heaviest <= sum / 3 + 50, `heaviest shard ${heaviest} exceeds mean + heaviest file`);
+  const assigned = first.flatMap((shard) => shard.files.map((entry) => entry.file)).sort();
+  assert.deepEqual(assigned, [...counts.keys()].sort());
+});
+
+test("shard option parsing accepts i/n and rejects invalid values", () => {
+  assert.deepEqual(parseShardOption(["-n", "8", "--shard", "2/3"]), { index: 2, total: 3 });
+  assert.equal(parseShardOption(["-n", "8", "--dist", "worksteal"]), null);
+  assert.throws(() => parseShardOption(["--shard"]), /i\/n/);
+  assert.throws(() => parseShardOption(["--shard", "abc/3"]), /i\/n/);
+  assert.throws(() => parseShardOption(["--shard", "0/3"]), /1\.\.3/);
+  assert.throws(() => parseShardOption(["--shard", "4/3"]), /1\.\.3/);
+  assert.throws(() => parseShardOption(["--shard", "1/0"]), /至少为 1/);
+});
+
+test("coverage flags defer the threshold on shards and keep full-run semantics", () => {
+  assert.deepEqual(resolveCoverageFlags({ shard: { index: 1, total: 3 }, selectsTests: false }), ["--cov-fail-under=0"]);
+  assert.deepEqual(resolveCoverageFlags({ shard: null, selectsTests: false }), ["--cov-fail-under=90"]);
+  assert.deepEqual(resolveCoverageFlags({ shard: null, selectsTests: true }), ["--no-cov"]);
 });
 
 test("scope globs cover intended files only", () => {
@@ -355,14 +406,73 @@ test("E2E runner rejects an unmatched test-name pattern before starting services
   const runner = readFileSync("scripts/run-e2e.mjs", "utf8");
   assert.match(runner, /timeout:/);
   assert.match(runner, /killSignal: "SIGTERM"/);
-  assert.match(runner, /--test-concurrency=1/);
+  assert.match(runner, /--test-concurrency=\$\{options\.concurrency\}/);
   assert.match(runner, /env: \{ \.\.\.process\.env, AI_AGENT_PROVIDER: "fake" \}/);
-  assert.match(runner, /selectedFiles = files\.filter/);
+  assert.match(runner, /selectShard\(selectedFiles/);
   assert.match(runner, /nodeArguments\.push\(\.\.\.selectedFiles\)/);
   assert.match(
     readFileSync("tests/e2e/m3-session-browser.test.mjs", "utf8"),
     /m3-session-browser matches the prototype/,
   );
+});
+
+test("E2E shard selector accepts i/n and rejects malformed values", () => {
+  assert.deepEqual(parseShard("2/4"), { index: 2, total: 4 });
+  for (const value of [undefined, "", "4", "0/4", "5/4", "1/0", "a/b", "1/2/3"])
+    assert.equal(parseShard(value), null, String(value));
+});
+
+test("E2E shard allocation is deterministic and balances declared tests", () => {
+  const files = ["a.test.mjs", "b.test.mjs", "c.test.mjs", "d.test.mjs"];
+  const weights = new Map([["a.test.mjs", 10], ["b.test.mjs", 1], ["c.test.mjs", 1], ["d.test.mjs", 1]]);
+  const weightOf = (file) => weights.get(file);
+
+  assert.deepEqual(selectShard(files, { index: 1, total: 2 }, weightOf), ["a.test.mjs"]);
+  assert.deepEqual(selectShard(files, { index: 2, total: 2 }, weightOf), ["b.test.mjs", "c.test.mjs", "d.test.mjs"]);
+  assert.deepEqual(
+    selectShard(files, { index: 1, total: 2 }, weightOf),
+    selectShard(files, { index: 1, total: 2 }, weightOf),
+  );
+  assert.equal(countDeclaredTests("test('one', () => {}); it('two', () => {});"), 2);
+  assert.equal(countDeclaredTests("// no tests"), 1);
+});
+
+test("E2E runner rejects an invalid shard before starting services", () => {
+  const result = spawnSync(process.execPath, ["scripts/run-e2e.mjs", "--shard", "5/4", "--list"], {
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /invalid shard/);
+  assert.doesNotMatch(result.stdout, /harness-e2e-|Starting development server/);
+});
+
+test("E2E runner partitions every test file across four shards", () => {
+  const expected = readdirSync("tests/e2e")
+    .filter((file) => file.endsWith(".test.mjs"))
+    .sort();
+  const seen = [];
+
+  for (let index = 1; index <= 4; index += 1) {
+    const result = spawnSync(
+      process.execPath,
+      ["scripts/run-e2e.mjs", "--shard", `${index}/4`, "--list"],
+      { encoding: "utf8", timeout: 10_000 },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const files = result.stdout
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((file) => path.basename(file))
+      .sort();
+    seen.push(...files);
+  }
+
+  assert.deepEqual(seen.sort(), expected);
+  assert.equal(new Set(seen).size, seen.length);
 });
 
 test("route gates require contract checks for API and shared contract changes", () => {
@@ -676,6 +786,10 @@ test("test gates execute frontend, backend, integration, and 80% coverage", () =
   // The e2e step wraps the suite in a one-shot retry shell block, so match
   // the command itself rather than the exact single-line `run:` form.
   assert.match(ci, /pnpm test:e2e/);
+  assert.match(ci, /strategy:\s*\n\s*fail-fast: false\s*\n\s*matrix:\s*\n\s*shard: \[1, 2, 3, 4\]/);
+  assert.match(ci, /pnpm test:e2e -- --shard \$\{\{ matrix\.shard \}\}\/4/);
+  assert.ok(ci.includes("e2e-integration:"), "集成测试必须独立成 lane");
+  assert.match(ciOkNeeds, /e2e-integration/);
   assert.match(ci, /pnpm fixtures:check$/m);
   assert.match(ci, /pnpm fixtures:seed$/m);
   assert.match(ci, /run: pnpm verify:local-data$/m);
