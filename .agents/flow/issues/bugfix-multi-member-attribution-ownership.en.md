@@ -4,10 +4,10 @@ English | [中文](bugfix-multi-member-attribution-ownership.md)
 
 ```yaml flow
 kind: issue
-id: bugfix-101
+id: bugfix-102
 milestone: bugfix
 depends: []
-priority: P1
+priority: P2
 status: ready
 scope:
   - apps/api/app/service/evolution/**
