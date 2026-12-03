@@ -6152,8 +6152,8 @@ function evRenderTargets() {
   evApp.innerHTML = `<div class="wrap">
     <a class="back" href="#/runs">← 返回自进化列表</a>
     <div class="page-head" style="margin-top:8px"><h1>进化对象配置</h1><span class="chip kind">${evEsc((WORKSPACES.find(w => w.id === evCurrentWs()) || {}).name || '')}</span><span class="spacer"></span>${evCanEdit() ? `<button class="btn primary" data-action="ev-target-create">＋ 新增配置</button>` : ''}</div>
-    <p class="page-note">一条配置 = 一个进化对象，可含同一仓库里的多个 skill / agent；成员共享仓库、基线、测试工程与主指标，但各自的定义与 bad case 分别冻结和关联。新增 / 编辑复用总览页的表单。</p>
-    <div class="targets-panel"><table class="targets"><thead><tr><th>进化对象 / 成员</th><th>仓库</th><th>基线</th><th>测试工程</th><th>状态</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="waiting">当前空间暂无配置</td></tr>'}</tbody></table></div>
+    <p class="page-note">一条配置 = 一个进化对象，可含同一仓库里的多个 skill / agent；成员共享仓库、基线、测试工程与主指标，但各自的定义与 bad case 分别冻结和关联；同一成员可被多个进化对象复用，同一进化对象内不能重复。新增 / 编辑复用总览页的表单。</p>
+    <div class="targets-panel"><table class="targets"><thead><tr><th>进化对象 · 成员</th><th>仓库</th><th>基线</th><th>测试工程</th><th>状态</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="waiting">当前空间暂无配置</td></tr>'}</tbody></table></div>
   </div>`;
 }
 
@@ -8139,7 +8139,7 @@ function v2MemberModal() {
     <div class="modal-foot"><button class="btn" data-v2-close>取消</button><button class="btn primary" data-v2-save-member>添加成员</button></div>
   </div></div>`);
 }
-/* 一条配置 = 一个进化对象：共享块放仓库 / 基线 / 测试工程 / 主指标 / 归因 Skill；
+/* 一个进化对象：共享块放仓库 / 基线 / 测试工程 / 主指标 / 归因 Skill；
    成员行填类型 + 名称 + 子目录，并各自决定关闭摘要匹配后是否改为按名称匹配。 */
 function v2TargetMemberRow(kind, name, subDir, matchByName) {
   return `<div class="tg-member" data-v2-tg-member>
@@ -8173,11 +8173,11 @@ function v2TargetModal(id) {
           <div class="f-row"><div class="f-label">主指标 key <span class="req">*</span></div><input class="inp" id="v2TgMetric" value="${t ? v2Esc(t.primaryMetricKey || '') : ''}" placeholder="如 resolved_rate"></div>
         </div>
       </div>
-      <div class="f-row tg-members-row"><div class="f-label">成员 <span class="req">*</span><span class="f-hint">同一仓库里的 skill / agent；成员共享上面的仓库、基线、测试工程与主指标，但各自冻结定义、各自关联 bad case，并各自决定是否按名称匹配</span></div>
+      <div class="f-row tg-members-row"><div class="f-label">成员 <span class="req">*</span><span class="f-hint">同一仓库里的 skill / agent；成员共享上面的仓库、基线、测试工程与主指标，但各自冻结定义、各自关联 bad case，并各自决定是否按名称匹配；同一成员可被多个进化对象复用</span></div>
         <div class="tg-members" id="v2TgMembers">${members.map(m => v2TargetMemberRow(m.kind, m.objectName, m.subDir, m.matchByName)).join('')}</div>
         <button type="button" class="btn sm tg-member-add" data-v2-tg-member-add>+ 再加一个成员</button>
       </div>
-      <div class="notice">保存后，后台会为<b>每个成员</b>关联当前已上报的 bad case；启动自进化时整条配置一起进化，评测把全部成员目录作为资产一次提交。</div>
+      <div class="notice">保存后，后台会为<b>每个成员</b>关联当前已上报的 bad case；启动自进化时整个进化对象一起进化，评测把全部成员目录作为资产一次提交。</div>
     </div>
     <div class="modal-foot"><button class="btn" data-v2-close>取消</button><button class="btn primary" data-v2-tg-save="${t ? t.id : ''}">${t ? '保存' : '新增进化对象'}</button></div>
   </div></div>`);
@@ -8207,6 +8207,8 @@ function v2SaveTarget(id) {
     matchByName: row.querySelector('.tgm-match-input')?.checked === true,
   }));
   if (!rows.length) return fail('至少配置一个成员');
+  // 同一成员可以出现在多个进化对象里，各自冻结定义、各自关联 bad case；
+  // 只有同一进化对象内的成员行不能重复。
   const seen = new Set();
   for (const r of rows) {
     if (!r.objectName) return fail('请填写每个成员的名称');
@@ -8214,13 +8216,6 @@ function v2SaveTarget(id) {
     const key = r.kind + ':' + r.objectName;
     if (seen.has(key)) return fail(`成员重复：${r.objectName}`);
     seen.add(key);
-  }
-  // 同一成员只能属于一条配置：否则它的 bad case 会同时进两条进化对象，归属歧义。
-  const others = (EV_TARGETS[V2.wsId] || []).filter(g => g.id !== id);
-  for (const r of rows) {
-    if (others.some(g => evGroupMembers(g).some(m => m.kind === r.kind && m.objectName === r.objectName))) {
-      return fail(`${r.objectName} 已在另一条配置里`);
-    }
   }
   const list = EV_TARGETS[V2.wsId] || (EV_TARGETS[V2.wsId] = []);
   const name = repoUrl.replace(/^[a-z]+:\/\//, '').replace(/^[^@/]+@/, '').replace(/\.git$/, '').split('/').pop() || 'repo';

@@ -15,7 +15,6 @@ from sqlalchemy.exc import IntegrityError
 from app.config import DatabaseDialect, Settings
 from app.db.base import Database
 from app.db.crud.evolution_targets import (
-    EvolutionTargetConflict,
     EvolutionTargetInUse,
     EvolutionTargetRepository,
     ModelUsageRecord,
@@ -175,7 +174,7 @@ async def test_admin_scope_is_method_and_path_specific(
 async def test_repository_crud_ordering_and_conflicts(
     target_api: TargetApiEnvironment,
 ) -> None:
-    """Targets round-trip, sort deterministically, and reject duplicate objects."""
+    """Targets round-trip, sort deterministically, and allow cross-object reuse."""
     repository = EvolutionTargetRepository(target_api.database)
 
     disabled = await repository.insert(_target_values("skill", "z-disabled", enabled=False))
@@ -194,8 +193,8 @@ async def test_repository_crud_ordering_and_conflicts(
     assert await repository.get(skill.id) == skill
     assert await repository.find("skill", "a-skill") == skill
 
-    with pytest.raises(EvolutionTargetConflict):
-        await repository.insert(_target_values("skill", "a-skill"))
+    duplicate = await repository.insert(_target_values("skill", "a-skill"))
+    assert duplicate.id != skill.id
 
     updated = await repository.update(
         skill.id,
@@ -212,20 +211,20 @@ async def test_repository_crud_ordering_and_conflicts(
     )
     assert updated.object_name == "renamed-skill"
     assert updated.enabled is False
-    with pytest.raises(EvolutionTargetConflict):
-        await repository.update(
-            updated.id,
-            {
-                "object_type": "skill",
-                "object_name": "z-disabled",
-                "repo_url": "https://git.example.com/renamed-skill.git",
-                "sub_dir": "skills/renamed-skill",
-                "default_ref": "v2",
-                "validation_project_id": "val-default",
-                "test_project_id": "test-default",
-                "enabled": True,
-            },
-        )
+    renamed_conflict = await repository.update(
+        updated.id,
+        {
+            "object_type": "skill",
+            "object_name": "z-disabled",
+            "repo_url": "https://git.example.com/renamed-skill.git",
+            "sub_dir": "skills/renamed-skill",
+            "default_ref": "v2",
+            "validation_project_id": "val-default",
+            "test_project_id": "test-default",
+            "enabled": True,
+        },
+    )
+    assert renamed_conflict.object_name == "z-disabled"
     with pytest.raises(LookupError):
         await repository.update(
             "missing-target",
@@ -272,7 +271,7 @@ async def test_active_run_detection_uses_only_open_states(
                 mode="full",
                 engine_key="full",
                 eval_config={},
-                target_config_id=target.id,
+                evolution_object_id=target.id,
                 target_type="skill",
                 target_name=target.object_name,
                 target_version="v1",
@@ -308,7 +307,7 @@ async def test_delete_is_atomic_and_terminal_history_releases_the_fk(
                 mode="full",
                 engine_key="full",
                 eval_config={},
-                target_config_id=target.id,
+                evolution_object_id=target.id,
                 target_type="skill",
                 target_name=target.object_name,
                 target_version="v1",
@@ -341,7 +340,7 @@ async def test_delete_is_atomic_and_terminal_history_releases_the_fk(
     async with target_api.database.session() as session:
         target_config_id: str | None = (
             await session.execute(
-                select(evolution_runs.c.target_config_id).where(
+                select(evolution_runs.c.evolution_object_id).where(
                     evolution_runs.c.id == "atomic-delete-run",
                 ),
             )

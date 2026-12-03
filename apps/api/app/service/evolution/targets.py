@@ -624,7 +624,6 @@ class EvolutionTargetService:
     ) -> EvolutionTarget:
         """Validate and create one target inside the requested workspace."""
         values = _normalize_write(body)
-        await self._ensure_members_free(values, workspace_id, target_id=None)
         package = values.attribution_package_id or self._default_package_id
         values = values.model_copy(update={"attribution_package_id": package})
         write = await self._prepare_write(
@@ -639,7 +638,7 @@ class EvolutionTargetService:
                 },
             )
         except EvolutionTargetMemberConflict:
-            raise self._member_conflict() from None
+            raise self._member_duplicated() from None
         except EvolutionTargetConflict:
             raise AppError(
                 status_code=409,
@@ -664,7 +663,6 @@ class EvolutionTargetService:
         if target is None:
             raise self._not_found()
         values = _normalize_write(body)
-        await self._ensure_members_free(values, target.workspace_id, target_id=target_id)
         write = await self._prepare_write(
             target.workspace_id,
             values,
@@ -677,7 +675,7 @@ class EvolutionTargetService:
                 workspace_ids=workspace_ids,
             )
         except EvolutionTargetMemberConflict:
-            raise self._member_conflict() from None
+            raise self._member_duplicated() from None
         except EvolutionTargetConflict:
             raise AppError(
                 status_code=409,
@@ -739,55 +737,61 @@ class EvolutionTargetService:
             default_ref=target.default_ref,
         )
 
-    async def enabled_config(
+    async def enabled_objects(
         self,
         object_type: str,
         object_name: str,
         *,
         workspace_ids: Sequence[str] | None = None,
-    ) -> EvolutionTargetRecord:
-        """Return the one enabled configuration for a launch condition.
+    ) -> tuple[EvolutionTargetRecord, ...]:
+        """Return every enabled evolution object matching one legacy member pair.
 
         Raises:
-            AppError: With ``TARGET_NOT_CONFIGURED`` when the pair is missing,
-                disabled, or ambiguous across the requested workspaces.
+            AppError: With ``TARGET_NOT_CONFIGURED`` when no match is enabled.
         """
         rows = await self._repository.find_all(
             object_type,
             object_name,
             workspace_ids=workspace_ids,
         )
-        enabled = [row for row in rows if row.enabled]
+        enabled = tuple(row for row in rows if row.enabled)
         if not enabled:
             raise AppError(
                 status_code=409,
                 code=ErrorCode.TARGET_NOT_CONFIGURED,
                 message="target is not configured or enabled",
             )
-        if len(enabled) > 1:
-            default = next(
-                (row for row in enabled if row.workspace_id == DEFAULT_WORKSPACE_ID),
-                None,
-            )
-            if default is None:
-                raise AppError(
-                    status_code=409,
-                    code=ErrorCode.TARGET_NOT_CONFIGURED,
-                    message="target name is ambiguous across workspaces",
-                    details={
-                        "workspaces": sorted({row.workspace_id for row in enabled}),
-                    },
-                )
-            return default
-        return enabled[0]
+        return enabled
 
-    async def enabled_config_by_id(
+    async def enabled_object(
+        self,
+        object_type: str,
+        object_name: str,
+        *,
+        workspace_ids: Sequence[str] | None = None,
+    ) -> EvolutionTargetRecord:
+        """Return the single enabled evolution object for a legacy object pair.
+
+        Raises:
+            AppError: With ``TARGET_NOT_CONFIGURED`` when no match is enabled,
+                and ``EVOLUTION_OBJECT_AMBIGUOUS`` when several objects match.
+        """
+        rows = await self.enabled_objects(
+            object_type,
+            object_name,
+            workspace_ids=workspace_ids,
+        )
+        if len(rows) > 1:
+            raise self._ambiguous(rows)
+        return rows[0]
+
+    async def enabled_object_by_id(
         self,
         target_id: str,
         *,
         workspace_ids: Sequence[str] | None = None,
     ) -> EvolutionTargetRecord:
-        """Return one enabled configuration by id for a member-list launch."""
+        """Return one enabled evolution object by id for a member-list launch."""
         if workspace_ids is None:
             target = await self._repository.get(target_id)
         else:
@@ -806,44 +810,41 @@ class EvolutionTargetService:
             )
         return target
 
-    async def _ensure_members_free(
-        self,
-        values: EvolutionTargetWrite,
-        workspace_id: str,
-        *,
-        target_id: str | None,
-    ) -> None:
-        """Reject members already owned by another configuration in the workspace."""
-        for index, member in enumerate(values.members):
-            rows = await self._repository.find_all(
-                member.object_type,
-                member.object_name,
-                workspace_ids=(workspace_id,),
-            )
-            for row in rows:
-                if row.id != target_id:
-                    raise AppError(
-                        status_code=409,
-                        code=ErrorCode.MEMBER_ALREADY_CONFIGURED,
-                        message="member is already configured by another target",
-                        details={
-                            "field": f"members[{index}].objectName",
-                            "member": {
-                                "objectType": member.object_type,
-                                "objectName": member.object_name,
-                            },
-                            "targetId": row.id,
-                        },
-                    )
-
     @staticmethod
-    def _member_conflict() -> AppError:
-        """Return the stable duplicate-member response for a raced write."""
+    def _ambiguous(rows: Sequence[EvolutionTargetRecord]) -> AppError:
+        """Return the stable ambiguity response with every enabled candidate."""
         return AppError(
             status_code=409,
-            code=ErrorCode.MEMBER_ALREADY_CONFIGURED,
-            message="member is already configured by another target",
-            details={"field": "members", "reason": "member_already_configured"},
+            code=ErrorCode.EVOLUTION_OBJECT_AMBIGUOUS,
+            message="evolution object is ambiguous",
+            details={
+                "candidates": [
+                    {
+                        "id": row.id,
+                        "objectName": row.object_name,
+                        "workspaceId": row.workspace_id,
+                        "members": [
+                            {
+                                "objectType": member.object_type,
+                                "objectName": member.object_name,
+                            }
+                            for member in row.member_objects
+                        ],
+                    }
+                    for row in rows
+                ],
+                "workspaces": sorted({row.workspace_id for row in rows}),
+            },
+        )
+
+    @staticmethod
+    def _member_duplicated() -> AppError:
+        """Return the stable duplicate-member response for a raced write."""
+        return AppError(
+            status_code=422,
+            code=ErrorCode.REPO_INVALID,
+            message="member is duplicated inside the configuration",
+            details={"field": "members", "reason": "member_duplicated"},
         )
 
     async def _prepare_write(

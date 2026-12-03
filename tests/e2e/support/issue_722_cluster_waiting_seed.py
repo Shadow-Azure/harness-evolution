@@ -76,7 +76,7 @@ def _run(*, progress_unit: int, stats: dict[str, Any]) -> dict[str, Any]:
         "potential_policy": {"preset": "default"},
         "cache_enabled": True,
         "attribution_engine": "rule-v1",
-        "target_config_id": None,
+        "evolution_object_id": None,
         "target_type": "skill",
         "target_name": "deep-research",
         "target_version": "v2.0.0",

@@ -501,6 +501,62 @@ describe("launch wizard", { timeout: 30000 }, () => {
     ).toBe("v1.9.0");
   });
 
+  it("does not guess when a focus case member belongs to two configurations", async () => {
+    useHandlers({
+      catalog: {
+        skill: [],
+        agent: [],
+        targets: [
+          {
+            id: "tgt-1",
+            name: "deep-research",
+            repoUrl: "https://git.example.com/skills.git",
+            defaultRef: "v2.0.0",
+            versions: ["v2.0.0"],
+            members: [
+              {
+                objectType: "skill",
+                objectName: "deep-research",
+                subDir: "skills/deep-research",
+              },
+            ],
+          },
+          {
+            id: "tgt-3",
+            name: "research-suite",
+            repoUrl: "https://git.example.com/skills.git",
+            defaultRef: "v1.0.0",
+            versions: ["v1.0.0"],
+            members: [
+              {
+                objectType: "skill",
+                objectName: "deep-research",
+                subDir: "skills/deep-research",
+              },
+              {
+                objectType: "skill",
+                objectName: "code-review",
+                subDir: "skills/code-review",
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const { wrapper } = await mountWizard("case-focus");
+
+    expect(
+      (wrapper.get("[data-testid='wizard-target']").element as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    const banner = wrapper.get("[data-testid='wizard-focus-case']");
+    expect(banner.text()).toContain("deep-research");
+    expect(banner.text()).toContain("research-suite");
+    expect(
+      wrapper.findAll("[data-testid='wizard-focus-ambiguous-option']"),
+    ).toHaveLength(2);
+  });
+
   it("keeps a focus case's branch clue even when it is not a tag", async () => {
     useHandlers();
     server.use(
@@ -633,7 +689,7 @@ describe("launch wizard", { timeout: 30000 }, () => {
     await reachStep2(wrapper);
     expect(sessionBodies).toEqual([
       {
-        targetId: "tgt-1",
+        evolutionObjectId: "tgt-1",
         targetVersion: "v2.0.0",
         from: "2026-10-01",
         to: "2026-10-31",
@@ -653,7 +709,7 @@ describe("launch wizard", { timeout: 30000 }, () => {
     await flushPromises();
     expect(potentialBodies).toEqual([
       {
-        targetId: "tgt-1",
+        evolutionObjectId: "tgt-1",
         targetVersion: "v2.0.0",
         from: "2026-10-01",
         to: "2026-10-31",
@@ -679,7 +735,7 @@ describe("launch wizard", { timeout: 30000 }, () => {
     await flushPromises();
     expect(attributionBodies).toEqual([
       {
-        targetId: "tgt-1",
+        evolutionObjectId: "tgt-1",
         targetVersion: "v2.0.0",
         from: "2026-10-01",
         to: "2026-10-31",
@@ -891,7 +947,7 @@ describe("launch wizard", { timeout: 30000 }, () => {
 
     expect(bodies).toEqual([
       {
-        targetId: "tgt-1",
+        evolutionObjectId: "tgt-1",
         targetVersion: "v2.0.0",
         from: "2026-10-01",
         to: "2026-10-31",

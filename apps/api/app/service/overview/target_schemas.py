@@ -200,6 +200,16 @@ class TargetCaseItem(IdentityModel):
         default=None,
         description="Attribution category; only present for the attributed state.",
     )
+    target_id: str | None = Field(
+        default=None,
+        max_length=36,
+        description="The evolution object id this case belongs to.",
+    )
+    member_id: str | None = Field(
+        default=None,
+        max_length=36,
+        description="The evolution object member that matched the case; legacy members are null.",
+    )
 
 
 class TargetCaseListResponse(IdentityModel):

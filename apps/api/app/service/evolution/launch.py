@@ -44,23 +44,23 @@ logger = logging.getLogger(__name__)
 class LaunchTargetStore(Protocol):
     """Persistence operations consumed by the launch service."""
 
-    async def enabled_config(
+    async def enabled_object(
         self,
         object_type: str,
         object_name: str,
         *,
         workspace_ids: Sequence[str] | None = None,
     ) -> EvolutionTargetRecord:
-        """Return the one enabled pair inside the optional workspace scope."""
+        """Return the one enabled evolution object for a legacy object pair."""
         ...
 
-    async def enabled_config_by_id(
+    async def enabled_object_by_id(
         self,
         target_id: str,
         *,
         workspace_ids: Sequence[str] | None = None,
     ) -> EvolutionTargetRecord:
-        """Return one enabled configuration by stable id."""
+        """Return one enabled evolution object by stable id."""
         ...
 
 
@@ -345,7 +345,7 @@ class EvolutionLaunchService:
             "attribution_skill_content_hash": (
                 effective_skill.content_hash if effective_skill is not None else None
             ),
-            "target_config_id": config.id,
+            "evolution_object_id": config.id,
             "target_type": query.target_type,
             "target_name": query.target_name,
             "target_version": resolved.target_version,
@@ -385,10 +385,10 @@ class EvolutionLaunchService:
         body: ProbeQueryRequest,
         workspace_ids: Sequence[str] | None,
     ) -> EvolutionTargetRecord:
-        """Resolve one enabled configuration by id or legacy object pair."""
-        if body.target_id is not None:
-            return await self._targets.enabled_config_by_id(
-                body.target_id,
+        """Resolve one enabled evolution object by id or legacy object pair."""
+        if body.object_id is not None:
+            return await self._targets.enabled_object_by_id(
+                body.object_id,
                 workspace_ids=workspace_ids,
             )
         if body.target_type is None or body.target_name is None:
@@ -397,7 +397,7 @@ class EvolutionLaunchService:
                 code=ErrorCode.VALIDATION_INVALID,
                 message="target identity is required",
             )
-        return await self._targets.enabled_config(
+        return await self._targets.enabled_object(
             body.target_type,
             body.target_name,
             workspace_ids=workspace_ids,

@@ -246,7 +246,7 @@ class GitWorkspaceManager:
         self.repos_root.mkdir(parents=True, exist_ok=True)
         self.workspaces_root.mkdir(parents=True, exist_ok=True)
         ref = _checked_ref(run.target_version)
-        cache_path = self._ref_cache_path(run.target_config_id or run.id, ref)
+        cache_path = self._ref_cache_path(run.evolution_object_id or run.id, ref)
         workspace_path = self.workspaces_root / _safe_component(run.id)
         branch = f"evo/{run.created_at:%Y%m%d}-{run.id}"
 

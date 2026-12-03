@@ -92,7 +92,7 @@ async def test_evolution_schema_is_complete_and_indexed(
         "mode",
         "engine_key",
         "eval_config",
-        "target_config_id",
+        "evolution_object_id",
         "target_type",
         "target_name",
         "target_version",
@@ -131,14 +131,14 @@ async def test_evolution_schema_is_complete_and_indexed(
         "ix_evolution_runs_push_status",
         "ix_evolution_runs_status_next_retry",
         "ix_evolution_runs_target_version",
-        "ix_evolution_runs_target_config",
+        "ix_evolution_runs_evolution_object",
     }
     assert (
-        ("target_config_id",),
+        ("evolution_object_id",),
         "evolution_targets",
         ("id",),
     ) in reflected["evolution_runs"]["foreign_keys"]
-    assert reflected["evolution_runs"]["nullable"]["target_config_id"] is True
+    assert reflected["evolution_runs"]["nullable"]["evolution_object_id"] is True
     assert (
         reflected["evolution_runs"]["foreign_key_options"]["fk_evolution_runs_target_config"]
         == "SET NULL"
@@ -306,7 +306,7 @@ def test_record_helpers_copy_json_and_normalize_timestamps() -> None:
         "mode": "full",
         "engine_key": "full",
         "eval_config": eval_config_source,
-        "target_config_id": "target-1",
+        "evolution_object_id": "target-1",
         "target_type": "skill",
         "target_name": "deep-research",
         "target_version": "v2.0.0",

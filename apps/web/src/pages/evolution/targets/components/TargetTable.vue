@@ -96,7 +96,7 @@ function toggle(target: EvolutionTarget): void {
       <table class="target-table">
         <thead>
           <tr>
-            <th>进化对象 / 成员</th>
+            <th>进化对象 · 成员</th>
             <th>归因 Skill</th>
             <th>仓库</th>
             <th>基线</th>

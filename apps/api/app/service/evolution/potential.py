@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 from functools import cmp_to_key
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.constants import POST_PROCESS_EVENT_INDEX
 from app.db.crud.attributions import AttributionRepository, attribution_cache_key
@@ -201,12 +201,39 @@ def resolve_policy(policy: PotentialPolicy | None) -> ResolvedPolicy:
 class PreviewCondition(IdentityModel):
     """Target and window condition shared by the three preview stages."""
 
-    target_id: str | None = Field(default=None, min_length=1, max_length=36)
+    evolution_object_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=36,
+        description="Evolution object id; the preferred identity input.",
+    )
+    target_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=36,
+        description="Deprecated alias for evolutionObjectId, kept for one release.",
+    )
     target_type: ObjectType | None = None
     target_name: str | None = Field(default=None, min_length=1, max_length=128)
     target_version: str | None = Field(default=None, max_length=MAX_TARGET_VERSION_LENGTH)
     window_from: date | None = Field(default=None, alias="from")
     window_to: date | None = Field(default=None, alias="to")
+
+    @property
+    def object_id(self) -> str | None:
+        """Return the effective evolution object id from either input name."""
+        return self.evolution_object_id or self.target_id
+
+    @model_validator(mode="after")
+    def _reject_conflicting_object_ids(self) -> PreviewCondition:
+        """Reject two disagreeing non-null ids instead of guessing which wins."""
+        if (
+            self.evolution_object_id is not None
+            and self.target_id is not None
+            and self.evolution_object_id != self.target_id
+        ):
+            raise ValueError("evolutionObjectId and targetId must not disagree")
+        return self
 
     @field_validator("target_name", mode="before")
     @classmethod
@@ -354,6 +381,7 @@ class MatchTarget:
     target_version: str
     target_revision: str
     match_by_name: bool = False
+    member_id: str | None = None
 
     @property
     def revision_candidates(self) -> frozenset[str]:
@@ -379,6 +407,7 @@ class MatchCondition:
     window_end: datetime
     targets: tuple[MatchTarget, ...] = ()
     candidate_policy: CandidatePolicy | None = None
+    evolution_object_id: str | None = None
 
     @property
     def objects(self) -> tuple[MatchTarget, ...]:
@@ -502,6 +531,7 @@ class PotentialCase:
     matched_sources: tuple[dict[str, object], ...] = ()
     source_kind: str | None = None
     source_name: str | None = None
+    member_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -687,6 +717,8 @@ async def latest_candidate_reports(
                 owner.target_revision,
                 ids,
                 generation=generation,
+                evolution_object_id=condition.evolution_object_id,
+                member_id=owner.member_id,
             )
         )
     return found
@@ -699,6 +731,8 @@ def _preview_cache_key(
 ) -> str:
     """Build the cache identity of one case under its owning member."""
     target = target_for_case(condition, item)
+    evolution_object_id = condition.evolution_object_id
+    member_id = target.member_id
     if legacy_rule:
         return attribution_cache_key(
             condition.workspace_id,
@@ -708,6 +742,8 @@ def _preview_cache_key(
             target.target_revision,
             policy_version(condition.candidate_policy),
             ATTRIBUTION_ENGINE,
+            evolution_object_id,
+            member_id,
         )
     return default_execution_manifest(
         workspace_id=condition.workspace_id,
@@ -724,6 +760,8 @@ def _preview_cache_key(
         order_state=item.order_state,
         object_trigger_at=item.object_trigger.triggered_at,
         case_trigger_at=(item.case_trigger.triggered_at if item.case_trigger is not None else None),
+        evolution_object_id=evolution_object_id,
+        member_id=member_id,
     ).content_hash
 
 
@@ -1117,6 +1155,7 @@ class PotentialMatcher:
                     object_revision=(
                         target.target_revision if target is not None else condition.target_revision
                     ),
+                    member_id=target.member_id if target is not None else None,
                 ),
             )
 
@@ -1332,13 +1371,13 @@ class PotentialPreviewService:
         workspace_id: str,
     ) -> tuple[MatchCondition, EvolutionTargetRecord]:
         """Validate the target/window and resolve the version and day bounds."""
-        if body.target_id is not None:
-            config = await self._targets.enabled_config_by_id(
-                body.target_id,
+        if body.object_id is not None:
+            config = await self._targets.enabled_object_by_id(
+                body.object_id,
                 workspace_ids=(workspace_id,),
             )
         elif body.target_type is not None and body.target_name is not None:
-            config = await self._targets.enabled_config(
+            config = await self._targets.enabled_object(
                 body.target_type,
                 body.target_name,
                 workspace_ids=(workspace_id,),
@@ -1396,12 +1435,14 @@ def target_match_condition(
                 target_version=item.target_version,
                 target_revision=item.target_revision,
                 match_by_name=member.match_by_name,
+                member_id=member.id or None,
             )
             for member, item in zip(members, resolved_members, strict=True)
         ),
         candidate_policy=CandidatePolicy.model_validate(config.candidate_policy)
         if config.candidate_policy
         else None,
+        evolution_object_id=config.id,
     )
 
 

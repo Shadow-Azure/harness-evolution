@@ -144,7 +144,7 @@ def _run_row(entry: dict[str, Any]) -> dict[str, Any]:
         "mode": mode,
         "engine_key": entry.get("engineKey", mode),
         "eval_config": entry.get("evalConfig", {}),
-        "target_config_id": entry.get("targetConfigId"),
+        "evolution_object_id": entry.get("targetConfigId"),
         "target_type": entry["targetType"],
         "target_name": entry["targetName"],
         "target_version": entry["targetVersion"],

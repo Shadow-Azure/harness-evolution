@@ -99,6 +99,17 @@ describe("AttributionItem", () => {
     wrapper.unmount();
   });
 
+  it("renders the evolution object and member together", () => {
+    const wrapper = mountItem({
+      evolutionObjectName: "deep-research",
+      objectName: "code-review",
+    });
+    const label = wrapper.get(".attr-link").attributes("aria-label");
+    expect(label).toContain("deep-research");
+    expect(label).toContain("code-review");
+    expect(label).toContain("deep-research · code-review");
+  });
+
   it("renders an unpinned version without a copy button", () => {
     const wrapper = mountItem({ objectVersion: null, objectRef: null, objectCommit: null });
     expect(wrapper.text()).toContain("版本未固定");

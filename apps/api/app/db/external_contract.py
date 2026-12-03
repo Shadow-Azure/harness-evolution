@@ -156,6 +156,8 @@ EXTERNAL_TABLES: tuple[TableContract, ...] = (
             ColumnContract("execution_manifest_hash", "char", True, 64),
             ColumnContract("created_run_id", "varchar", True, 36),
             ColumnContract("last_reused_run_id", "varchar", True, 36),
+            ColumnContract("evolution_object_id", "varchar", True, 36),
+            ColumnContract("member_id", "varchar", True, 36),
             ColumnContract("reused_count", "integer", False),
             ColumnContract("created_at", "datetime", False),
             ColumnContract("updated_at", "datetime", False),

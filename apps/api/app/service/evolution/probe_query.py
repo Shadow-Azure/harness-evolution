@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date
 from typing import Any, Literal, Protocol, cast
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.db.crud.probe_query import ProbeHitQuery, ProbeHitRow, ProbeQueryRepository
 from app.errors import AppError, ErrorCode
@@ -37,7 +38,18 @@ class AttributeStats(IdentityModel):
 class ProbeQueryRequest(IdentityModel):
     """Wizard filter condition shared by preview and launch endpoints."""
 
-    target_id: str | None = Field(default=None, min_length=1, max_length=36)
+    evolution_object_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=36,
+        description="Evolution object id; the preferred identity input.",
+    )
+    target_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=36,
+        description="Deprecated alias for evolutionObjectId, kept for one release.",
+    )
     target_type: Literal["skill", "agent", "knowledge"] | None = None
     target_name: str | None = Field(default=None, min_length=1, max_length=128)
     target_version: str | None = Field(default=None, max_length=96)
@@ -52,6 +64,22 @@ class ProbeQueryRequest(IdentityModel):
     policy: PotentialPolicy | None = None
     attribution_package_id: str | None = Field(default=None, max_length=64)
     cache_enabled: bool = True
+
+    @property
+    def object_id(self) -> str | None:
+        """Return the effective evolution object id from either input name."""
+        return self.evolution_object_id or self.target_id
+
+    @model_validator(mode="after")
+    def _reject_conflicting_object_ids(self) -> ProbeQueryRequest:
+        """Reject two disagreeing non-null ids instead of guessing which wins."""
+        if (
+            self.evolution_object_id is not None
+            and self.target_id is not None
+            and self.evolution_object_id != self.target_id
+        ):
+            raise ValueError("evolutionObjectId and targetId must not disagree")
+        return self
 
     @field_validator("models")
     @classmethod
@@ -144,25 +172,25 @@ class TargetConfigRecord(Protocol):
 
 
 class TargetConfigStore(Protocol):
-    """Persistence operations consumed by the launch service."""
+    """Persistence operations consumed by the probe preview service."""
 
-    async def find(
+    async def enabled_object(
         self,
         object_type: str,
         object_name: str,
         *,
         workspace_ids: Sequence[str] | None = None,
-    ) -> TargetConfigRecord | None:
-        """Return one configured object pair inside the optional space scope."""
+    ) -> TargetConfigRecord:
+        """Return the one enabled evolution object for a legacy object pair."""
         ...
 
-    async def get(
+    async def enabled_object_by_id(
         self,
         target_id: str,
         *,
         workspace_ids: Sequence[str] | None = None,
-    ) -> TargetConfigRecord | None:
-        """Return one configured target by id inside the optional space scope."""
+    ) -> TargetConfigRecord:
+        """Return one enabled evolution object by id inside the optional space scope."""
         ...
 
 
@@ -283,23 +311,24 @@ class ProbeQueryService:
             Backend-computed summary, paged items, and paging echo.
 
         Raises:
-            AppError: With `TARGET_NOT_CONFIGURED` when the target is missing or
-                disabled, and `NO_PROBES_MATCHED` when the probe count is zero.
+            AppError: With `TARGET_NOT_FOUND` when an id is unknown,
+                `TARGET_NOT_CONFIGURED` when the target is missing or disabled,
+                `EVOLUTION_OBJECT_AMBIGUOUS` when a legacy pair matches several
+                enabled objects, and `NO_PROBES_MATCHED` when the probe count is
+                zero.
         """
-        if body.target_id is not None:
-            config = await self._targets.get(
-                body.target_id,
+        if body.object_id is not None:
+            config = await self._targets.enabled_object_by_id(
+                body.object_id,
                 workspace_ids=workspace_ids,
             )
         elif body.target_type is not None and body.target_name is not None:
-            config = await self._targets.find(
+            config = await self._targets.enabled_object(
                 body.target_type,
                 body.target_name,
                 workspace_ids=workspace_ids,
             )
         else:
-            config = None
-        if config is None or not config.enabled:
             raise AppError(
                 status_code=409,
                 code=ErrorCode.TARGET_NOT_CONFIGURED,
@@ -316,6 +345,7 @@ class ProbeQueryService:
             default_version=config.default_ref,
             workspace_ids=workspace_ids,
         )
+        query = replace(query, evolution_object_id=config.id)
         rows = await self._repository.list_hit_rows(query)
 
         grouped: OrderedDict[str, list[ProbeHitRow]] = OrderedDict()
