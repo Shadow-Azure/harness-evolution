@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-e2e-gate-speedup.md
-bugfix-e2e-gate-speedup.md: 1220a8a3a741d7686ad8a02b5777c371420bc696
-bugfix-e2e-gate-speedup.en.md: a1d3b78af1daf521cf3e8b9be69ac8883a4d6377
+bugfix-e2e-gate-speedup.md: 575c4f2d518e50c791dddff4e86c60ea4610e767
+bugfix-e2e-gate-speedup.en.md: bc1b9b316973d14c696d64b6518bd4b59cfd682d

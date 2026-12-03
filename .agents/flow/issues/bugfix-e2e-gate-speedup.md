@@ -8,7 +8,7 @@ id: bugfix-34
 milestone: bugfix
 depends: []
 priority: P2
-status: in-progress
+status: done
 scope:
   - .github/workflows/**
   - scripts/run-e2e.mjs
