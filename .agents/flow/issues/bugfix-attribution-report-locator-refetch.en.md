@@ -11,7 +11,7 @@ milestone: bugfix
 depends:
   - bugfix-86
 priority: P2
-status: in-progress
+status: done
 scope:
   - apps/api/app/main.py
   - apps/api/app/service/acquisition/**
