@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/flow/issues/bugfix-multi-member-attribution-ownership.md
+bugfix-multi-member-attribution-ownership.md: 9490eb2f085b517131e25dec5f4332c0211a79c1
+bugfix-multi-member-attribution-ownership.en.md: 9647c1082382cbb2b461c02039e4fa764a633cee
