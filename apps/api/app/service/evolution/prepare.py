@@ -859,7 +859,7 @@ class EvolutionPrepareService:
                 level="warn",
                 stage="prepare",
                 step_index=3,
-                message=f"取证不可用跳过：{summary.evidence_skipped} 条",  # noqa: RUF001,
+                message=f"归因跳过：{summary.evidence_skipped} 条",  # noqa: RUF001,
                 job_id=job_id,
                 payload={
                     "count": summary.evidence_skipped,

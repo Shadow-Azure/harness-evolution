@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { EvolutionStepSessions } from "@harness/contracts";
+import type { EvolutionStepSessions, StepSessionRow } from "@harness/contracts";
 import { computed } from "vue";
 
 import { formatLocalDateTime } from "../runDetail";
@@ -18,6 +18,15 @@ const pageCount = computed(() =>
   Math.max(1, Math.ceil(payload.value.total / payload.value.pageSize)),
 );
 
+/**
+ * Deduplicate the members a Session's trace hit.
+ * @param row Associated Session row with backend-provided member names.
+ * @returns Member names in first-seen order with duplicates removed.
+ */
+function hitMembers(row: StepSessionRow): string[] {
+  return [...new Set((row.members ?? []).filter((member) => member !== ""))];
+}
+
 function changePage(delta: number): void {
   const next = payload.value.page + delta;
   if (next < 1 || next > pageCount.value) return;
@@ -29,7 +38,7 @@ function changePage(delta: number): void {
   <article class="card panel">
     <h3 class="sec-title">
       第 2 步 · Session 关联
-      <span class="sub">只展示对象出现过的 Session；未出现的 Session 已跳过</span>
+      <span class="sub">任一成员出现即关联 Session（对象级）；未出现的 Session 已跳过</span>
     </h3>
     <div class="wz-stats">
       <span class="st"><b>{{ summary.reported }}</b><span>上报过 bad case</span></span>
@@ -48,6 +57,7 @@ function changePage(delta: number): void {
       <table class="rep">
         <colgroup>
           <col>
+          <col class="col-members">
           <col class="col-trigger">
           <col class="col-count">
           <col class="col-count">
@@ -55,6 +65,7 @@ function changePage(delta: number): void {
         <thead>
           <tr>
             <th>Session</th>
+            <th>命中成员</th>
             <th>对象触发点</th>
             <th>bad case</th>
             <th>潜在 bad case</th>
@@ -74,6 +85,17 @@ function changePage(delta: number): void {
                 class="cell-sub mono"
                 :title="row.sessionId"
               >{{ row.sessionId }}</span>
+            </td>
+            <td class="hit-members">
+              <span
+                v-for="member in hitMembers(row)"
+                :key="member"
+                class="member-chip"
+              >{{ member }}</span>
+              <span
+                v-if="!hitMembers(row).length"
+                class="empty"
+              >—</span>
             </td>
             <td class="mono">
               {{ row.objectTriggerAt ? formatLocalDateTime(row.objectTriggerAt) : "—" }}
@@ -180,10 +202,14 @@ function changePage(delta: number): void {
 
 table.rep {
   width: 100%;
-  min-width: 680px;
+  min-width: 880px;
   table-layout: fixed;
   border-collapse: collapse;
   font-size: 12px;
+}
+
+.col-members {
+  width: 200px;
 }
 
 .col-trigger {
@@ -231,6 +257,25 @@ table.rep tr:last-child td {
   font-size: 10.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.hit-members {
+  white-space: nowrap;
+}
+
+.member-chip {
+  display: inline-block;
+  margin: 0 4px 2px 0;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--cyan) 35%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cyan) 7%, transparent);
+  color: var(--cyan);
+  font-size: 10.5px;
+}
+
+.empty {
+  color: var(--text-faint);
 }
 
 .mono {

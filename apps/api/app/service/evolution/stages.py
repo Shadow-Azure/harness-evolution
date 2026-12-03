@@ -74,7 +74,7 @@ RoundStatus = Literal[
 ]
 RoundPushStatus = Literal["pending", "pushing", "succeeded", "skipped", "failed"]
 RoundEvalStatus = Literal["pending", "evaluating", "completed", "failed", "timeout"]
-AttributionSource = Literal["cached", "fresh"]
+AttributionSource = Literal["cached", "fresh", "skipped"]
 _CLUSTER_TYPES: tuple[str, ...] = ("model", "prompt", "error", "flow", "context")
 SESSIONS_PAGE_SIZE = 4
 _SESSION_SHORT_TITLE_LIMIT = 120
@@ -171,7 +171,13 @@ class StepPotentialSummary(IdentityModel):
 
 
 class StepPotentialRow(IdentityModel):
-    """One included bad case row of step 3."""
+    """One included bad case row of step 3.
+
+    ``member_id`` records the member only when the case's own object is a
+    member; ``objectLevel`` marks a candidate that stays at the evolution-object
+    level. ``hit_members`` is Session context (members that appeared in the
+    case's trace), never candidate ownership.
+    """
 
     bad_case_id: str
     object_name: str
@@ -182,6 +188,8 @@ class StepPotentialRow(IdentityModel):
     order_state: OrderState
     anchor_source: AnchorSource
     member_id: str | None = None
+    object_level: bool = False
+    hit_members: list[str] = Field(default_factory=list)
 
 
 class StepPotentialPayload(IdentityModel):
@@ -195,12 +203,13 @@ class StepPotentialPayload(IdentityModel):
 
 
 class StepAttributionSummary(IdentityModel):
-    """Four counts of the attribution step."""
+    """Counts of the attribution step, including object-level rows."""
 
     potential: int = 0
     reused: int = 0
     fresh: int = 0
     non_target: int = 0
+    object_level: int = 0
 
 
 class StepAttributionRow(IdentityModel):
@@ -221,6 +230,8 @@ class StepAttributionRow(IdentityModel):
     confidence: float | None
     member_id: str | None = None
     member_name: str | None = None
+    object_level: bool = False
+    case_object_name: str | None = None
 
     report_revision: str | None = None
     feedback: ReportFeedback | None = None
@@ -239,7 +250,11 @@ class StepAttributionPayload(IdentityModel):
 
 
 class StepClusterCase(IdentityModel):
-    """One source bad case inside a cluster."""
+    """One source bad case inside a cluster.
+
+    The member fields come from the case's attribution report, not from the
+    candidate object. A case without a member-located report stays object-level.
+    """
 
     bad_case_id: str
     title: str
@@ -247,6 +262,9 @@ class StepClusterCase(IdentityModel):
     bad_case_type: str
     trigger_at: datetime | None
     created_at: datetime | None
+    member_id: str | None = None
+    member_name: str | None = None
+    object_level: bool = False
 
 
 class StepCluster(IdentityModel):
@@ -786,6 +804,7 @@ class EvolutionStageService:
             rows = _v2_attribution_rows(facts)
         potential = len(rows) if facts.legacy else sum(case.included for case in facts.candidates)
         reused = sum(1 for row in rows if row.source == "cached")
+        fresh = sum(1 for row in rows if row.source == "fresh")
         non_target = sum(
             row.category is None if facts.legacy else row.conclusion == "non_target" for row in rows
         )
@@ -796,8 +815,9 @@ class EvolutionStageService:
                 summary=StepAttributionSummary(
                     potential=potential,
                     reused=reused,
-                    fresh=len(rows) - reused,
+                    fresh=fresh,
                     non_target=non_target,
+                    object_level=sum(1 for row in rows if row.object_level),
                 ),
                 rows=rows,
             ),
@@ -1040,8 +1060,27 @@ def _legacy_session_rows(facts: _RunFacts) -> list[StepSessionRow]:
     return mapped
 
 
+def _session_hit_members(facts: _RunFacts) -> dict[str, list[str]]:
+    """Return deduplicated Session-hit members keyed by Session id."""
+    raw = facts.run.stats.get("sessionRows")
+    found: dict[str, list[str]] = {}
+    if not isinstance(raw, list):
+        return found
+    for item in raw:
+        if not isinstance(item, Mapping) or not isinstance(item.get("sessionId"), str):
+            continue
+        members = item.get("members")
+        if not isinstance(members, list):
+            continue
+        found[item["sessionId"]] = list(
+            dict.fromkeys(str(member) for member in members if isinstance(member, str)),
+        )
+    return found
+
+
 def _v2_potential_rows(facts: _RunFacts) -> list[StepPotentialRow]:
     """Map included candidates to step-3 rows."""
+    hit_members = _session_hit_members(facts)
     return [
         StepPotentialRow(
             bad_case_id=candidate.bad_case_id,
@@ -1058,6 +1097,10 @@ def _v2_potential_rows(facts: _RunFacts) -> list[StepPotentialRow]:
             order_state=cast(OrderState, candidate.order_state),
             anchor_source=cast(AnchorSource, candidate.case_anchor_kind or "unknown"),
             member_id=candidate.member_id,
+            object_level=(
+                candidate.member_id is None and _single_member_fallback(facts)[1] is None
+            ),
+            hit_members=list(hit_members.get(candidate.session_id, ())),
         )
         for candidate in facts.candidates
         if candidate.included
@@ -1085,17 +1128,86 @@ def _legacy_potential_rows(facts: _RunFacts) -> list[StepPotentialRow]:
     return rows
 
 
+def _member_names(facts: _RunFacts) -> dict[str, str]:
+    """Map frozen member ids to their display names."""
+    return {
+        target.member_id: target.object_name
+        for target in facts.run.targets
+        if target.member_id is not None
+    }
+
+
+def _single_member_fallback(facts: _RunFacts) -> tuple[str | None, str | None]:
+    """Return the sole member identity for a single-target run, if any.
+
+    A run with one frozen member (or a legacy run whose ``run_targets`` is
+    empty) has an unambiguous member even when the candidate's ``member_id``
+    is null. Historical failed/unattributed rows must keep that member and the
+    target name instead of being promoted to object-level.
+    """
+    if len(facts.run.targets) == 1:
+        target = facts.run.targets[0]
+        return target.member_id, target.object_name
+    if not facts.run.targets:
+        return None, facts.run.target_name
+    return None, None
+
+
+def _candidate_description(facts: _RunFacts, candidate: EvolutionRunCandidateRecord) -> str:
+    """Return the candidate's evidence/title used by an object-level row."""
+    evidence = candidate.source_evidence or {}
+    return (
+        facts.case_titles.get(candidate.bad_case_id)
+        or (evidence.get("name") if isinstance(evidence.get("name"), str) else None)
+        or candidate.object_name
+        or candidate.bad_case_id
+    )
+
+
 def _v2_attribution_rows(
     facts: _RunFacts, reports: dict[str, AttributionRecord] | None = None
 ) -> list[StepAttributionRow]:
-    """Map candidates and their primary attribution to step-4 rows."""
+    """Map every included candidate and its primary attribution to step-4 rows.
+
+    A candidate without a report is projected as an object-level row instead of
+    being dropped: it keeps the evolution-object association, carries no
+    attribution identity, and never borrows a member name.
+    """
     primary = reports if reports is not None else facts.attribution_by_case
+    member_names = _member_names(facts)
     rows: list[StepAttributionRow] = []
     for candidate in facts.candidates:
-        if not candidate.included or candidate.probe_id is None:
+        if not candidate.included:
             continue
         record = primary.get(candidate.bad_case_id)
         if record is None:
+            member_id = candidate.member_id
+            member_name = member_names.get(member_id) if member_id else None
+            object_level = member_id is None
+            if member_id is None:
+                fallback_id, fallback_name = _single_member_fallback(facts)
+                if fallback_name is not None:
+                    member_id = fallback_id
+                    member_name = fallback_name
+                    object_level = False
+            rows.append(
+                StepAttributionRow(
+                    bad_case_id=candidate.bad_case_id,
+                    session_id=candidate.session_id,
+                    attribution_id="",
+                    category=None,
+                    conclusion=None,
+                    description=_candidate_description(facts, candidate),
+                    source="skipped",
+                    confidence=None,
+                    member_id=member_id,
+                    member_name=member_name,
+                    object_level=object_level,
+                    case_object_name=candidate.object_name,
+                    object_name=candidate.object_name,
+                    object_version=candidate.object_revision,
+                ),
+            )
             continue
         category = (
             cast(ClusterType, record.attribute_type)
@@ -1116,8 +1228,17 @@ def _v2_attribution_rows(
                 description=record.probe_description,
                 source="cached" if candidate.is_cached else "fresh",
                 confidence=record.confidence,
-                member_id=candidate.member_id,
-                member_name=candidate.object_name or record.probe_object,
+                member_id=record.member_id,
+                # Historical reports can predate the member backfill; keep their
+                # probe object name and category instead of turning them into
+                # object-level skipped rows.
+                member_name=(
+                    member_names.get(record.member_id)
+                    if record.member_id
+                    else (record.probe_object or candidate.object_name)
+                ),
+                object_level=False,
+                case_object_name=candidate.object_name,
             ),
         )
     return rows
@@ -1171,22 +1292,43 @@ def _cluster_cases(facts: _RunFacts, cluster_id: str) -> list[StepClusterCase]:
         for candidate in facts.candidates
         if candidate.probe_id in set(probe_ids) and candidate.included
     ]
-    return [
-        StepClusterCase(
-            bad_case_id=candidate.bad_case_id,
-            title=facts.case_titles.get(candidate.bad_case_id) or candidate.bad_case_id,
-            object_name=(candidate.source_evidence or {}).get(
-                "name", candidate.object_name or facts.run.target_name
+    reports = facts.attribution_by_case
+    member_names = _member_names(facts)
+    rows: list[StepClusterCase] = []
+    for candidate in candidates:
+        record = reports.get(candidate.bad_case_id)
+        member_id = record.member_id if record is not None else candidate.member_id
+        member_name = member_names.get(member_id) if member_id else None
+        object_level = record is None and member_id is None
+        if record is not None and member_name is None:
+            # Pre-backfill reports keep their probe object name; they are not
+            # object-level skips just because member_id is null.
+            member_name = record.probe_object or candidate.object_name
+        if record is None and member_id is None:
+            fallback_id, fallback_name = _single_member_fallback(facts)
+            if fallback_name is not None:
+                member_id = fallback_id
+                member_name = fallback_name
+                object_level = False
+        rows.append(
+            StepClusterCase(
+                bad_case_id=candidate.bad_case_id,
+                title=facts.case_titles.get(candidate.bad_case_id) or candidate.bad_case_id,
+                object_name=(candidate.source_evidence or {}).get(
+                    "name", candidate.object_name or facts.run.target_name
+                ),
+                bad_case_type=(candidate.source_evidence or {}).get(
+                    "type",
+                    "self" if candidate.included_reason in {"self_report", "both"} else "discovery",
+                ),
+                trigger_at=candidate.case_trigger_at,
+                created_at=candidate.created_at,
+                member_id=member_id,
+                member_name=member_name,
+                object_level=object_level,
             ),
-            bad_case_type=(candidate.source_evidence or {}).get(
-                "type",
-                "self" if candidate.included_reason in {"self_report", "both"} else "discovery",
-            ),
-            trigger_at=candidate.case_trigger_at,
-            created_at=candidate.created_at,
         )
-        for candidate in candidates
-    ]
+    return rows
 
 
 def _cluster_links(facts: _RunFacts, cluster_id: str) -> Sequence[str]:

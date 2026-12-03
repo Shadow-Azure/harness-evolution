@@ -3397,6 +3397,7 @@ export interface components {
         Body_upload_attribution_skill_package_api_workspaces__wid__attribution_skill_packages_post: {
             /**
              * File
+             * Format: binary
              * @description Attribution Skill folder ZIP
              */
             file: string;
@@ -5934,6 +5935,8 @@ export interface components {
             attributionId: string;
             /** Badcaseid */
             badCaseId: string;
+            /** Caseobjectname */
+            caseObjectName?: string | null;
             /** Category */
             category: ("model" | "prompt" | "error" | "flow" | "context") | null;
             /** Conclusion */
@@ -5952,6 +5955,11 @@ export interface components {
             memberId?: string | null;
             /** Membername */
             memberName?: string | null;
+            /**
+             * Objectlevel
+             * @default false
+             */
+            objectLevel: boolean;
             /** Objectname */
             objectName?: string | null;
             /** Objectversion */
@@ -5966,11 +5974,11 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "cached" | "fresh";
+            source: "cached" | "fresh" | "skipped";
         };
         /**
          * StepAttributionSummary
-         * @description Four counts of the attribution step.
+         * @description Counts of the attribution step, including object-level rows.
          */
         StepAttributionSummary: {
             /**
@@ -5983,6 +5991,11 @@ export interface components {
              * @default 0
              */
             nonTarget: number;
+            /**
+             * Objectlevel
+             * @default 0
+             */
+            objectLevel: number;
             /**
              * Potential
              * @default 0
@@ -6036,6 +6049,9 @@ export interface components {
         /**
          * StepClusterCase
          * @description One source bad case inside a cluster.
+         *
+         *     The member fields come from the case's attribution report, not from the
+         *     candidate object. A case without a member-located report stays object-level.
          */
         StepClusterCase: {
             /** Badcaseid */
@@ -6044,6 +6060,15 @@ export interface components {
             badCaseType: string;
             /** Createdat */
             createdAt: string | null;
+            /** Memberid */
+            memberId?: string | null;
+            /** Membername */
+            memberName?: string | null;
+            /**
+             * Objectlevel
+             * @default false
+             */
+            objectLevel: boolean;
             /** Objectname */
             objectName: string;
             /** Title */
@@ -6164,6 +6189,11 @@ export interface components {
         /**
          * StepPotentialRow
          * @description One included bad case row of step 3.
+         *
+         *     ``member_id`` records the member only when the case's own object is a
+         *     member; ``objectLevel`` marks a candidate that stays at the evolution-object
+         *     level. ``hit_members`` is Session context (members that appeared in the
+         *     case's trace), never candidate ownership.
          */
         StepPotentialRow: {
             /**
@@ -6175,6 +6205,8 @@ export interface components {
             badCaseId: string;
             /** Badcasetype */
             badCaseType: string;
+            /** Hitmembers */
+            hitMembers?: string[];
             /**
              * Hitreason
              * @enum {string}
@@ -6182,6 +6214,11 @@ export interface components {
             hitReason: "custom_source" | "self_report" | "after_object" | "both" | "policy_excluded" | "order_unknown";
             /** Memberid */
             memberId?: string | null;
+            /**
+             * Objectlevel
+             * @default false
+             */
+            objectLevel: boolean;
             /** Objectname */
             objectName: string;
             /**

@@ -1036,7 +1036,8 @@ describe("evolution run detail page", () => {
     expect(title.text()).toBe("SWE-bench astropy-12907");
     expect(title.attributes("title")).toBe(longTitle);
     expect(wrapper.find(".session-cell").exists()).toBe(true);
-    expect(wrapper.findAll(".rep thead th")).toHaveLength(4);
+    expect(wrapper.findAll(".rep thead th")).toHaveLength(5);
+    expect(wrapper.text()).toContain("命中成员");
     expect(wrapper.text()).toContain("session-long");
   });
 
