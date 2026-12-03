@@ -8,7 +8,7 @@ id: bugfix-103
 milestone: bugfix
 depends: []
 priority: P2
-status: in-progress
+status: done
 scope:
   - plans/ui-prototype-v2/**
   - .agents/flow/**
