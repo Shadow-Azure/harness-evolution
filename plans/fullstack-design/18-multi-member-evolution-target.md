@@ -1,6 +1,6 @@
 # 18 同仓多成员进化对象
 
-> 状态：已实现（m28-01）。本文是「一条配置 = 一个进化对象（含多个成员）」的前后端设计权威；原型见 [ui-prototype-v2/harness-evolution.html](../ui-prototype-v2/harness-evolution.html)，前后截图在本地 `plans/ui-prototype-v2/evidence/multi-object-target/`（不入库）。
+> 状态：已实现（m28-01）。本文是「一个进化对象（含多个成员）= 一条 `evolution_targets` 行」的前后端设计权威；原型见 [ui-prototype-v2/harness-evolution.html](../ui-prototype-v2/harness-evolution.html)，前后截图在本地 `plans/ui-prototype-v2/evidence/multi-object-target/`（不入库）。
 >
 > 关联：[06 数据库表结构设计](06-database-design.md)、[05 后端接口设计](05-api-design.md)、[07 后端实现设计](07-backend-implementation.md)、[08 前端实现设计](08-frontend-implementation.md)、[roadmap](../../.agents/flow/roadmap.md) 的 m28。
 
@@ -13,11 +13,11 @@
 - 配置一次：仓库、基线、验证集/测试集测试工程 ID、主指标、归因 Skill 只填一次。
 - 成员逐个列：每个成员有类型、名称、子目录，各自冻结定义、各自关联 bad case。
 - 一次 run 一起进化：共享同一个基线 commit，patch 范围覆盖全部成员目录，评测一次提交全部成员资产。
-- 总览按这条配置看整体潜在 bad case，成员作为明细。
+- 总览按这个进化对象看整体潜在 bad case，成员作为明细。
 
 ### 1.2 现状与缺口
 
-今天的 `evolution_targets` 一行就是一个对象：唯一约束是 `(workspace_id, object_type, object_name)`，作用域 `sub_dir`、测试工程与绑定归因都挂在行上。同仓两个 skill 只能建两条配置，于是：
+引入成员表前，`evolution_targets` 一行就是一个对象：唯一约束是 `(workspace_id, object_type, object_name)`，作用域 `sub_dir`、测试工程与绑定归因都挂在行上。同仓两个 skill 只能建两条配置，于是：
 
 - 仓库、基线、测试工程、归因 Skill 要重复填 N 次；
 - bad case 归属分散在 N 条配置，无法作为一个进化对象统一筛选与归因；
@@ -26,21 +26,21 @@
 
 ### 1.3 决策
 
-一条 `evolution_targets` = 一个进化对象；新增 `evolution_target_members` 承载成员。共享字段留在配置行，成员字段迁到成员行：
+一条 `evolution_targets` 行 = 一个进化对象；新增 `evolution_target_members` 承载成员。`evolution_targets.id` 直接作为进化对象 ID，表名不变，不新增 `evolution_objects` 或潜在关联表；共享字段留在进化对象行，成员字段迁到成员行：
 
 | 字段 | 归属 | 理由 |
 |---|---|---|
 | `repo_url` | 共享 | 一个 run 只 clone 一次、只有一个 `base_commit` |
 | `default_ref` | 共享 | 成员必须同 ref，否则基线 commit 不唯一 |
 | `validation_project_id` / `test_project_id` / `primary_metric_key` | 共享 | 评测平台一次 launch 只认一个模板；多资产是同一模板下的资产覆盖，指标只有一个 |
-| `attribution_package_id` 与绑定快照 | 共享 | 后台归因是"这条配置的绑定" |
+| `attribution_package_id` 与绑定快照 | 共享 | 后台归因是"这个进化对象的绑定" |
 | `object_type` / `object_name` / `sub_dir` | 成员 | bad case、Session 关联、归因报告都以对象名称为键；patch 与评测资产按目录 |
 | 定义冻结（commit / digest / 原文） | 成员 | 每个成员一个 `SKILL.md` / `AGENT.md`，digest 逐成员参与缓存键 |
 
 两条硬约束：
 
 - **成员必须同仓**。跨仓成员需要多仓 run 模型，本设计不做。
-- **同一成员只能属于一条配置**。否则 bad case 与归因报告会歧义；保存时全局校验。
+- **同一进化对象内成员唯一**。同一成员可被多个进化对象选择；重复只在一个进化对象内部被拒绝（`422 REPO_INVALID`，`reason=member_duplicated`），不再有跨进化对象唯一性。
 
 ### 1.4 放弃的方案
 
@@ -56,24 +56,33 @@
 
 ```text
 workspace
-  └── evolution_targets（1 行 = 1 个进化对象）
+  └── evolution_targets（1 行 = 1 个进化对象，id 即进化对象 ID）
         ├── repo_url / default_ref / validation_project_id / test_project_id
         │   / primary_metric_key / attribution_package_id / enabled
         └── evolution_target_members（N 行）
               └── object_type / object_name / sub_dir / definition{commit,digest,preview}
 
 evolution_runs（1 行 = 1 次运行）
-  ├── target_config_id → evolution_targets.id
+  ├── evolution_object_id → evolution_targets.id
   ├── 旧列：target_type / target_name / target_version / target_revision / repo_url / sub_dir
   │   （兼容窗口内写首个成员）
   └── evolution_run_targets（N 行 = 本次运行的成员快照）
-        └── object_type / object_name / target_version / target_revision / sub_dir / base_commit
+        └── object_type / object_name / target_version / target_revision / sub_dir / base_commit / member_id
+
+evolution_run_candidates（1 行 = 1 个 run 候选，`included` 区分潜在命中）
+  ├── evolution_object_id → evolution_targets.id
+  └── member_id = 命中的进化对象内成员（旧行为 null）
+
+probe_reports（1 行 = 1 份归因报告）
+  ├── evolution_object_id → evolution_targets.id
+  └── member_id = 归因的进化对象内成员（旧行为 null）
 ```
 
 对象身份的查找规则：
 
-- 按配置启动：`targetId` → 配置 + 成员。
-- 按对象反查（从 bad case 启动、V1 读端点）：`(workspace, object_type, object_name)` → 成员 → 配置。命中多条配置时返回 409，要求先合并配置。
+- 按进化对象启动：`evolutionObjectId`（`targetId` 为保留一版的别名）→ 进化对象 + 成员。
+- 按对象反查（从 bad case 启动、V1 读端点）：`(workspace, object_type, object_name)` → 成员 → 进化对象。只接受唯一启用匹配；命中多条返回 409 `EVOLUTION_OBJECT_AMBIGUOUS` 并在 details 列出候选，不再默认取第一条。
+- 同一成员可属于多个进化对象；候选与归因各以 `(evolution_object_id, member_id)` 标明归属，同一 case 在不同进化对象下独立成行。
 
 ## 3. 数据模型
 
@@ -82,7 +91,7 @@ evolution_runs（1 行 = 1 次运行）
 ```sql
 evolution_target_members
   id             VARCHAR(36) PK
-  target_id      VARCHAR(36) NOT NULL FK evolution_targets(id) ON DELETE CASCADE
+  target_id      VARCHAR(36) NOT NULL FK evolution_targets(id) ON DELETE CASCADE  -- 进化对象 id
   seq            INT NOT NULL
   object_type    VARCHAR(16) NOT NULL      -- skill | agent
   object_name    VARCHAR(128) NOT NULL
@@ -97,8 +106,8 @@ evolution_run_targets
   id               VARCHAR(36) PK
   run_id           VARCHAR(36) NOT NULL FK evolution_runs(id) ON DELETE CASCADE
   seq              INT NOT NULL
-  target_config_id VARCHAR(36) NULL FK evolution_targets(id) ON DELETE SET NULL
-  member_id        VARCHAR(36) NULL        -- 配置成员在快照时的 id，仅审计
+  evolution_object_id VARCHAR(36) NULL FK evolution_targets(id) ON DELETE SET NULL
+  member_id        VARCHAR(36) NULL        -- 进化对象成员在快照时的 id，仅审计
   object_type      VARCHAR(16) NOT NULL
   object_name      VARCHAR(128) NOT NULL
   target_version   VARCHAR(96) NOT NULL
@@ -109,20 +118,24 @@ evolution_run_targets
   UNIQUE (run_id, object_type, object_name)
 ```
 
-全局唯一性（同一成员只属于一条配置）由服务层校验 + 成员表上的 `(workspace_id, object_type, object_name)` 唯一索引共同保证；`workspace_id` 冗余到成员表用于该索引。
+成员唯一性只在进化对象内：保留 `(target_id, object_type, object_name)` 与 `(target_id, seq)`。`evolution_targets` 与 `evolution_target_members` 上按 `(workspace_id, object_type, object_name)` 建立的跨进化对象唯一约束在 0042 删除；同一成员可属于多个进化对象，`target_id` 的值即 `evolution_targets.id`。
 
 ### 3.2 旧表调整
 
-- `evolution_targets`：删除 `object_type / object_name / sub_dir` 的 NOT NULL，保留一版写首个成员，供 V1 读端点与旧 run 兜底；下一版再删。
-- `evolution_runs`：列不变；新增成员快照表后，旧列语义改为"首个成员"。
-- `evolution_run_candidates`：新增 `object_type / object_name / object_revision`，记录命中成员。
+- `evolution_targets`：删除 `object_type / object_name / sub_dir` 的 NOT NULL，保留一版写首个成员，供 V1 读端点与旧 run 兜底；下一版再删。对象级 `(workspace_id, object_type, object_name)` 唯一约束删除，同一对象身份可被多个进化对象选择。
+- `evolution_runs`：`target_config_id` 改名为 `evolution_object_id`；旧列语义改为"首个成员"。
+- `evolution_run_targets`：`target_config_id` 改名为 `evolution_object_id`；`member_id` 记录快照时命中的成员。
+- `evolution_run_candidates`：已有 `object_type / object_name / object_revision` 记录命中成员，另增 `evolution_object_id`、`member_id` 与索引 `(evolution_object_id, bad_case_id)`；候选行以 `(evolution_object_id, bad_case_id)` 记录该 case 在进化对象下的归属，`included` 区分是否潜在命中。
+- `probe_reports`：新增 `evolution_object_id`、`member_id` 与索引 `(evolution_object_id, member_id)`；归因报告以 `(evolution_object_id, member_id, bad_case_id)` 表达归属。
 
-### 3.3 迁移与回填（alembic 0035）
+### 3.3 迁移与回填（alembic 0035 / 0042）
 
 1. 建两张表与索引。
 2. 回填成员：每条旧配置插入一条成员，取旧 `object_type / object_name / sub_dir`，定义快照从 `attribution_snapshot.definition` 迁移。
 3. 回填 run 成员：每条旧 run 插入一行 `evolution_run_targets`。
 4. 旧列改可空。双方言（SQLite / MySQL），回填用批量插入，单事务。
+
+0042 在同一模型上改名与加列：`evolution_runs` / `evolution_run_targets` 的 `target_config_id` 改为 `evolution_object_id`；`evolution_run_candidates` 与 `probe_reports` 增加 `evolution_object_id`、`member_id`；删除两条跨进化对象唯一约束。候选从所属 run 回填，probe 从 `created_run_id` 与 run 成员快照回填；无 run 的历史 probe 两列为 null，旧 `cache_key` 不迁移。downgrade 只恢复列名，不恢复唯一约束。
 
 ## 4. API 契约
 
@@ -168,7 +181,7 @@ evolution_run_targets
 }
 ```
 
-错误码：`409 MEMBER_ALREADY_CONFIGURED`（成员已属于另一条配置）、`422 REPO_INVALID`（一次 `ls-remote` 校验仓库与 ref）、`422 TARGET_CONTENT_UNRESOLVED`（成员定义读不到）。
+错误码：`422 REPO_INVALID`（一次 `ls-remote` 校验仓库与 ref；同一进化对象内重复成员以 `reason=member_duplicated` 返回）、`422 TARGET_CONTENT_UNRESOLVED`（成员定义读不到）。成员已被其他进化对象使用不再报错；`MEMBER_ALREADY_CONFIGURED` 保留一版枚举但不再产生。
 
 `GET /api/evolution/targets/{id}/versions` 不变：按配置仓库返回 tags。
 
@@ -182,18 +195,18 @@ evolution_run_targets
   "members": [{"objectType": "skill", "objectName": "deep-research", "subDir": "skills/deep-research"}]}]}
 ```
 
-三个 preview 请求体新增 `targetId`；保留 `targetType / targetName / targetVersion` 作为兼容输入（映射到"含该对象的配置"）。
+三个 preview 请求体用 `evolutionObjectId`，`targetId` 为保留一版的别名；保留 `targetType / targetName / targetVersion` 作为兼容输入（映射到"含该对象的进化对象"），旧对象路径只接受唯一匹配，多条返回 409 `EVOLUTION_OBJECT_AMBIGUOUS`。
 
 ### 4.3 启动
 
 `POST /api/evolution/launch`：
 
 ```json
-{"targetId": "g-skills", "targetVersion": "v2.4.0", "from": "2026-10-12", "to": "2026-11-09",
+{"evolutionObjectId": "g-skills", "targetVersion": "v2.4.0", "from": "2026-10-12", "to": "2026-11-09",
  "policy": {"preset": "default"}, "cacheEnabled": true, "eval": {"mode": "ai-eval-platform"}}
 ```
 
-后端逐成员解析 digest，冻结成员快照；`eval_config` 增加 `subDirs` 列表与共享的 `subDir`（首个成员，兼容）。
+后端逐成员解析 digest，冻结成员快照；`eval_config` 增加 `subDirs` 列表与共享的 `subDir`（首个成员，兼容）。`evolutionObjectId` 是首选输入，`targetId` 保留一版别名；两者同时给出且不一致时请求校验失败。
 
 ### 4.4 run 投影
 
@@ -207,24 +220,24 @@ evolution_run_targets
  ]}
 ```
 
-七步 `StepRangeCondition` 增 `targets[]`；第 2/3/5 步的行读 `candidate.object_name` 标注命中成员。
+run card 增加 `evolutionObjectId` 与 `evolutionObjectName`；七步 `StepRangeCondition` 增 `evolutionObjectId` 与 `targets[].memberId`；第 2/3/5 步的行读 `candidate.member_id` / `candidate.object_name` 标注命中成员。
 
 ## 5. 后端流程
 
 ### 5.1 保存配置
 
-1. `_normalize_write`：逐成员校验名称、子目录；成员去重；跨配置全局查重。
+1. `_normalize_write`：逐成员校验名称、子目录；同一进化对象内成员去重；允许成员被其他进化对象复用。
 2. `_validate_remote`：一次 `git ls-remote` 校验仓库与 ref。
 3. `TargetDefinitions.freeze`：逐成员读 `{sub_dir}/SKILL.md` 或 `AGENT.md`，写成员定义快照。
 4. 同事务写 `evolution_targets` 1 行 + `evolution_target_members` N 行；置 `attribution_due=now` 触发绑定。
 
 ### 5.2 绑定归因
 
-`BindingWorker` 按配置领 claim：快照存 `members[]`（各自 version / revision / definitionKey）→ `MatchCondition(成员列表)` → `list_object_events` 用 IN 查询，任一成员出现即关联 → `potential_cases` 用 `case.object_name ∈ 成员` → 每个 case 按自身对象查最新报告，缺的进同一批归因。失败整批记原因，重试沿用同一 `attribution_generation`，已完成 case 不重复。
+`BindingWorker` 按进化对象领 claim：快照存 `members[]`（各自 version / revision / definitionKey / memberId）→ `MatchCondition` 带 `evolution_object_id` 与成员列表 → `list_object_events` 用 IN 查询，任一成员出现即关联 → `potential_cases` 用 `case.object_name ∈ 成员` → 每个 case 按自身对象查最新报告，缺的进同一批归因。候选写入 `(evolution_object_id, member_id)`；归因 manifest、缓存键与 `probe_reports` 写入同一对归属列。每个 case 在各自进化对象下独立成行、独立缓存，互不覆盖；失败整批记原因，重试沿用同一 `attribution_generation`，已完成 case 不重复。
 
 ### 5.3 启动与准备
 
-`launch` 按 `targetId` 取配置 → 逐成员 `resolve` → `create_run` 同事务写 run + `run_targets` → prepare 逐成员 `freeze_revision`，`git cat-file -t {base}:{sub_dir}` 校验每个成员目录，任一缺失 `stage="subdirectory"`。
+`launch` 按 `evolutionObjectId`（`targetId` 为兼容别名）取进化对象 → 逐成员 `resolve` → `create_run` 同事务写 run + `run_targets` → prepare 逐成员 `freeze_revision`，`git cat-file -t {base}:{sub_dir}` 校验每个成员目录，任一缺失 `stage="subdirectory"`。
 
 ### 5.4 Patch 与评测
 
@@ -240,12 +253,12 @@ evolution_run_targets
 
 ### 6.2 配置列表与总览
 
-- 配置列表：一行一条配置，成员 chips 作明细；删除确认用配置名。
-- 进化对象总览：按配置聚合潜在 bad case 与关联 Session，成员作为 chip 与明细；case 表新增"成员"列。
+- 配置列表：一行一条进化对象，成员 chips 作明细；删除确认用进化对象名。
+- 进化对象总览：按进化对象聚合潜在 bad case 与关联 Session，成员作为 chip 与明细；同一 case 在多个进化对象下分别计数，workspace 汇总不默认去重。case 表列名为「进化对象 · 成员」，单元格显示 `进化对象名 · 成员名@版本`；旧行找不到对象名时回退为 case 自身对象名。
 
 ### 6.3 启动向导
 
-单选配置（保留现有下拉交互）+ 只读成员面板 + 版本 + 共享测试工程摘要；请求体带 `targetId`。
+单选进化对象（保留现有下拉交互）+ 只读成员面板 + 版本 + 共享测试工程摘要；请求体带 `evolutionObjectId`（`targetId` 为兼容别名）。
 
 ### 6.4 run 详情
 
@@ -266,21 +279,23 @@ evolution_run_targets
 
 - 旧列保留一版、写首个成员；V1 读端点与历史 run 语义不变。
 - 旧 run 无成员行时读路径回退旧列。
-- 单成员配置的归因缓存键与改造前逐字相同。
-- 同一成员不能属于多条配置；从 bad case 反查命中多条时返回 409。
+- 旧 probe 的 `evolution_object_id` / `member_id` 为 null，按对象名对所有匹配的进化对象可见；新报告两列非空。旧 `cache_key` 不迁移、保持可读；新 key 带进化对象与成员。
+- 同一成员可属于多个进化对象；同一进化对象内重复仍返回 422。旧对象入口只接受单匹配，多条返回 409 `EVOLUTION_OBJECT_AMBIGUOUS`。
+- `targetId` 是 `evolutionObjectId` 的保留一版别名；`MEMBER_ALREADY_CONFIGURED` 客户端从 409 变为保存成功。
+- 0042 的 downgrade 只恢复列名，不恢复跨进化对象唯一约束。
 
 ## 8. 测试与门禁
 
-- API：成员 CRUD、全局查重、级联删除、回填、旧 run 兜底、单成员缓存键逐字兼容、并集匹配、多目录 patch、多资产评测。
-- 契约：OpenAPI 重生成与 `contract:check`。
-- 前端：配置弹窗、列表、向导、run 详情、总览组件测试；E2E 加"一条配置两成员一次 run"。
+- API：成员 CRUD、对象内重复 422、跨进化对象复用、级联删除、0035/0042 回填、旧 run 兜底、legacy probe 读取、归属列与缓存键、歧义解析、并集匹配、多目录 patch、多资产评测。
+- 契约：OpenAPI 重生成与 `contract:check`；新错误码 `EVOLUTION_OBJECT_AMBIGUOUS`。
+- 前端：配置弹窗、列表、向导、run 详情、总览组件测试；「进化对象 · 成员」展示与歧义选择；E2E 加"一条配置两成员一次 run"。
 - 门禁：`pnpm lint:api`、`typecheck:api`、`test:api`、`test`、`typecheck:web`、`contract:check`、`test:e2e`、`verify:flow`、`verify:docs`。
 
 ## 9. 风险与非目标
 
-风险：身份迁移（成员表承担身份、旧列过渡）、成员重复归属、共享测试工程的硬约束、归因缓存键兼容、patch 范围放宽后的归属审计、绑定批次失败粒度。
+风险：身份迁移（成员表承担身份、旧列过渡）、同一 case 在多进化对象下的候选/归因行随对象数增长、共享测试工程的硬约束、新旧归因缓存键并存、patch 范围放宽后的归属审计、绑定批次失败粒度。
 
-非目标：不改评测平台资产契约；不支持跨仓成员；不允许同一成员属于多条配置；不改归因 Skill 执行器与提示词协议；不改 V1 六步游标映射；不在本设计内做"每成员独立评测工程"。
+非目标：不改评测平台资产契约；不支持跨仓成员；不新增 `evolution_objects` 或潜在关联表；不做进化对象合并/成员移动；不改归因 Skill 执行器与提示词协议；不改 V1 六步游标映射；不在本设计内做"每成员独立评测工程"。
 
 ## 10. 原型与证据
 

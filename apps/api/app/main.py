@@ -478,7 +478,7 @@ def create_app(
         attribution_skills=local_attribution if attribution_enabled else attribution_skills,
         default_eval_mode=resolved_settings.eval_mode,
     )
-    probe_query = ProbeQueryService(probe_query_repository, target_repository)
+    probe_query = ProbeQueryService(probe_query_repository, evolution_targets)
     default_workspace_manager = GitWorkspaceManager(
         repos_root=resolved_settings.data_dir / "repos",
         workspaces_root=resolved_settings.data_dir / "workspaces",

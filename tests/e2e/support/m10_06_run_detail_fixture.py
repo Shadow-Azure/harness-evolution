@@ -108,7 +108,7 @@ def _run(
         "potential_policy": {"preset": "default"},
         "cache_enabled": True,
         "attribution_engine": attribution_engine,
-        "target_config_id": None,
+        "evolution_object_id": None,
         "target_type": "skill",
         "target_name": "deep-research",
         "target_version": "v2.0.0",

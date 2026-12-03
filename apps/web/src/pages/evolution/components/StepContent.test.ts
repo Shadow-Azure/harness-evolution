@@ -154,6 +154,7 @@ const attributionStep = {
         sessionId: "session-1",
         attributionId: "attr-1",
         category: "error",
+        memberName: "deep-research",
         description: "读取越界",
         source: "cached",
         confidence: 0.82,
@@ -163,6 +164,7 @@ const attributionStep = {
         sessionId: "session-2",
         attributionId: "attr-2",
         category: null,
+        memberName: "code-review",
         description: "与所选对象无关",
         source: "fresh",
         confidence: null,
@@ -249,6 +251,7 @@ const run = {
   controlState: "running" as const, canPause: false, canResume: false,
   title: "run",
   mode: "full" as const,
+  evolutionObjectName: "research-suite",
   target: { type: "skill" as const, name: "deep-research", version: "v2.0.0", subDir: "skills/deep-research", matchByName: false },
   window: { from: "2026-08-20", to: "2026-09-10" },
   models: ["glm-5.3"],
@@ -475,7 +478,7 @@ describe("evolution step content", () => {
 
   it("renders potential rows with hit reasons and order-state caveats", async () => {
     const wrapper = mount(StepPotential, {
-      props: { wid: "ws-test", step: potentialStep },
+      props: { wid: "ws-test", step: potentialStep, run },
     });
 
     expect(wrapper.text()).toContain("时间段内 bad case");
@@ -483,6 +486,9 @@ describe("evolution step content", () => {
     expect(wrapper.text()).toContain("触发点在对象后");
     expect(wrapper.text()).toContain("触发点顺序待轨迹时间戳重放");
     expect(wrapper.text()).toContain("deep-research");
+    expect(wrapper.get("td.evo-member").text()).toBe(
+      "research-suite · deep-research",
+    );
     expect(wrapper.text()).toContain("锚点来源");
     expect(wrapper.get("[data-anchor-source='event']").text()).toBe("事件锚点");
 
@@ -510,7 +516,7 @@ describe("evolution step content", () => {
       },
     } satisfies EvolutionStepPotential;
     const wrapper = mount(StepPotential, {
-      props: { wid: "ws-test", step: withAnchorSource },
+      props: { wid: "ws-test", step: withAnchorSource, run },
     });
 
     expect(
@@ -845,6 +851,9 @@ describe("evolution step content", () => {
     expect(wrapper.text()).toContain("82%");
     expect(wrapper.text()).toContain("非该对象问题");
     expect(wrapper.text()).toContain("attr-1");
+    expect(wrapper.get("td.evo-member").text()).toBe(
+      "research-suite · deep-research",
+    );
     expect(
       wrapper.get("td.report-id a").attributes("href"),
     ).toContain("tab=attr&at=attr-1");

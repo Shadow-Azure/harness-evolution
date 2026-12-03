@@ -650,7 +650,7 @@ watch(
         <ElFormItem required>
           <template #label>
             <span class="member-label">成员</span>
-            <span class="member-label-hint">同一仓库里的 skill / agent；成员共享上面的仓库、基线、测试工程与主指标，但各自冻结定义、分别关联 bad case。</span>
+            <span class="member-label-hint">同一仓库里的 skill / agent；成员共享上面的仓库、基线、测试工程与主指标，但各自冻结定义、分别关联 bad case；同一成员可被多个进化对象复用。</span>
           </template>
           <div class="member-list">
             <div
@@ -772,7 +772,7 @@ watch(
             再加一个成员
           </button>
           <p class="member-notice">
-            保存后，后台会为<b>每个成员</b>关联当前已上报的 bad case；启动自进化时整条配置一起进化，评测把全部成员目录作为资产一次提交。
+            保存后，后台会为<b>每个成员</b>关联当前已上报的 bad case；启动自进化时整个进化对象一起进化，评测把全部成员目录作为资产一次提交。
           </p>
         </ElFormItem>
 
@@ -807,7 +807,7 @@ watch(
             v-if="form.attributionPackageId && runtimeEnabled !== undefined"
             class="field-help"
           >
-            {{ runtimeEnabled ? "保存绑定后，后台将分析当前与该配置成员关联的 Badcase。" : "归因运行时不可用。绑定会保存，运行时恢复并重启后开始后台归因。" }}<span v-if="form.attributionPackageId">保存绑定时从指定版本读取每个成员的目录定义并保存原文快照。</span>
+            {{ runtimeEnabled ? "保存绑定后，后台将分析当前与该进化对象成员关联的 Badcase。" : "归因运行时不可用。绑定会保存，运行时恢复并重启后开始后台归因。" }}<span v-if="form.attributionPackageId">保存绑定时从指定版本读取每个成员的目录定义并保存原文快照。</span>
           </p>
         </ElFormItem>
       </ElForm>

@@ -266,6 +266,7 @@ def test_openapi_exposes_implemented_identity_and_error_contracts() -> None:
         "badCaseCount",
     }
     assert set(components["AttributionPreviewRequest"]["properties"]) == {
+        "evolutionObjectId",
         "targetId",
         "targetType",
         "targetName",
@@ -474,6 +475,8 @@ def test_openapi_exposes_implemented_identity_and_error_contracts() -> None:
         "canResume",
         "title",
         "mode",
+        "evolutionObjectId",
+        "evolutionObjectName",
         "target",
         "targets",
         "window",

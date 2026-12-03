@@ -106,7 +106,7 @@ async def _create_run(
             "potential_policy": {"preset": "default"},
             "cache_enabled": True,
             "attribution_engine": engine,
-            "target_config_id": None,
+            "evolution_object_id": None,
             "target_type": "skill",
             "target_name": TARGET_NAME,
             "target_version": TARGET_VERSION,

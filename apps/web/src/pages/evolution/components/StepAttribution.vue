@@ -35,8 +35,11 @@ const mutating = computed(
 );
 
 const summary = computed(() => props.step.payload.summary);
+const evolutionObjectLabel = computed(
+  () => props.run.evolutionObjectName ?? props.run.target.name,
+);
 const targetLabel = computed(
-  () => `${props.run.target.name}@${props.run.target.version}`,
+  () => `${evolutionObjectLabel.value}@${props.run.target.version}`,
 );
 const evidenceSkipped = computed(
   () => latestJob.value?.observation.evidenceSkipped ?? 0,
@@ -255,6 +258,7 @@ async function cancelJob(jobId: string): Promise<void> {
         <thead>
           <tr>
             <th>来源 bad case</th>
+            <th>进化对象 · 成员</th>
             <th>归因报告 ID</th>
             <th>分类</th>
             <th>问题现象 / 描述</th>
@@ -278,6 +282,10 @@ async function cancelJob(jobId: string): Promise<void> {
                 rel="noopener noreferrer"
                 target="_blank"
               >{{ row.badCaseId }}</a>
+            </td>
+            <td class="evo-member">
+              <span class="evo-object">{{ evolutionObjectLabel }}</span> ·
+              <span class="evo-name">{{ row.memberName ?? "—" }}</span>
             </td>
             <td
               class="report-id mono"
@@ -356,6 +364,19 @@ async function cancelJob(jobId: string): Promise<void> {
   color: var(--text-faint);
   font-size: 11.5px;
   font-weight: 400;
+}
+
+.evo-member {
+  white-space: nowrap;
+}
+
+.evo-object {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.evo-name {
+  color: var(--cyan);
 }
 
 .wz-stats {

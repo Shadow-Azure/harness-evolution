@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
-from sqlalchemy import select
+from sqlalchemy import MetaData, Table, select
 
 from alembic import command
 from app.config import DatabaseDialect, Settings
@@ -19,7 +19,6 @@ from app.db.migrate import upgrade_database
 from app.db.models.domain import evolution_target_members, evolution_targets
 from app.db.models.evolution import (
     evolution_run_targets,
-    evolution_runs,
     record_from_evolution_run_target,
 )
 from app.service.evolution.targets import (
@@ -87,6 +86,10 @@ async def test_migration_defaults_the_switch_to_false(tmp_path: Path) -> None:
     await database.start()
     try:
         await asyncio.to_thread(command.upgrade, alembic_config(database), "0035")
+        async with database.engine.connect() as connection:
+            legacy_runs = await connection.run_sync(
+                lambda sync: Table("evolution_runs", MetaData(), autoload_with=sync),
+            )
         now = now_shanghai()
         async with database.transaction() as session:
             await session.execute(
@@ -119,7 +122,7 @@ async def test_migration_defaults_the_switch_to_false(tmp_path: Path) -> None:
                 ),
             )
             await session.execute(
-                evolution_runs.insert().values(
+                legacy_runs.insert().values(
                     id="legacy-run",
                     workspace_id="ws-default",
                     title="legacy",
@@ -298,7 +301,7 @@ async def test_run_snapshot_keeps_the_member_switch(tmp_path: Path) -> None:
                 "mode": "full",
                 "engine_key": "full",
                 "eval_config": {},
-                "target_config_id": None,
+                "evolution_object_id": None,
                 "target_type": "skill",
                 "target_name": "deep-research",
                 "target_version": "v2.4.0",

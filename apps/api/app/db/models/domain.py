@@ -423,6 +423,8 @@ probe_reports = Table(
     # external-table bootstrap, so they stay plain strings in the query model.
     Column("created_run_id", String(36), nullable=True),
     Column("last_reused_run_id", String(36), nullable=True),
+    Column("evolution_object_id", String(36), nullable=True),
+    Column("member_id", String(36), nullable=True),
     Column("reused_count", Integer, nullable=False, server_default="0"),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
@@ -438,6 +440,11 @@ probe_reports = Table(
     Index("ix_probe_reports_workspace_updated", "workspace_id", "updated_at"),
     Index("ix_probe_reports_conclusion", "conclusion"),
     Index("ix_probe_reports_manifest_hash", "execution_manifest_hash"),
+    Index(
+        "ix_probe_reports_evolution_object",
+        "evolution_object_id",
+        "member_id",
+    ),
     Index("uq_probe_reports_cache_key", "cache_key", unique=True),
 )
 

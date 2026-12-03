@@ -13,7 +13,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.db.base import Database
 from app.db.crud.read_scope import WorkspaceReadScope
@@ -183,14 +183,28 @@ class TargetOverviewRepository:
         workspace_id: str,
         object_type: str,
         object_name: str,
+        evolution_object_id: str | None = None,
         limit: int = 200,
     ) -> tuple[TargetRunVersionRecord, ...]:
         """Return recent runs' ref/revision/commit evidence for one target.
 
         Display labels need the ref a run selected and the commit its revision
         resolved to. The query is intentionally bounded and newest-first: the
-        latest run wins when one revision was used from several refs.
+        latest run wins when one revision was used from several refs. Legacy
+        runs without an evolution object id stay visible to every object.
         """
+        conditions = [
+            evolution_runs.c.workspace_id == workspace_id,
+            evolution_runs.c.target_type == object_type,
+            evolution_runs.c.target_name == object_name,
+        ]
+        if evolution_object_id is not None:
+            conditions.append(
+                or_(
+                    evolution_runs.c.evolution_object_id == evolution_object_id,
+                    evolution_runs.c.evolution_object_id.is_(None),
+                ),
+            )
         statement = (
             select(
                 evolution_runs.c.target_version,
@@ -198,11 +212,7 @@ class TargetOverviewRepository:
                 evolution_runs.c.base_commit,
                 evolution_runs.c.created_at,
             )
-            .where(
-                evolution_runs.c.workspace_id == workspace_id,
-                evolution_runs.c.target_type == object_type,
-                evolution_runs.c.target_name == object_name,
-            )
+            .where(*conditions)
             .order_by(evolution_runs.c.created_at.desc(), evolution_runs.c.id.desc())
             .limit(limit)
         )
@@ -229,17 +239,34 @@ class TargetOverviewRepository:
         object_type: str,
         object_name: str,
         case_ids: Sequence[str],
+        evolution_object_id: str | None = None,
     ) -> tuple[AttributionLinkRecord, ...]:
         """Return newest-first links for one target identity and the given cases.
 
         Only the two product conclusions are readable here; rows with another
         stored value stay invisible so they cannot turn a potential case into an
         unexpected fourth state. Ordering is stable on ties through ``probe_id``.
+        Legacy probes without an evolution object id stay visible to every
+        object, matching the documented compatibility behavior.
         """
         if not case_ids:
             return ()
         records: list[AttributionLinkRecord] = []
         for chunk in _chunks(tuple(dict.fromkeys(case_ids))):
+            conditions = [
+                bad_case_analysis.c.bad_case_id.in_(chunk),
+                probe_reports.c.workspace_id == workspace_id,
+                probe_reports.c.probe_type == object_type,
+                probe_reports.c.probe_object == object_name,
+                probe_reports.c.conclusion.in_(("attributed", "non_target")),
+            ]
+            if evolution_object_id is not None:
+                conditions.append(
+                    or_(
+                        probe_reports.c.evolution_object_id == evolution_object_id,
+                        probe_reports.c.evolution_object_id.is_(None),
+                    ),
+                )
             statement = (
                 select(
                     bad_case_analysis.c.bad_case_id,
@@ -257,13 +284,7 @@ class TargetOverviewRepository:
                         probe_reports.c.probe_id == bad_case_analysis.c.probe_id,
                     ),
                 )
-                .where(
-                    bad_case_analysis.c.bad_case_id.in_(chunk),
-                    probe_reports.c.workspace_id == workspace_id,
-                    probe_reports.c.probe_type == object_type,
-                    probe_reports.c.probe_object == object_name,
-                    probe_reports.c.conclusion.in_(("attributed", "non_target")),
-                )
+                .where(*conditions)
                 .order_by(
                     probe_reports.c.updated_at.desc(),
                     probe_reports.c.probe_id.desc(),

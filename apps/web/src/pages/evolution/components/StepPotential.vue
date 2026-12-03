@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type {
+  EvolutionRunCard,
   EvolutionStepPotential,
   StepPotentialRow,
 } from "@harness/contracts";
@@ -11,6 +12,7 @@ import { formatLocalDateTime } from "../runDetail";
 const props = defineProps<{
   wid: string;
   step: EvolutionStepPotential;
+  run: EvolutionRunCard;
 }>();
 
 const emit = defineEmits<{
@@ -18,6 +20,9 @@ const emit = defineEmits<{
 }>();
 
 const payload = computed(() => props.step.payload);
+const evolutionObjectLabel = computed(
+  () => props.run.evolutionObjectName ?? props.run.target.name,
+);
 const summary = computed(() => payload.value.summary);
 const anchorSourceLabels: Record<StepPotentialRow["anchorSource"], string> = {
   event: "事件锚点",
@@ -81,7 +86,7 @@ function changePage(delta: number): void {
         <thead>
           <tr>
             <th>bad case</th>
-            <th>上报来源</th>
+            <th>进化对象 · 成员</th>
             <th>类型</th>
             <th>触发点</th>
             <th>来源 Session</th>
@@ -105,8 +110,9 @@ function changePage(delta: number): void {
                 {{ shortBadCaseId(row.badCaseId) }}
               </a>
             </td>
-            <td>
-              <span class="chip object">{{ row.objectName }}</span>
+            <td class="evo-member">
+              <span class="evo-object">{{ evolutionObjectLabel }}</span> ·
+              <span class="evo-name">{{ row.objectName }}</span>
             </td>
             <td>
               <span class="type-chip">{{ row.badCaseType }}</span>
@@ -267,7 +273,6 @@ td.id a:hover {
   text-decoration: underline;
 }
 
-.chip,
 .type-chip,
 .reason-chip {
   display: inline-block;
@@ -278,8 +283,16 @@ td.id a:hover {
   white-space: nowrap;
 }
 
-.chip.object {
-  border-color: color-mix(in srgb, var(--cyan) 32%, transparent);
+.evo-member {
+  white-space: nowrap;
+}
+
+.evo-object {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.evo-name {
   color: var(--cyan);
 }
 

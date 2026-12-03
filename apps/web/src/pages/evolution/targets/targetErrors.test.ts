@@ -31,20 +31,6 @@ describe("targetServerError", () => {
     });
   });
 
-  it("maps MEMBER_ALREADY_CONFIGURED details to the member row", () => {
-    const error = new ApiError(409, "MEMBER_ALREADY_CONFIGURED", "conflict", {
-      field: "members[0].objectName",
-      member: { objectType: "skill", objectName: "deep-research" },
-      targetId: "other-target",
-    });
-
-    expect(targetServerError(error)).toMatchObject({
-      field: "members[0].objectName",
-      summary: "该成员已属于另一条配置",
-      suggestion: expect.any(String),
-    });
-  });
-
   it("keeps shared target fields unchanged", () => {
     const error = new ApiError(422, "REPO_INVALID", "invalid ref", {
       field: "defaultRef",

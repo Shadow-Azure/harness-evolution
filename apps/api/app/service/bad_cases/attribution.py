@@ -103,6 +103,9 @@ class AttributionReadService:
         return AttributionItem(
             attribution_id=record.probe_id,
             bad_case_id=record.bad_case_id,
+            evolution_object_id=record.evolution_object_id,
+            member_id=record.member_id,
+            evolution_object_name=record.evolution_object_name,
             object_type=cast(AttributionObjectType, record.probe_type),
             object_name=record.probe_object,
             object_version=record.object_version,
