@@ -50,6 +50,8 @@ Startup recovery has no persistent boundary for "the current shutdown", which is
 5. Read the existing tests: `apps/api/tests/bugfix-49-shutdown-recovery/` covers adoption after a graceful-shutdown write, but not the case where an older interrupted row remains the newest row during an unrelated startup, so no regression test locks this gap.
 6. Conclusion: the recovery predicate is too broad; the evaluation platform is not falsely triggered and the PR gate is not overstepping. Merging the PR only restarted the service through Deploy, which exposed old interrupted rows to startup recovery.
 
+Limitation: no production journal, run id, or evaluation-platform request log was available, so the exact job adopted in this incident cannot be named; the causal chain above comes from the code path and the timeline. The missing "current shutdown" boundary in `latest_interrupted` is reproducible with a test, so the root-cause conclusion does not depend on identifying a single incident job.
+
 ### Root cause
 
 - Primary: startup recovery has no persistent boundary for "the current shutdown". `latest_interrupted` only selects the newest interrupted row per `(kind, ref_id)` and never compares against the previous process start or a shutdown generation; `recover()` always runs the second adoption pass on every startup.
