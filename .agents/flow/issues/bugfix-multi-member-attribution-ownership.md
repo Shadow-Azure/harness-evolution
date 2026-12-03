@@ -8,7 +8,7 @@ id: bugfix-102
 milestone: bugfix
 depends: []
 priority: P2
-status: in-progress
+status: done
 scope:
   - apps/api/app/service/evolution/**
   - apps/api/app/db/**
@@ -207,3 +207,10 @@ pnpm test:e2e --pattern multi-member
 - 不新增数据库表/列或迁移；沿用 `evolution_object_id` / `member_id` 归属列。
 - 不改绑定 worker 的成员并集与候选规则，不改归因 Skill 的提示词协议与执行器选择。
 - 不改变 V1 六步读端点的语义与历史 run 的渲染。
+
+
+## 实现交付
+
+- 实现 PR [#777](https://github.com/Shadow-Azure/harness-evolution/pull/777) 已合入 main，CI 全绿；对象级候选显式跳过、第 3/4 步投影与 UI、历史报告兼容、Agent Note、设计文档 18 §5.2、V2 原型与真实浏览器 E2E 已落地。
+- 冒烟证据在 PR #777 描述与 release `smoke-777-20261203`（同合成 run 的 before/after，不提交仓库）。
+- 已知限制：存量生产 run 的旧错误报告不会自动改写；如要修正该 run，需后续重新归因/清理候选指针。完整多成员 executor 仍为后续 issue。
