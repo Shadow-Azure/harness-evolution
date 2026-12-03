@@ -58,6 +58,8 @@ pnpm contract:check
 
 不确定时跑 `pnpm route:gates`。
 
+`-- --shard i/n` 分片；阈值由 `api-coverage` 合并判定。
+
 ## 上游联调
 
 真实上游是显式 opt-in：`HE_UPSTREAM_LIVE=1` 且 `HE_UPSTREAM_BASE_URL`/`HE_UPSTREAM_TOKEN` 齐备时 live 用例才访问；缺一即跳过，默认 loopback 用例覆盖分页、隔离与手动重放。运行：

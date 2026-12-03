@@ -22,6 +22,7 @@ import { applyGithubRef, githubSyncAdapter, parseGithubState, planRetirements, r
 import { verifyFlowDiff } from "./verify-flow.mjs";
 import { checkContracts, compareContractFiles } from "./contract.mjs";
 import { browserViolations } from "../tests/support/runtime.mjs";
+import { assignShards, parseShardOption, resolveCoverageFlags } from "./run-api.mjs";
 
 const roadmap = `# Roadmap
 
@@ -193,6 +194,46 @@ test("issue ids accept two or more digits and reject single digits", () => {
   const singleDigit = tree();
   singleDigit.issues[0].data.id = "m0-1";
   assert.match(validateTree(singleDigit, { exists: () => true }).join("\n"), /稳定规划编号/);
+});
+
+test("shard assignment is deterministic, balanced, and covers every file once", () => {
+  const counts = new Map([
+    ["tests/a/test_a.py", 50],
+    ["tests/b/test_b.py", 40],
+    ["tests/c/test_c.py", 30],
+    ["tests/d/test_d.py", 20],
+    ["tests/e/test_e.py", 10],
+    ["tests/f/test_f.py", 6],
+    ["tests/g/test_g.py", 4],
+    ["tests/h/test_h.py", 2],
+    ["tests/i/test_i.py", 1],
+  ]);
+  const first = assignShards(counts, 3);
+  const second = assignShards(new Map([...counts].reverse()), 3);
+  assert.deepEqual(first, second);
+  const totals = first.map((shard) => shard.total);
+  const sum = totals.reduce((a, b) => a + b, 0);
+  assert.equal(sum, 163);
+  const heaviest = Math.max(...totals);
+  assert.ok(heaviest <= sum / 3 + 50, `heaviest shard ${heaviest} exceeds mean + heaviest file`);
+  const assigned = first.flatMap((shard) => shard.files.map((entry) => entry.file)).sort();
+  assert.deepEqual(assigned, [...counts.keys()].sort());
+});
+
+test("shard option parsing accepts i/n and rejects invalid values", () => {
+  assert.deepEqual(parseShardOption(["-n", "8", "--shard", "2/3"]), { index: 2, total: 3 });
+  assert.equal(parseShardOption(["-n", "8", "--dist", "worksteal"]), null);
+  assert.throws(() => parseShardOption(["--shard"]), /i\/n/);
+  assert.throws(() => parseShardOption(["--shard", "abc/3"]), /i\/n/);
+  assert.throws(() => parseShardOption(["--shard", "0/3"]), /1\.\.3/);
+  assert.throws(() => parseShardOption(["--shard", "4/3"]), /1\.\.3/);
+  assert.throws(() => parseShardOption(["--shard", "1/0"]), /至少为 1/);
+});
+
+test("coverage flags defer the threshold on shards and keep full-run semantics", () => {
+  assert.deepEqual(resolveCoverageFlags({ shard: { index: 1, total: 3 }, selectsTests: false }), []);
+  assert.deepEqual(resolveCoverageFlags({ shard: null, selectsTests: false }), ["--cov-fail-under=90"]);
+  assert.deepEqual(resolveCoverageFlags({ shard: null, selectsTests: true }), ["--no-cov"]);
 });
 
 test("scope globs cover intended files only", () => {

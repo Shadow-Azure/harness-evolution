@@ -58,6 +58,8 @@ Choose gates by change surface before committing:
 
 When unsure, run `pnpm route:gates`.
 
+`-- --shard i/n` shards the API suite; the threshold is judged once by `api-coverage`.
+
 ## Upstream integration
 
 The real upstream is explicitly opt-in: the live case in `tests/m12-01-real-trace-upstream` reaches it only with `HE_UPSTREAM_LIVE=1` and both credentials, and skips otherwise, while the default loopback case covers pagination, isolation, and manual replay. Run:

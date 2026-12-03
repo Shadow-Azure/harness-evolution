@@ -9,7 +9,7 @@ milestone: bugfix
 depends:
   - bugfix-07
 priority: P2
-status: ready
+status: in-progress
 scope:
   - .github/workflows/**
   - scripts/run-api.mjs
