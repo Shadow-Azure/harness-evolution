@@ -9,8 +9,8 @@ inside the lifespan because exiting it disposes the injected database.
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import SecretStr
@@ -76,7 +76,7 @@ async def _seeded_locator(database: Database) -> object:
     return row["source_locator"]
 
 
-def _backfill_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+def _backfill_records(caplog: pytest.LogCaptureFixture) -> list[Any]:
     """Return the structured locator.backfill log records of this capture."""
     return [
         record for record in caplog.records if getattr(record, "event", None) == "locator.backfill"
@@ -95,8 +95,8 @@ async def test_startup_backfills_null_locators_when_origin_configured(
         app = create_app(settings, database=database)
         async with app.router.lifespan_context(app):
             finished = _backfill_records(caplog)
-            assert [getattr(record, "updated") for record in finished] == [1]
-            assert [getattr(record, "unresolved") for record in finished] == [0]
+            assert [record.updated for record in finished] == [1]
+            assert [record.unresolved for record in finished] == [0]
             locator = await _seeded_locator(database)
             assert locator == {
                 "kind": "session_query",
@@ -113,7 +113,7 @@ async def test_startup_backfills_null_locators_when_origin_configured(
         restart = create_app(settings, database=restart_database)
         async with restart.router.lifespan_context(restart):
             finished = _backfill_records(caplog)
-            assert [getattr(record, "updated") for record in finished] == [0]
+            assert [record.updated for record in finished] == [0]
             assert await _seeded_locator(restart_database) == locator
 
 
