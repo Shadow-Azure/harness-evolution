@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ElPagination from "element-plus/es/components/pagination/index";
 import ElDialog from "element-plus/es/components/dialog/index";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type {
   CandidatePolicy,
   SourceCount,
@@ -65,18 +65,128 @@ watch(
 );
 const viewing = ref<SourceRule | null>(null);
 const popup = ref(false);
-const labels = ref<(string | null)[]>([]);
+const openLabels = ref<SourceRule | null>(null);
+const labelMenuStyle = ref<Record<string, string>>({});
+const labelQuery = ref("");
 const filterType = ref("");
 const page = ref(1);
 const result = ref<SourceReportPage | null>(null);
 const reportError = ref(false);
+const options = ref<SourceReportPage | null>(null);
+const optionsError = ref(false);
+
+function labelText(label: string | null): string {
+  return label ?? "无标签";
+}
+const labelOptions = computed(() => options.value?.labelCounts ?? []);
+const labelKeys = computed(() => labelOptions.value.map((item) => item.label));
+const filteredLabelOptions = computed(() => {
+  const query = labelQuery.value.trim().toLowerCase();
+  if (!query) return labelOptions.value;
+  return labelOptions.value.filter((item) =>
+    labelText(item.label).toLowerCase().includes(query),
+  );
+});
+function ruleLabels(rule: SourceRule): (string | null)[] | null {
+  return rule.labels ?? null;
+}
+function labelSelectedCount(rule: SourceRule): number {
+  const labels = ruleLabels(rule);
+  if (labels === null) {
+    return viewing.value === rule ? labelKeys.value.length : 0;
+  }
+  if (viewing.value !== rule || !labelKeys.value.length) return labels.length;
+  return labels.filter((label) => labelKeys.value.includes(label)).length;
+}
+function labelTriggerText(rule: SourceRule): string {
+  const labels = ruleLabels(rule);
+  if (labels === null) return "全部标签";
+  if (!labels.length) return "未选择标签";
+  return `已选 ${labelSelectedCount(rule)} 个标签`;
+}
+function isLabelSelected(rule: SourceRule, label: string | null): boolean {
+  const labels = ruleLabels(rule);
+  if (labels === null) return true;
+  return labels.includes(label);
+}
+function toggleLabel(rule: SourceRule, label: string | null) {
+  const keys = labelKeys.value;
+  const labels = ruleLabels(rule);
+  let next: (string | null)[];
+  if (labels === null) {
+    next = keys.filter((key) => key !== label);
+  } else if (labels.includes(label)) {
+    next = labels.filter((key) => key !== label);
+  } else {
+    next = [...labels, label];
+  }
+  rule.labels = keys.length && next.length === keys.length
+      && keys.every((key) => next.includes(key))
+    ? null
+    : next;
+  page.value = 1;
+}
+function selectAllLabels(rule: SourceRule) {
+  rule.labels = null;
+  page.value = 1;
+}
+function clearLabels(rule: SourceRule) {
+  rule.labels = [];
+  page.value = 1;
+}
 function view(rule: SourceRule) {
+  selectRule(rule);
+  closeLabelMenu();
+  if (props.create) popup.value = true;
+}
+function selectRule(rule: SourceRule) {
   viewing.value = rule;
-  labels.value = [];
   filterType.value = "";
   page.value = 1;
-  popup.value = !!props.create;
 }
+function closeLabelMenu() {
+  openLabels.value = null;
+  labelQuery.value = "";
+}
+function openLabelMenu(rule: SourceRule, event: MouseEvent) {
+  if (props.readonly || !rule.name || !rule.types.length) return;
+  if (openLabels.value === rule) {
+    closeLabelMenu();
+    return;
+  }
+  if (viewing.value !== rule) selectRule(rule);
+  const trigger = event.currentTarget as HTMLElement | null;
+  const rect = trigger?.getBoundingClientRect();
+  labelMenuStyle.value = rect
+    ? {
+      top: `${Math.round(rect.bottom + 4)}px`,
+      left: `${Math.round(rect.left)}px`,
+      width: `${Math.round(rect.width)}px`,
+    }
+    : {};
+  labelQuery.value = "";
+  openLabels.value = rule;
+}
+function closeOnOutsidePointer(event: PointerEvent) {
+  if (!openLabels.value) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest(".label-menu") || target?.closest(".label-trigger")) return;
+  closeLabelMenu();
+}
+function closeOnScroll(event: Event) {
+  if (!openLabels.value) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest?.(".label-menu")) return;
+  closeLabelMenu();
+}
+onMounted(() => {
+  document.addEventListener("pointerdown", closeOnOutsidePointer);
+  window.addEventListener("scroll", closeOnScroll, true);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener("pointerdown", closeOnOutsidePointer);
+  window.removeEventListener("scroll", closeOnScroll, true);
+});
 function initialView() {
   viewing.value = null;
   if (props.create) return;
@@ -93,6 +203,7 @@ function initialView() {
       name: props.own.objectName,
       types: ["self"],
       relation: "any",
+      labels: null,
     });
 }
 watch(() => policy.value.mode, initialView, { immediate: true });
@@ -103,37 +214,63 @@ function add() {
     name: "",
     types: ["self", "discovery"],
     relation: "any",
+    labels: null,
   });
 }
 function clearView(rule: SourceRule) {
   if (viewing.value === rule) viewing.value = null;
+  if (openLabels.value === rule) closeLabelMenu();
 }
-function toggleTag(tag: string | null) {
-  labels.value = labels.value.includes(tag)
-    ? labels.value.filter((x) => x !== tag)
-    : [...labels.value, tag];
-  page.value = 1;
+function resetRuleLabels(rule: SourceRule) {
+  clearView(rule);
+  rule.labels = null;
 }
-const query = computed(() => {
-  const rule = viewing.value;
-  if (
-    !rule ||
-    !rule.name ||
-    !rule.types.length ||
-    (props.create && !popup.value)
-  )
-    return "";
+function reportParams(rule: SourceRule, withLabels: boolean): URLSearchParams {
   const q = new URLSearchParams(period.value);
   q.set("kind", rule.kind);
   q.set("name", rule.name);
-  q.set("page", String(page.value));
-  rule.types.forEach((t) => q.append("types", t));
-  if (filterType.value) q.set("filterType", filterType.value);
-  labels.value.forEach((l) =>
-    l === null ? q.set("unlabelled", "true") : q.append("labels", l),
-  );
-  return root.value + "candidate-source-reports?" + q;
+  rule.types.forEach((type) => q.append("types", type));
+  if (withLabels) {
+    const labels = ruleLabels(rule);
+    labels?.forEach((label) =>
+      label === null ? q.set("unlabelled", "true") : q.append("labels", label),
+    );
+  }
+  return q;
+}
+function reportQuery(rule: SourceRule, withLabels: boolean): string {
+  if (!rule.name || !rule.types.length) return "";
+  return root.value + "candidate-source-reports?" + reportParams(rule, withLabels);
+}
+const optionsQuery = computed(() => {
+  const rule = viewing.value;
+  if (!rule) return "";
+  return reportQuery(rule, false);
 });
+const query = computed(() => {
+  const rule = viewing.value;
+  if (!rule || (props.create && !popup.value)) return "";
+  if (ruleLabels(rule)?.length === 0) return "";
+  const params = reportParams(rule, true);
+  params.set("page", String(page.value));
+  if (filterType.value) params.set("filterType", filterType.value);
+  return root.value + "candidate-source-reports?" + params;
+});
+const labelSummary = computed(() => {
+  const rule = viewing.value;
+  if (!rule) return "";
+  const labels = ruleLabels(rule);
+  if (labels === null) return "全部";
+  if (!labels.length) return "未选择";
+  return labels.map(labelText).join(" · ");
+});
+const emptyLabelSelection = computed(() => {
+  const rule = viewing.value;
+  return !!rule && ruleLabels(rule)?.length === 0;
+});
+const sourceTotal = computed(
+  () => options.value?.sourceTotal ?? result.value?.sourceTotal ?? 0,
+);
 watch(
   [query, refresh],
   async (_, __, onCleanup) => {
@@ -149,6 +286,25 @@ watch(
       if (!stale) result.value = data;
     } catch {
       if (!stale) reportError.value = true;
+    }
+  },
+  { immediate: true },
+);
+watch(
+  [optionsQuery, refresh],
+  async (_, __, onCleanup) => {
+    let stale = false;
+    onCleanup(() => {
+      stale = true;
+    });
+    options.value = null;
+    optionsError.value = false;
+    if (!optionsQuery.value) return;
+    try {
+      const data = await request<SourceReportPage>(optionsQuery.value);
+      if (!stale) options.value = data;
+    } catch {
+      if (!stale) optionsError.value = true;
     }
   },
   { immediate: true },
@@ -207,7 +363,7 @@ watch(
           :key="i"
           :class="{ current: viewing === rule }"
         >
-          <legend>来源 {{ i + 1 }}</legend>
+          <legend>来源 {{ i + 1 }} · {{ labelTriggerText(rule) }}</legend>
           <button
             v-if="!readonly"
             class="remove"
@@ -225,7 +381,7 @@ watch(
               class="evolution-form-select"
               :disabled="readonly"
               @change="
-                clearView(rule);
+                resetRuleLabels(rule);
                 rule.name = '';
               "
             >
@@ -243,7 +399,7 @@ watch(
                 fit-input-width
                 no-data-text="暂无已上报的对象"
                 popper-class="candidate-source-menu"
-                @change="clearView(rule)"
+                @change="resetRuleLabels(rule)"
               >
                 <template #header>
                   <div class="source-option">
@@ -263,6 +419,92 @@ watch(
               </ElSelect>
             </div>
           </div>
+          <div class="label-field">
+            <span class="label-caption">标签</span>
+            <div class="label-picker">
+              <button
+                type="button"
+                class="label-trigger"
+                :disabled="readonly || !rule.name || !rule.types.length"
+                :aria-expanded="openLabels === rule"
+                aria-haspopup="listbox"
+                @click="openLabelMenu(rule, $event)"
+              >
+                <span>{{ rule.name ? labelTriggerText(rule) : '先选择来源' }}</span>
+                <span
+                  class="caret"
+                  aria-hidden="true"
+                >⌄</span>
+              </button>
+              <Teleport to="body">
+                <div
+                  v-if="openLabels === rule"
+                  class="label-menu"
+                  role="listbox"
+                  aria-multiselectable="true"
+                  :style="labelMenuStyle"
+                >
+                  <input
+                    v-model="labelQuery"
+                    class="search"
+                    type="search"
+                    placeholder="搜索标签"
+                    aria-label="搜索标签"
+                  >
+                  <div class="label-options">
+                    <label
+                      v-for="option in filteredLabelOptions"
+                      :key="JSON.stringify(option.label)"
+                      class="label-opt"
+                      :class="{ on: isLabelSelected(rule, option.label) }"
+                    >
+                      <input
+                        type="checkbox"
+                        :checked="isLabelSelected(rule, option.label)"
+                        :disabled="readonly"
+                        @change="toggleLabel(rule, option.label)"
+                      >
+                      <span class="label-name">{{ labelText(option.label) }}</span>
+                      <span class="label-count">{{ option.count }} 条</span>
+                    </label>
+                  </div>
+                  <p
+                    v-if="!filteredLabelOptions.length"
+                    class="label-empty"
+                  >
+                    {{ optionsError ? '标签加载失败' : (options ? '当前来源没有可用标签' : '正在读取标签…') }}
+                  </p>
+                  <div class="label-foot">
+                    <span>默认全选</span>
+                    <span class="label-actions">
+                      <button
+                        type="button"
+                        class="link"
+                        :disabled="readonly"
+                        @click="selectAllLabels(rule)"
+                      >
+                        全选
+                      </button>
+                      <button
+                        type="button"
+                        class="link"
+                        :disabled="readonly"
+                        @click="clearLabels(rule)"
+                      >
+                        清空
+                      </button>
+                    </span>
+                  </div>
+                </div>
+              </Teleport>
+            </div>
+            <div
+              v-if="ruleLabels(rule)?.length === 0"
+              class="label-error"
+            >
+              至少选择一个标签
+            </div>
+          </div>
           <div class="types">
             上报类型
             <label
@@ -273,7 +515,7 @@ watch(
               :disabled="readonly"
               type="checkbox"
               :value="t"
-              @change="clearView(rule)"
+              @change="resetRuleLabels(rule)"
             >{{ t }}</label>
             <button
               type="button"
@@ -346,30 +588,17 @@ watch(
               {{ t }}
             </button>
           </div>
-          <template v-if="result">
-            <div class="filters">
-              标签
-              <button
-                type="button"
-                :aria-pressed="!labels.length"
-                @click="
-                  labels = [];
-                  page = 1;
-                "
-              >
-                全部
-              </button>
-              <button
-                v-for="tag in result.labels"
-                :key="JSON.stringify(tag)"
-                type="button"
-                :aria-pressed="labels.includes(tag)"
-                @click="toggleTag(tag)"
-              >
-                {{ tag ?? "无标签" }}
-              </button>
-            </div>
-            <p>显示 {{ result.total }} / {{ result.sourceTotal }} 条上报</p>
+          <p class="tag-summary">
+            标签：<b>{{ labelSummary }}</b><span>在来源规则中调整</span>
+          </p>
+          <p
+            v-if="emptyLabelSelection"
+            class="report-empty"
+          >
+            已清空标签，至少选择一个标签后查看上报。
+          </p>
+          <template v-else-if="result">
+            <p>显示 {{ result.total }} / {{ sourceTotal }} 条上报</p>
             <article
               v-for="row in result.items"
               :key="row.id"
@@ -378,7 +607,7 @@ watch(
                 <span>{{ row.id }}</span><time>{{ row.createdAt.slice(0, 10) }}</time>
               </header>
               <b>{{ row.title }}</b><small>{{ viewing.name }} · {{ row.reportType }}
-                {{ row.label }}</small>
+                {{ labelText(row.label) }}</small>
             </article>
             <p v-if="!result.total">
               当前来源和筛选条件下没有上报记录。
@@ -531,6 +760,136 @@ fieldset select {
 }
 .types button {
   margin-left: auto;
+}
+.label-field {
+  margin: 10px 0;
+  font-size: 12px;
+}
+.label-caption {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-dim);
+}
+.label-picker {
+  position: relative;
+}
+.label-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.label-trigger:disabled {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+.label-trigger .caret {
+  color: var(--text-dim);
+}
+.label-menu {
+  position: fixed;
+  z-index: 3000;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+  box-shadow: var(--shadow-popover);
+}
+.label-menu .search {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 12px;
+}
+.label-options {
+  max-height: 150px;
+  margin: 6px 0;
+  overflow-y: auto;
+}
+.label-opt {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 2px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.label-opt.on {
+  color: var(--blue);
+}
+.label-name {
+  overflow-wrap: anywhere;
+}
+.label-count {
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.label-empty {
+  margin: 6px 0;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.label-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.label-actions {
+  display: flex;
+  gap: 8px;
+}
+.label-actions .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font-size: 12px;
+  cursor: pointer;
+}
+.label-actions .link:disabled {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+.label-error {
+  margin-top: 4px;
+  color: var(--orange);
+  font-size: 12px;
+}
+.tag-summary {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 8px 0;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.tag-summary b {
+  color: var(--text);
+  font-weight: 600;
+}
+.tag-summary span {
+  color: var(--text-faint);
+}
+.report-empty {
+  color: var(--text-dim);
+  font-size: 12px;
 }
 .reports {
   background: var(--bg-panel);

@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from pydantic import TypeAdapter
 
+from app.db.crud.attribution_reviews import AttributionReviewRepository
 from app.db.crud.attributions import (
     AttributionRepository,
     BadCaseEvidenceRecord,
@@ -166,6 +167,7 @@ class EvolutionPrepareService:
         failure_policy: Literal["strict", "degrade"] = "degrade",
         *,
         attribution_jobs: AttributionBatchDispatcher | None = None,
+        reviews: AttributionReviewRepository | None = None,
     ) -> None:
         """Bind persistence, the shared matcher, the runner, git workspaces, and the agent.
 
@@ -175,6 +177,7 @@ class EvolutionPrepareService:
         agent path: ``strict`` fails the run on the first failed cluster task.
         """
         self._runs = runs
+        self._reviews = reviews
         self._candidates = candidates
         self._attributions = attributions
         self._matcher = matcher
@@ -192,6 +195,8 @@ class EvolutionPrepareService:
         run = await self._runs.get_run(run_id)
         if run is None:
             raise LookupError("evolution run not found")
+        if (run.stats.get("attributionReview") or {}).get("phase") in ("review", "empty"):
+            return {"runId": run.id, "yielded": True}
         if run.status == "interrupted":
             await self._runs.mark_recovered(run.id)
             refreshed = await self._runs.get_run(run.id)
@@ -358,6 +363,9 @@ class EvolutionPrepareService:
                     "byCategory": await self._category_counts(run),
                 }
             )
+            if self._reviews is not None and "attributionReview" in stats:
+                await self._reviews.open_review(run.workspace_id, run.id, stats=stats)
+                return {"runId": run.id, "yielded": True}
             await self._runs.write_stats(run.id, stats)
             run = await self._runs.advance_unit(
                 run.id,
@@ -506,9 +514,11 @@ class EvolutionPrepareService:
                     target_version=item.target_version,
                     target_revision=item.target_revision or resolved.target_revision,
                     match_by_name=item.match_by_name,
+                    member_id=item.member_id,
                 )
                 for item in run.targets
             ),
+            evolution_object_id=run.evolution_object_id,
         )
 
     async def _already_prepared(self, run: EvolutionRunRecord) -> bool:
@@ -530,7 +540,13 @@ class EvolutionPrepareService:
         merges drafts by shared root cause; the algorithm identity becomes
         ``hybrid-attribution-llm-v1``.
         """
-        rows = await self._attributions.list_clusterable_probes(run.id)
+        if (
+            self._reviews is not None
+            and (run.stats.get("attributionReview") or {}).get("phase") == "frozen"
+        ):
+            rows = await self._reviews.cluster_inputs(run.id)
+        else:
+            rows = await self._attributions.list_clusterable_probes(run.id)
         cases_by_probe: dict[str, set[str]] = {}
         for row in rows:
             cases_by_probe.setdefault(row.probe_id, set()).add(row.bad_case_id)
@@ -836,6 +852,21 @@ class EvolutionPrepareService:
                 job_id=job_id,
                 payload={"count": reused, "offset": offset},
             )
+        if summary.evidence_skipped:
+            await self._record(
+                run.id,
+                "attribution_skipped",
+                level="warn",
+                stage="prepare",
+                step_index=3,
+                message=f"取证不可用跳过：{summary.evidence_skipped} 条",  # noqa: RUF001,
+                job_id=job_id,
+                payload={
+                    "count": summary.evidence_skipped,
+                    "reasons": dict(summary.evidence_skip_reasons),
+                    "truncated": summary.evidence_skips_truncated,
+                },
+            )
 
     async def _final_stats(self, run: EvolutionRunRecord) -> dict[str, Any]:
         """Return the complete persisted V2 stats after a successful prepare."""
@@ -924,6 +955,8 @@ def _candidate_writes(
             object_type=case.object_type,
             object_name=case.object_name,
             object_revision=case.object_revision,
+            evolution_object_id=run.evolution_object_id,
+            member_id=case.member_id,
             case_trigger_agent_id=(
                 case.case_trigger.agent_id if case.case_trigger is not None else None
             ),

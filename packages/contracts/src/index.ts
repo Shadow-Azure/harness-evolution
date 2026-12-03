@@ -101,6 +101,18 @@ export type ProbeReport = components["schemas"]["ProbeReport"];
 export type AttributionItem = components["schemas"]["AttributionItem"];
 /** One attribution with reasoning, warnings and trigger-point comparison. */
 export type AttributionDetail = components["schemas"]["AttributionDetail"];
+/** Current user's persisted judgment on one report version. */
+export type ReportFeedback = components["schemas"]["ReportFeedback"];
+/** Committed feedback and optional run membership outcome. */
+export type FeedbackReceipt = components["schemas"]["FeedbackReceipt"];
+/** Optional corrections accompanying an attribution judgment. */
+export type FeedbackNotes = components["schemas"]["FeedbackNotes"];
+/** Version-checked feedback mutation. */
+export type FeedbackWrite = components["schemas"]["FeedbackWrite"];
+/** Membership counts and lock state for a run's clustering input. */
+export type AttributionReview = components["schemas"]["AttributionReview"];
+/** Confirm or restore one run's inputs. */
+export type ReviewWrite = components["schemas"]["ReviewWrite"];
 /** One deterministic newest-first page of a case's attributions. */
 export type AttributionPage = components["schemas"]["AttributionPage"];
 /** Session root-cause report list response. */

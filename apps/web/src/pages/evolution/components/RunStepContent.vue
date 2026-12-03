@@ -22,6 +22,8 @@ defineProps<{
   focusCluster?: string;
   canWrite?: boolean;
   caseSessions?: Record<string, string>;
+  /** Ready attribution conclusions feeding the clusters waiting checklist. */
+  attributedCount?: number;
   sharedProject?: {
     validationProjectId: string;
     testProjectId: string;
@@ -32,6 +34,9 @@ defineProps<{
 defineEmits<{
   "missing-cluster-focus": [];
   "page-change": [page: number];
+  "open-logs": [];
+  "refresh-step": [];
+  "goto-attribution": [];
 }>();
 </script>
 
@@ -65,6 +70,7 @@ defineEmits<{
     v-else-if="step?.key === 'potential'"
     :wid="wid"
     :step="step"
+    :run="run"
     @page-change="$emit('page-change', $event)"
   />
   <StepAttribution
@@ -78,9 +84,14 @@ defineEmits<{
     v-else-if="step?.key === 'clusters'"
     :wid="wid"
     :step="step"
+    :run="run"
+    :attributed-count="attributedCount"
     :focus-cluster="focusCluster"
     :case-sessions="caseSessions"
     @missing-focus="$emit('missing-cluster-focus')"
+    @open-logs="$emit('open-logs')"
+    @refresh-step="$emit('refresh-step')"
+    @goto-attribution="$emit('goto-attribution')"
   />
   <StepIterations
     v-else-if="step?.key === 'iteration'"
@@ -91,6 +102,7 @@ defineEmits<{
   />
   <StepFinal
     v-else-if="step?.key === 'final'"
+    :empty-review="run.attributionReview?.phase === 'empty'"
     :step="step"
     :target-version="run.target.version"
     :push-status="run.workspace.pushStatus"

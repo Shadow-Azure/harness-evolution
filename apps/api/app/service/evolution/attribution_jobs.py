@@ -7,6 +7,8 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Any, Literal, cast
 
+from pydantic import Field
+
 from app.db.crud.attributions import AttributionRepository, EvolutionRunCandidateRepository
 from app.db.crud.evolution import EvolutionRepository
 from app.db.models.evolution import EvolutionRunRecord
@@ -16,6 +18,8 @@ from app.service.evolution.attribution import (
     AttributionRunner,
     AttributionRunProgress,
     AttributionRunSummary,
+    AttributionSkippedCase,
+    EvidenceUnavailableReason,
 )
 from app.service.evolution.control import PauseAtCheckpoint, checkpoint
 from app.service.evolution.engine.contracts import RunBlocked
@@ -31,6 +35,14 @@ from app.service.jobs import JobRunner, JobSubmission
 
 ATTRIBUTION_JOB_KIND = "attribution_batch"
 AttributionJobSource = Literal["prepare", "manual", "schedule", "retry"]
+
+
+class AttributionSkippedCaseView(IdentityModel):
+    """One bounded reason why a case's evidence could not be fetched."""
+
+    bad_case_id: str
+    reason: str
+    detail: str
 
 
 class AttributionJobObservation(IdentityModel):
@@ -50,6 +62,10 @@ class AttributionJobObservation(IdentityModel):
     executor: str
     skill_revision: str | None
     context_hash: str | None = None
+    evidence_skipped: int = 0
+    evidence_skip_reasons: dict[str, int] = Field(default_factory=dict)
+    evidence_skips: list[AttributionSkippedCaseView] = Field(default_factory=list)
+    evidence_skips_truncated: int = 0
 
 
 class AttributionJobView(IdentityModel):
@@ -198,7 +214,10 @@ class AttributionJobService:
                 message="attribution requires a running control state",
                 details={"controlState": run.control_state},
             )
-        if run.progress_unit != 3:
+        if (
+            run.progress_unit != 3
+            or (run.stats.get("attributionReview") or {}).get("phase") == "review"
+        ):
             raise AppError(
                 status_code=409,
                 code=ErrorCode.RUN_BUSY,
@@ -224,6 +243,8 @@ class AttributionJobService:
             )
         if terminal.result.get("yielded"):
             raise PauseAtCheckpoint
+        reasons = terminal.result.get("evidenceSkipReasons") or {}
+        skip_rows = terminal.result.get("evidenceSkips") or []
         return AttributionRunSummary(
             processed=int(terminal.result.get("processed", 0)),
             created=int(terminal.result.get("created", 0)),
@@ -241,6 +262,22 @@ class AttributionJobService:
                 if terminal.result.get("contextHash") is not None
                 else None
             ),
+            evidence_skipped=int(terminal.result.get("evidenceSkipped", 0)),
+            evidence_skip_reasons=(
+                {str(reason): int(count) for reason, count in reasons.items()}
+                if isinstance(reasons, Mapping)
+                else {}
+            ),
+            evidence_skips=tuple(
+                AttributionSkippedCase(
+                    bad_case_id=str(row.get("badCaseId", "")),
+                    reason=cast(EvidenceUnavailableReason, row.get("reason")),
+                    detail=str(row.get("detail", "")),
+                )
+                for row in skip_rows
+                if isinstance(row, Mapping)
+            ),
+            evidence_skips_truncated=int(terminal.result.get("evidenceSkipsTruncated", 0)),
         )
 
     async def submit_scheduled(self, run_id: str) -> JobSubmission:
@@ -280,6 +317,10 @@ class AttributionJobService:
         except PauseAtCheckpoint:
             return {"runId": run.id, "yielded": True}
         return {
+            "total": summary.processed,
+            "completed": (
+                summary.created + summary.reused + summary.failed + summary.evidence_skipped
+            ),
             "processed": summary.processed,
             "created": summary.created,
             "reused": summary.reused,
@@ -298,6 +339,17 @@ class AttributionJobService:
                 else None
             ),
             "contextHash": summary.context_hash,
+            "evidenceSkipped": summary.evidence_skipped,
+            "evidenceSkipReasons": dict(summary.evidence_skip_reasons),
+            "evidenceSkips": [
+                {
+                    "badCaseId": item.bad_case_id,
+                    "reason": item.reason,
+                    "detail": item.detail,
+                }
+                for item in summary.evidence_skips
+            ],
+            "evidenceSkipsTruncated": summary.evidence_skips_truncated,
         }
 
     async def history(self, run_id: str) -> AttributionJobList:
@@ -373,7 +425,8 @@ class AttributionJobService:
                     "completed",
                     int(result.get("created", 0))
                     + int(result.get("reused", 0))
-                    + int(result.get("failed", 0)),
+                    + int(result.get("failed", 0))
+                    + int(result.get("evidenceSkipped", 0)),
                 ),
             ),
             created=int(result.get("created", 0)),
@@ -392,6 +445,13 @@ class AttributionJobService:
             context_hash=(
                 str(result["contextHash"]) if result.get("contextHash") is not None else None
             ),
+            evidence_skipped=int(result.get("evidenceSkipped", 0)),
+            evidence_skip_reasons={
+                str(reason): int(count)
+                for reason, count in (result.get("evidenceSkipReasons") or {}).items()
+            },
+            evidence_skips=list(result.get("evidenceSkips") or []),
+            evidence_skips_truncated=int(result.get("evidenceSkipsTruncated", 0)),
         )
         return AttributionJobView(
             job_id=job.id,

@@ -499,7 +499,10 @@ test("m10-06 run detail pages sessions and potential, explains attribution sourc
       "/workspaces/ws-default/sessions/v2-session-5/errors?case=v2-case-6&tab=desc",
     );
     assert.deepEqual(
-      attribution.reports.map((report) => report.href),
+      attribution.reports.map((report) => {
+        assert.match(report.href, /&revision=[a-f0-9]{64}$/);
+        return report.href.split("&revision=")[0];
+      }),
       [
         "/workspaces/ws-default/sessions/v2-session-1/errors?case=v2-case-1&tab=attr&at=v2-probe-1",
         "/workspaces/ws-default/sessions/v2-session-2/errors?case=v2-case-2&tab=attr&at=v2-probe-2",
@@ -796,7 +799,7 @@ test("m10-06 step-4 attribution links resolve to the description and analysis ta
     assert.equal(report.active, "true");
     assert.match(report.label, /归因分析/);
     assert.equal(report.attributionId, "v2-probe-1");
-    assert.match(report.href, /tab=attr&at=v2-probe-1$/);
+    assert.match(report.href, /tab=attr&at=v2-probe-1&revision=[a-f0-9]{64}$/);
     await screenshot(page, "07-after-attribution-link-target.png");
 
     await installCookie(page, await currentLoginCookie());
@@ -882,6 +885,9 @@ test("m10-06 blocked attribution shows retry facts and does not request unreache
     assert.match(blockedContent, /Token 128/);
     assert.match(blockedContent, /证据覆盖 50%/);
     assert.match(blockedContent, /上下文 abcdef123456/);
+    assert.match(blockedContent, /本次跳过 1 个 bad case 的归因/);
+    assert.match(blockedContent, /上游不可用 1/);
+    assert.match(blockedContent, /不会进入聚类/);
     assert.doesNotMatch(blockedContent, /Authorization|Skill content|raw trace/i);
     await screenshot(page, "06-after-blocked-attribution.png");
 

@@ -1702,7 +1702,127 @@
   .trace-note { margin-top: 16px; padding: 12px 14px; border-left: 3px solid var(--border); color: var(--text-faint); font-size: 11.5px; line-height: 1.8; }
   .trace-note b { color: var(--text-dim); }
 
+  /* ── 候选规则按对象标签筛选（原型对照） ── */
+  .evo-app .cl-modal { width: min(1080px, calc(100vw - 36px)); height: min(788px, calc(100dvh - 36px)); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; margin: 0 auto; }
+  .evo-app .cl-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 24px 14px; }
+  .evo-app .cl-head small { display: block; color: var(--text-faint); font-size: 10.5px; }
+  .evo-app .cl-head h2 { margin: 3px 0 4px; font-size: 17px; }
+  .evo-app .cl-head p { margin: 0; color: var(--text-dim); font-size: 11.5px; }
+  .evo-app .cl-head .x { margin-left: auto; }
+  .evo-app .cl-body { display: grid; grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr); min-height: 0; border-top: 1px solid var(--border); }
+  .evo-app .cl-editor,
+  .evo-app .cl-reports { min-width: 0; overflow-y: auto; padding: 16px 20px 18px; }
+  .evo-app .cl-reports { border-left: 1px solid var(--border); background: var(--bg-panel); }
+  .evo-app .cl-editor h3,
+  .evo-app .cl-reports h3 { margin: 0; font-size: 12.5px; }
+  .evo-app .cl-mode { display: flex; gap: 9px; align-items: flex-start; margin: 6px 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); cursor: pointer; }
+  .evo-app .cl-mode.on { border-color: color-mix(in srgb, var(--blue) 42%, var(--border)); background: color-mix(in srgb, var(--blue) 5%, var(--bg-card)); }
+  .evo-app .cl-mode input { margin-top: 2px; accent-color: var(--blue); }
+  .evo-app .cl-mode b { display: block; font-size: 11.8px; }
+  .evo-app .cl-mode span span { display: block; margin-top: 2px; color: var(--text-faint); font-size: 10.5px; line-height: 1.55; }
+  .evo-app .cl-rule-head { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 6px; }
+  .evo-app .cl-editor > small { display: block; color: var(--text-faint); font-size: 10.5px; line-height: 1.55; }
+  .evo-app .cl-rule { position: relative; margin: 8px 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); }
+  .evo-app .cl-rule.current { border-color: var(--blue); }
+  .evo-app .cl-rule legend { padding: 0 4px; color: var(--blue); font-size: 10.5px; }
+  .evo-app .cl-remove { position: absolute; right: 10px; top: -9px; border: 0; background: var(--bg-card); color: var(--blue); font-size: 10.5px; cursor: pointer; }
+  .evo-app .cl-fields { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; }
+  .evo-app .cl-field { min-width: 0; font-size: 10.5px; color: var(--text-dim); }
+  .evo-app .cl-field select { display: block; width: 100%; margin-top: 4px; }
+  .evo-app .cl-field-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .evo-app .cl-field-label b { color: var(--text-faint); font-weight: 500; }
+  .evo-app .cl-label-tools { display: flex; align-items: center; gap: 8px; margin: 3px 0 2px; }
+  .evo-app .cl-link { border: 0; padding: 0; background: none; color: var(--blue); font-size: 10px; cursor: pointer; }
+  .evo-app .cl-link:hover { text-decoration: underline; }
+  .evo-app .cl-hint { margin-left: auto; color: var(--text-faint); font-size: 9.5px; }
+  .evo-app .cl-label-list { display: grid; gap: 3px; margin-top: 3px; }
+  .evo-app .cl-label-opt { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 6px; border: 1px solid transparent; border-radius: 6px; background: var(--bg-inset); cursor: pointer; }
+  .evo-app .cl-label-opt:hover { border-color: var(--border); }
+  .evo-app .cl-label-opt.on { border-color: color-mix(in srgb, var(--blue) 32%, var(--border)); background: color-mix(in srgb, var(--blue) 6%, var(--bg-card)); }
+  .evo-app .cl-label-opt input { accent-color: var(--blue); }
+  .evo-app .cl-label-name { overflow: hidden; color: var(--text); font-family: var(--mono); font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
+  .evo-app .cl-label-count { margin-left: auto; color: var(--text-faint); font-size: 9px; white-space: nowrap; }
+  .evo-app .cl-types { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 11px 0 8px; font-size: 10.5px; color: var(--text-dim); }
+  .evo-app .cl-types label { display: inline-flex; align-items: center; gap: 3px; }
+  .evo-app .cl-types input { accent-color: var(--blue); }
+  .evo-app .cl-types .btn { margin-left: auto; }
+  .evo-app .cl-relation { display: block; }
+  .evo-app .cl-rule-tag-field { margin-top: 9px; }
+  .evo-app .cl-label-picker { position: relative; margin-top: 4px; }
+  .evo-app .cl-label-trigger { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-card); color: var(--text-dim); font-size: 11px; cursor: pointer; text-align: left; }
+  .evo-app .cl-label-trigger:hover,
+  .evo-app .cl-label-trigger[aria-expanded="true"] { border-color: var(--blue); }
+  .evo-app .cl-label-trigger:disabled { color: var(--text-faint); cursor: not-allowed; }
+  .evo-app .cl-label-trigger .caret { margin-left: auto; color: var(--text-faint); font-size: 10px; }
+  .evo-app .cl-label-menu { position: absolute; top: calc(100% + 5px); left: 0; right: 0; z-index: 30; padding: 5px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); box-shadow: 0 10px 28px rgba(20,30,50,.16); }
+  .evo-app .cl-label-menu .search { width: 100%; height: 26px; padding: 0 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-inset); color: var(--text); font-size: 11px; }
+  .evo-app .cl-label-options { display: grid; gap: 3px; max-height: 150px; margin-top: 4px; overflow-y: auto; }
+  .evo-app .cl-label-options .cl-label-opt { padding: 4px 6px; }
+  .evo-app .cl-label-options .cl-label-count { font-size: 8.5px; }
+  .evo-app .cl-label-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; padding-top: 5px; border-top: 1px solid var(--border); color: var(--text-faint); font-size: 9.5px; }
+  .evo-app .cl-label-actions { display: flex; gap: 6px; }
+  .evo-app .cl-tag-summary { margin: 10px 0 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-inset); color: var(--text-dim); font-size: 10px; }
+  .evo-app .cl-tag-summary b { color: var(--text); font-weight: 600; }
+  .evo-app .cl-tag-summary span { margin-left: 5px; color: var(--text-faint); }
+  .evo-app .cl-error { margin-top: 4px; color: var(--red); font-size: 10px; }
+  .evo-app .cl-reports header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .evo-app .cl-reports header span { color: var(--text-faint); font-family: var(--mono); font-size: 9.5px; }
+  .evo-app .cl-reports > small { display: block; margin-top: 3px; color: var(--text-faint); font-size: 10px; }
+  .evo-app .cl-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 12px 0 0; font-size: 10.5px; color: var(--text-dim); }
+  .evo-app .cl-filters + .cl-filters { margin-top: 8px; }
+  .evo-app .cl-chip { padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); color: var(--text-dim); font-size: 10px; cursor: pointer; }
+  .evo-app .cl-chip[aria-pressed="true"] { border-color: var(--blue); background: color-mix(in srgb, var(--blue) 8%, var(--bg-card)); color: var(--blue); }
+  .evo-app .cl-chip:hover { border-color: var(--blue); }
+  .evo-app .cl-count { margin: 10px 0 8px; color: var(--text-faint); font-size: 10px; }
+  .evo-app .cl-report-list { display: grid; gap: 6px; }
+  .evo-app .cl-report { padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-card); }
+  .evo-app .cl-report header { display: flex; justify-content: space-between; gap: 8px; color: var(--text-faint); font-family: var(--mono); font-size: 9px; }
+  .evo-app .cl-report b { display: block; margin: 3px 0 2px; font-size: 11px; font-weight: 550; }
+  .evo-app .cl-report small { color: var(--text-faint); font-size: 9.5px; }
+  .evo-app .cl-empty { margin: 14px 0; padding: 16px; border: 1px dashed var(--border); border-radius: 8px; color: var(--text-faint); font-size: 11px; text-align: center; }
+  .evo-app .cl-foot { align-items: center; }
+  .evo-app .cl-scope { margin-right: auto; color: var(--text-faint); font-size: 10px; text-align: left; }
+  .evo-app .cl-foot-error { color: var(--red); font-size: 10.5px; }
+  @media (max-width: 1000px) {
+    .evo-app .cl-modal { height: auto; max-height: calc(100dvh - 36px); }
+    .evo-app .cl-body { grid-template-columns: 1fr; }
+    .evo-app .cl-reports { border-left: 0; border-top: 1px solid var(--border); }
+  }
   @media (max-width: 720px) { .evo-app .preview-stats { grid-template-columns: 1fr 1fr; } }
+  .af-tools, .af-report-feedback, .af-review-bar, .af-review-actions, .af-reasons { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .af-tools { gap:4px; flex-wrap:nowrap; }
+  .af-tools .btn, .af-reasons .btn { display:inline-flex; align-items:center; justify-content:center; gap:4px; }
+  .af-tools svg { width:13px; height:13px; }
+  .af-up[aria-pressed="true"], .af-reasons [aria-pressed="true"] { color:var(--blue); background:color-mix(in srgb,var(--blue) 8%,var(--bg-card)); border-color:color-mix(in srgb,var(--blue) 45%,var(--border)); }
+  .af-down[aria-pressed="true"] { color:var(--red); background:color-mix(in srgb,var(--red) 6%,var(--bg-card)); border-color:color-mix(in srgb,var(--red) 45%,var(--border)); }
+  .af-report-feedback { justify-content:space-between; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg-panel); }
+  .af-report-feedback .cell-sub { display:block; font-size:11px; color:var(--text-dim); }
+  .af-review-bar { justify-content:space-between; padding:10px 12px; border:1px solid var(--border); background:var(--bg-panel); border-radius:8px; margin:10px 0; }
+  .af-review-actions, .af-review-status { white-space:nowrap; }
+  .af-table { overflow-x:auto; }
+  .af-table .rep th { white-space:nowrap; }
+  .af-link { border:0; background:none; font:inherit; font-size:11.5px; cursor:pointer; color:var(--blue); }
+  .evo-app dialog.af-drawer { position:fixed; inset:0 0 0 auto; margin:0; padding:0; width:min(416px,100%); height:100dvh; max-height:100dvh; max-width:100%; border:0; border-left:1px solid var(--border); border-radius:12px 0 0 12px; color:var(--text); }
+  .evo-app dialog.af-drawer[open] { display:flex; flex-direction:column; }
+  .af-drawer::backdrop { background:rgba(25,32,44,.30); }
+  .af-drawer .modal-head { gap:8px; }
+  .af-drawer .modal-body { flex:1; min-height:0; max-height:none; }
+  .af-drawer .modal-foot { align-items:center; flex-wrap:wrap; }
+  .af-drawer .modal-foot .af-link { margin-right:auto; }
+  .af-drawer .af-context { background:var(--bg-panel); border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin:7px 0 18px; }
+  .af-context div { display:flex; gap:12px; justify-content:space-between; padding:3px 0; }
+  .af-context dt { color:var(--text-dim); white-space:nowrap; }
+  .af-context dd { text-align:right; overflow-wrap:anywhere; font-family:var(--mono); font-size:11.5px; }
+  .af-drawer .f-row { display:block; margin-bottom:18px; }
+  .af-drawer .f-label { display:block; }
+  .af-drawer .inp { width:100%; }
+  .af-drawer textarea.inp { resize:vertical; min-height:82px; border:1px solid var(--border); border-radius:7px; padding:7px 9px; font:inherit; color:var(--text); }
+  .af-hint { font-size:11px; font-weight:400; color:var(--text-faint); }
+  .af-option { padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--bg-panel); }
+  .af-option label { display:flex; gap:7px; align-items:center; font-weight:600; }
+  .af-option p { margin-top:4px; }
+  .af-error { color:var(--red); font-size:12px; margin-top:8px; }
+  .af-down svg { transform:rotate(180deg); }
 </style>
 <link rel="stylesheet" href="https://unpkg.com/@xyflow/react@12.12.0/dist/style.css">
 </head>
@@ -2121,7 +2241,7 @@ BAD_CASES.push({
 function casesForSession(sid) { return BAD_CASES.filter(c => c.sessionId === sid).sort((a, b) => a.no - b.no); }
 function casesForWorkspace(wsId) { return BAD_CASES.filter(c => c.workspace === wsId); }
 function caseById(id) { return BAD_CASES.find(c => c.id === id); }
-function attributionsFor(c) {
+function historicalAttributionsFor(c) {
   if (!c) return [];
   if (c.trace && c.trace.status !== "ready") return [];
   if (v2Hash(c.id + ':pending') % 5 === 0) return [];
@@ -2163,6 +2283,17 @@ function attributionsFor(c) {
       ],
     };
   }).sort((a, b) => (a.conclusion === 'attributed' ? 0 : 1) - (b.conclusion === 'attributed' ? 0 : 1));
+}
+function attributionsFor(c) {
+  if (!c) return [];
+  const reports = new Map(historicalAttributionsFor(c).map(report => [report.id, report]));
+  for (const run of window.EV_RUNS || []) {
+    if (run.workspace !== c.workspace || run.preparing) continue;
+    for (const row of run.model.potentialRows) {
+      if (row.c.id === c.id && row.report) reports.set(row.report.id, row.report);
+    }
+  }
+  return [...reports.values()];
 }
 function allAttributionsForWorkspace(wsId) { return casesForWorkspace(wsId).flatMap(attributionsFor); }
 
@@ -3791,6 +3922,19 @@ function FindingDescription({ c, session, attributions, onOpenAttr }) {
     </div>`;
 }
 
+function AttributionFeedback({ c, report }) {
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    const update = () => refresh(value => value + 1);
+    window.addEventListener("attribution-feedback", update);
+    return () => window.removeEventListener("attribution-feedback", update);
+  }, []);
+  return html`<div className="attr-block af-report-feedback">
+    <div><b>这条归因准确吗？</b><span className="cell-sub">评价当前对象版本的归因结论</span></div>
+    <span dangerouslySetInnerHTML=${{ __html: afVoteButtons(c, report) }} />
+  </div>`;
+}
+
 function AttributionReport({ c, a, index, total, onPrev, onNext, onOpenRun }) {
   if (!a) {
     return html`
@@ -3828,7 +3972,7 @@ function AttributionReport({ c, a, index, total, onPrev, onNext, onOpenRun }) {
           <span className="attr-label">进化对象</span>
           <span className="attr-object">${a.objectName} · ${a.version}</span>
           <span className="attr-label" style=${{ marginLeft: "16px" }}>归因来源</span>
-          <button className="idlink rep" style=${{ border: 0, background: "none", padding: 0 }} onClick=${() => onOpenRun && onOpenRun(a.runId)}>${a.runId}</button>
+          ${a.runId ? html`<button className="idlink rep" style=${{ border: 0, background: "none", padding: 0 }} onClick=${() => onOpenRun && onOpenRun(a.runId)}>${a.runId}</button>` : html`<span>历史报告</span>`}
           <span className="attr-label" style=${{ marginLeft: "16px" }}>时间</span>
           <span className="attr-object">${a.at}</span>
         </div>
@@ -3859,6 +4003,7 @@ function AttributionReport({ c, a, index, total, onPrev, onNext, onOpenRun }) {
         <div className="attr-value">${a.reason}</div>
       </div>
       <${Reasoning} steps=${a.reasoning} />
+      <${AttributionFeedback} c=${c} report=${a} />
       <div className="attr-notice"><b>结论边界</b>：该结论只作用于 ${a.objectName} ${a.version}，不会修改 bad case 本身，也不影响它与其他进化对象的潜在关系。</div>
     </div>`;
 }
@@ -4812,6 +4957,10 @@ function ErrorApp({ sid, budget, initialCaseId, initialTab, initialAtId, initial
   const selectedAt = selectedAts.find(a => a.id === selectedAtId) || selectedAts[0] || null;
   const attributedCount = cases.filter(c => (attributionMap[c.id] || []).some(a => a.conclusion === "attributed")).length;
   const PAGE = 2;
+  useEffect(() => {
+    const index = selectedAts.findIndex(a => a.id === selectedAtId);
+    if (selectedCaseId && index >= 0) setPages(prev => ({ ...prev, [selectedCaseId]: 1 + Math.floor(index / PAGE) }));
+  }, [selectedCaseId, selectedAtId, attributionMap]);
 
   const toggle = (id) => setExpanded(prev => {
     const n = new Set(prev);
@@ -5110,13 +5259,16 @@ function evRunModel(run) {
   });
   const potentialRows = [];
   assoc.forEach(a => a.potential.forEach(c => potentialRows.push({ c, a })));
-  const runShort = String(run.id || '').replace(/[^0-9A-Za-z]/g, '').slice(-4).toUpperCase() || 'RUN';
+  const fixtureRun = /^EV-\d{8}-\d+$/.test(run.id);
+  const runShort = fixtureRun ? run.id.replaceAll('-', '').slice(-4) : String(run.id || 'RUN').replace(/^EV-/, '').toUpperCase();
   potentialRows.forEach((row, idx) => {
     const h = v2Hash(run.id + row.c.id + run.target.name);
     row.attributionId = `AR-${runShort}-${String(idx + 1).padStart(3, '0')}`;
     const notObject = !evIsMember(run, row.c.objectName) && row.c.type === 'discovery' && (h % 4 === 0);
-    row.hasReport = h % 2 === 0;
-    row.reportSkill = row.hasReport ? evReportSkill(run, h) : null;
+    const member = evReportMember(run, row);
+    const previous = !fixtureRun && evLatestReport.get(evReportCacheKey(row.c, member.name, run.target.version));
+    row.hasReport = !!previous || h % 2 === 0;
+    row.reportSkill = previous?.skill || (row.hasReport ? evReportSkill(run, h) : null);
     row.cached = run.cache !== false && row.hasReport;
     row.skipped = run.cache !== false && !row.hasReport;
     row.conclusion = notObject ? 'not-object' : 'attributed';
@@ -5268,6 +5420,52 @@ const EV_FINAL_TEMPLATE = {
   ],
 };
 
+/* 同一个报告快照同时供 Session 深链、运行结果列表与人工反馈使用。 */
+const V2_SKILL_FIXTURES = {
+  default: {"name": "attribute-badcases", "uploader": "平台内置", "prompt": "---\nname: attribute-badcases\n---\n\n# 归因检查\n\n从 Session 中识别失败步骤，引用支持结论的证据。\n证据不足时，列出待补充的信息。\n", "bytes": 315, "zip": "UEsDBBQAAAAAAHFyc12m0XSpowAAAKMAAAAbAAAAYXR0cmlidXRlLWJhZGNhc2VzL1NLSUxMLm1kLS0tCm5hbWU6IGF0dHJpYnV0ZS1iYWRjYXNlcwotLS0KCiMg5b2S5Zug5qOA5p+lCgrku44gU2Vzc2lvbiDkuK3or4bliKvlpLHotKXmraXpqqTvvIzlvJXnlKjmlK/mjIHnu5PorrrnmoTor4Hmja7jgIIK6K+B5o2u5LiN6Laz5pe277yM5YiX5Ye65b6F6KGl5YWF55qE5L+h5oGv44CCClBLAQIUAxQAAAAAAHFyc12m0XSpowAAAKMAAAAbAAAAAAAAAAAAAACAAQAAAABhdHRyaWJ1dGUtYmFkY2FzZXMvU0tJTEwubWRQSwUGAAAAAAEAAQBJAAAA3AAAAAAA"},
+  seed: {"name": "harness-trace-review", "uploader": "李伟", "prompt": "---\nname: harness-trace-review\n---\n\n# 归因检查\n\n核对工具调用、失败结果和重试记录。\n为每项归因标注对应的 Session 证据。\n", "bytes": 309, "zip": "UEsDBBQAAAAAAHFyc10Ng+tDmQAAAJkAAAAdAAAAaGFybmVzcy10cmFjZS1yZXZpZXcvU0tJTEwubWQtLS0KbmFtZTogaGFybmVzcy10cmFjZS1yZXZpZXcKLS0tCgojIOW9kuWboOajgOafpQoK5qC45a+55bel5YW36LCD55So44CB5aSx6LSl57uT5p6c5ZKM6YeN6K+V6K6w5b2V44CCCuS4uuavj+mhueW9kuWboOagh+azqOWvueW6lOeahCBTZXNzaW9uIOivgeaNruOAggpQSwECFAMUAAAAAABxcnNdDYPrQ5kAAACZAAAAHQAAAAAAAAAAAAAAgAEAAAAAaGFybmVzcy10cmFjZS1yZXZpZXcvU0tJTEwubWRQSwUGAAAAAAEAAQBLAAAA1AAAAAAA"},
+  upload: {"name": "workspace-evidence-review", "uploader": "", "prompt": "---\nname: workspace-evidence-review\n---\n\n# 归因检查\n\n定位首个失败步骤，记录轮次与证据来源。\n确认现象和归因结论均可追溯。\n", "bytes": 324, "zip": "UEsDBBQAAAAAAHFyc1238tbxngAAAJ4AAAAiAAAAd29ya3NwYWNlLWV2aWRlbmNlLXJldmlldy9TS0lMTC5tZC0tLQpuYW1lOiB3b3Jrc3BhY2UtZXZpZGVuY2UtcmV2aWV3Ci0tLQoKIyDlvZLlm6Dmo4Dmn6UKCuWumuS9jemmluS4quWksei0peatpemqpO+8jOiusOW9lei9ruasoeS4juivgeaNruadpea6kOOAggrnoa7orqTnjrDosaHlkozlvZLlm6Dnu5PorrrlnYflj6/ov73muq/jgIIKUEsBAhQDFAAAAAAAcXJzXbfy1vGeAAAAngAAACIAAAAAAAAAAAAAAIABAAAAAHdvcmtzcGFjZS1ldmlkZW5jZS1yZXZpZXcvU0tJTEwubWRQSwUGAAAAAAEAAQBQAAAA3gAAAAAA"},
+};
+
+const evLatestReport = new Map();
+function evReportCacheKey(c, objectName, version) {
+  return JSON.stringify([c.workspace, c.id, objectName, version]);
+}
+function evReportMember(run, row) {
+  const members = evRunMembers(run);
+  return members.find(m => m.name === row.c.objectName) || row.a.hitMembers[0] || members[0];
+}
+function evAttachReports(run) {
+  for (const row of run.model.potentialRows) {
+    if (run.preparing || row.skipped) continue;
+    const c = row.c;
+    const member = evReportMember(run, row);
+    const version = run.target.version;
+    const key = evReportCacheKey(c, member.name, version);
+    let report = row.cached && evLatestReport.get(key);
+    if (!report) {
+      const atIso = row.cached ? c.createdAt : run.createdAt;
+      const skill = row.cached ? row.reportSkill : evRunSkill(run);
+      const definitions = window.V2?.user && run.workspace === V2.wsId ? v2SkillState().items : [V2_SKILL_FIXTURES.default, V2_SKILL_FIXTURES.seed];
+      const promptTemplate = definitions.find(item => item.name === skill)?.prompt || null;
+      const attributed = row.conclusion === 'attributed';
+      const reason = attributed ? `${member.name} 的输出进入了「${c.title}」对应的异常分支。` : `当前轨迹未显示「${c.title}」由 ${member.name} 的输出引起。`;
+      report = {
+        id: row.attributionId, caseId: c.id, objectName: member.name, objectKind: member.kind, version,
+        runId: row.cached ? null : run.id, at: atIso.slice(0, 16).replace('T', ' '), atIso,
+        skill, promptTemplate, cached: row.cached, policy: run.policy,
+        category: row.category, conclusion: row.conclusion, confidence: row.confidence, reason,
+        objectTrigger: row.a.line, caseTrigger: c.triggerLine,
+        reasoning: [`在关联 Session 定位 ${member.name} 的执行位置 L${row.a.line}`, `核对「${c.title}」的上报位置 L${c.triggerLine} 与异常输入`, reason],
+      };
+    }
+    evLatestReport.set(key, report);
+    Object.assign(row, { report, attributionId: report.id, category: report.category, conclusion: report.conclusion, confidence: report.confidence });
+  }
+  run.model.attributed = run.model.potentialRows.filter(row => row.report?.conclusion === 'attributed');
+  run.model.notObject = run.model.potentialRows.filter(row => row.report?.conclusion === 'not-object');
+}
+
 function evMakeRun(cfg) {
   const run = {
     id: cfg.id, workspace: cfg.workspace, title: cfg.title,
@@ -5277,7 +5475,7 @@ function evMakeRun(cfg) {
     final: { ...EV_FINAL_TEMPLATE, bestVersion: cfg.target.version + '-best' },
     models: ['glm-5.3', 'glm-5.3-flash'],
     preparing: cfg.preparing === true,
-    failed: cfg.failed === true,
+    failed: cfg.failed === true, reviewRequired: cfg.reviewRequired === true,
   };
   // 一条配置含多个成员：run 快照自己的成员；旧 run 没有快照时只有它自己的那个对象；
   // 历史 run 的对象可能已不在任何配置里，此时 groupId 为空、标题回退到对象名。
@@ -5301,9 +5499,13 @@ function evMakeRun(cfg) {
     pushedAt: cfg.preparing ? null : (cfg.createdAt || '2026-11-10 09:10'),
     evalStatus: cfg.preparing ? 'pending' : (cfg.progress === 8 ? 'completed' : 'evaluating'),
   };
-  const model = evRunModel(run);
-  run.model = model;
-  const attributed = model.attributed;
+  run.model = evRunModel(run);
+  evAttachReports(run);
+  evBuildClusters(run, run.reviewRequired ? [] : run.model.attributed);
+  if (cfg.progress === 8) run.progress = evTotal(run);
+  return run;
+}
+function evBuildClusters(run, attributed) {
   const count = Math.min(3, attributed.length);
   const typeMap = { '错误': '是问题-错误', 'prompt缺失某些提示词': '是问题-prompt缺失某些提示词', '模型问题': '是问题-模型问题' };
   const patchFor = (title) => {
@@ -5336,11 +5538,6 @@ function evMakeRun(cfg) {
   });
   run.clusters.sort((a, b) => b.sev - a.sev);
   run.clusters.forEach(c => { c.fullMessage = evCommitMessage(run, c); });
-  if (cfg.preparing) run.clusters = [];
-  run.final.bestVersion = cfg.target.version + '-best';
-  run.progress = cfg.progress ?? 0;
-  if (cfg.progress === 8) run.progress = evTotal(run);
-  return run;
 }
 
 const EV_RUNS = [
@@ -5358,7 +5555,7 @@ const EV_RUNS = [
     id: 'EV-20261109-01', workspace: 'ws-harness', title: 'agent-skills 2 个对象 v2.4.0 自进化',
     target: { kind: 'skill', name: 'deep-research', version: 'v2.4.0' },
     targets: [{ kind: 'skill', name: 'deep-research' }, { kind: 'skill', name: 'code-review' }],
-    window: ['2026-10-12', '2026-11-09'], createdAt: '2026-11-09 21:40', progress: 4, cache: true,
+    window: ['2026-10-12', '2026-11-09'], createdAt: '2026-11-09 21:40', progress: 3, cache: true, reviewRequired: true,
   }),
   evMakeRun({
     id: 'EV-20261106-02', workspace: 'ws-harness', title: 'Explore v1.5.0 自进化',
@@ -5445,6 +5642,10 @@ function evCanEdit() { return !window.V2 || !window.V2.canManage || window.V2.ca
 function evRunsOfWs() { return EV_RUNS.filter(r => r.workspace === evCurrentWs()); }
 function evTargetsOfWs() { return (EV_TARGETS[evCurrentWs()] || []).filter(t => t.enabled); }
 
+function evPauseOperation(run) {
+  const index = Math.min(Math.max(evStageIndex(run), 0), EV_STEPS.length - 1);
+  return `第 ${index + 1}/7 步 · ${EV_STEPS[index]}`;
+}
 function evControlActions(run) {
   if (run.controlState === 'cancelled') return '<span style="font-size:12px;color:var(--text-faint)">已取消 · 历史记录已保留</span>';
   if (run.blocked || run.controlState === 'cancel_requested') {
@@ -5453,13 +5654,15 @@ function evControlActions(run) {
   }
   if (evIsDone(run) || run.failed) return '';
   const state = run.controlState || 'running';
-  const copy = state === 'paused' ? '已暂停 · 进度已保留，已提交的外部评测可能继续运行' : state === 'pause_requested' ? '暂停中 · 等待当前操作结束' : '';
+  const copy = state === 'paused' ? '已暂停 · 进度已保留，已提交的外部评测可能继续运行' : state === 'pause_requested' ? `暂停中 · 正在中断：${evPauseOperation(run)}…` : '';
   return `<span style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px">${copy ? `<span style="font-size:12px;color:var(--text-faint)">${copy}</span>` : ''}${evCanEdit() ? `<button class="btn ${state === 'paused' ? 'primary' : ''}" data-action="${state === 'paused' ? 'ev-resume' : 'ev-pause'}" data-id="${run.id}" ${state === 'pause_requested' ? 'disabled' : ''}>${state === 'paused' ? '继续执行' : state === 'pause_requested' ? '暂停中…' : '暂停'}</button>` : ''}</span>`;
 }
 function evStatusBadge(run) {
   if (run.controlState === 'cancelled') return '<span class="badge done-no">已取消</span>';
   if (run.controlState === 'cancel_requested') return '<span class="badge preparing">取消中</span>';
   if (run.blocked) return '<span class="badge failed">已阻塞</span>';
+  if (afScope(run).phase === 'empty') return '<span class="badge done-no">已结束 · 无聚类输入</span>';
+  if (afAwaiting(run)) return '<span class="badge preparing">待人工复核 · 对象归因</span>';
   if (run.controlState === 'paused') return `<span class="badge" style="background:color-mix(in srgb, var(--orange) 12%, transparent);color:var(--orange)">已暂停</span>`;
   if (run.controlState === 'pause_requested') return `<span class="badge preparing">暂停中</span>`;
   if (run.preparing) return `<span class="badge preparing"><span class="pulse"></span>准备中</span>`;
@@ -5500,7 +5703,9 @@ function evRunCard(run) {
   const doneRounds = run.clusters.filter((c, i) => evRoundDone(run, i)).length;
   const m = evDisplayModel(run);
   let tail;
-  if (run.failed) {
+  if (afScope(run).phase === 'empty') {
+    tail = '<div class="final-line">复核已结束 · 0 个簇 · 0 轮迭代</div>';
+  } else if (run.failed) {
     tail = '';
   } else if (run.controlState === 'cancelled') {
     tail = '<div class="final-line">已取消 · 历史记录已保留</div>';
@@ -5613,7 +5818,7 @@ function evStepper(run, sel) {
     const done = evStageDone(run, i), active = evStageActive(run, i);
     const clickable = done || active;
     const ico = done ? '✓' : (active ? (run.controlState === 'paused' ? 'Ⅱ' : '<span class="pulse" style="width:8px;height:8px"></span>') : i + 1);
-    return `${i ? `<div class="conn ${evStageDone(run, i - 1) ? 'done' : ''}"></div>` : ''}<div class="xstep ${done ? 'done' : active ? 'active' : ''}${clickable ? ' clickable' : ''}${sel === i ? ' selected' : ''}"${clickable ? ` data-action="ev-sel-step" data-step="${i}"` : ''}><span class="ico">${ico}</span><span class="lbl">${evEsc(s)}${i === 5 ? `（${run.clusters.length} 轮）` : ''}</span></div>`;
+    return `${i ? `<div class="conn ${evStageDone(run, i - 1) ? 'done' : ''}"></div>` : ''}<div class="xstep ${done ? 'done' : active ? 'active' : ''}${clickable ? ' clickable' : ''}${sel === i ? ' selected' : ''}"${clickable ? ` data-action="ev-sel-step" data-step="${i}"` : ''}><span class="ico">${ico}</span><span class="lbl">${evEsc(s)}${i === 5 && !afAwaiting(run) ? `（${run.clusters.length} 轮）` : ''}</span></div>`;
   }).join('') + `</div>`;
 }
 
@@ -5701,15 +5906,17 @@ function evStepAttr(run) {
     const category = r.conclusion === 'not-object' ? '非该对象问题' : r.category;
     return `<tr>
       <td class="mono attr-source">${evCaseLink(r.c)}</td>
-      <td class="mono attr-report"><a class="idlink" href="${caseDeepLink(r.c.id, 'attr', null, run.target.name)}" target="_blank" rel="noopener" title="归因报告 ID · 打开归因分析">${r.attributionId}</a></td>
-      <td>${evTypeChip(category)}</td>
+      <td class="mono attr-report">${r.report ? `<a class="idlink" href="${caseDeepLink(r.c.id, 'attr', r.report.id)}" target="_blank" rel="noopener" title="打开这份归因报告">${evEsc(r.report.id)}</a>${evRunMembers(run).length > 1 ? `<span class="cell-sub">${evEsc(r.report.objectName)}</span>` : ''}` : '—'}</td>
+      <td>${r.report ? evTypeChip(category) : '—'}</td>
       <td class="attr-desc"><span title="${evEsc(r.c.detail)}">${evEsc(r.c.detail)}</span></td>
       <td>${r.skipped ? '<span class="v2-badge warn">跳过</span>' : (r.cached ? '<span class="v2-badge">缓存</span>' : '<span class="v2-badge">重算</span>')}</td>
-      <td class="mono">${(r.confidence * 100).toFixed(0)}%</td>
+      <td class="mono">${r.report ? (r.confidence * 100).toFixed(0) + '%' : '—'}</td>
+      <td class="af-review-status">${afMembership(run, r)}</td>
+      <td>${r.report ? afVoteButtons(r.c, r.report, run) : '—'}</td>
     </tr>`;
   }).join('');
   return `<div class="card panel">
-    <div class="sec-title">第 4 步 · 对象归因 <span class="sub">每条结论只作用于 ${evEsc(run.target.name)}@${run.target.version} · Skill ${evEsc(evRunSkill(run))}</span></div>
+    <div class="sec-title">第 4 步 · 对象归因 <span class="sub">${evRunMembers(run).length > 1 ? '按成员分别归因' : evEsc(run.target.name)} · ${evEsc(run.target.version)} · Skill ${evEsc(evRunSkill(run))}</span></div>
     <div class="wz-stats" style="margin-bottom:10px">
       <span class="st"><b>${m.potentialRows.length}</b><span>潜在 bad case</span></span>
       <span class="st accent"><b>${m.attributed.length}</b><span>可归因</span></span>
@@ -5718,7 +5925,8 @@ function evStepAttr(run) {
       <span class="st"><b>${m.missing}</b><span>尚无报告</span></span>
       <span class="st"><b>${m.fresh}</b><span>本次新增</span></span>
     </div>
-    <table class="rep"><thead><tr><th>来源 bad case</th><th>归因报告ID</th><th>分类</th><th>问题现象/描述</th><th>结果来源</th><th>置信度</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="waiting">没有需要归因的潜在 bad case</td></tr>'}</tbody></table>
+    ${afReviewBar(run)}
+    <div class="af-table"><table class="rep"><thead><tr><th>来源 bad case</th><th>归因报告 ID</th><th>分类</th><th>问题现象/描述</th><th>结果来源</th><th>置信度</th><th>本次聚类</th><th>我的反馈</th></tr></thead><tbody>${rows || '<tr><td colspan="8" class="waiting">没有需要归因的潜在 bad case</td></tr>'}</tbody></table></div>
     <p class="v2-note" style="margin-top:9px">「非该对象问题」是当前对象版本的一条归因结论，不修改 bad case 本身，也不影响它与其他对象的潜在关系。本次使用 ${evEsc(evRunSkill(run))}；缓存开启时复用每例最新完成报告，缺报告项跳过；关闭缓存时按本次所选 Skill 重算。</p>
   </div>`;
 }
@@ -5958,6 +6166,7 @@ function evStepIter(run) {
   </div>`;
 }
 function evStepFinal(run) {
+  if (afScope(run).phase === 'empty') return '<div class="card panel"><div class="sec-title">第 7 步 · 测试集终评</div><div class="waiting">人工复核已确认空名单，本次运行结束。聚类与迭代均为 0，未执行终评。</div></div>';
   if (run.failed) return `<div class="card panel"><div class="sec-title">第 7 步 · 测试集终评</div><div class="waiting">该运行已失败，没有终评数据；失败摘要见执行日志。</div></div>`;
   if (!evIsDone(run)) return `<div class="card panel"><div class="sec-title">第 7 步 · 测试集终评</div><div class="waiting">等待 ${run.clusters.length} 轮迭代全部完成后，在测试集上评测 best 与初始版本。</div></div>`;
   const f = run.final;
@@ -6044,7 +6253,7 @@ function evRenderDetail(id) {
     <div class="detail-head">
       <h1>${evEsc(run.title)}</h1>${evStatusBadge(run)}<span class="v2-badge">${evEsc(wsName)}</span><span class="spacer"></span>
       ${evControlActions(run)}
-      ${!run.preparing && !evIsDone(run) && (!run.controlState || run.controlState === 'running') ? `<button class="btn primary" data-action="ev-advance" data-id="${run.id}">▶ 模拟推进一轮</button>` : ''}
+      ${!afAwaiting(run) && !run.preparing && !evIsDone(run) && (!run.controlState || run.controlState === 'running') ? `<button class="btn primary" data-action="ev-advance" data-id="${run.id}">▶ 模拟推进一轮</button>` : ''}
     </div>
     <div class="detail-tabs" role="tablist" aria-label="运行详情视图">
       <button type="button" role="tab" data-action="ev-detail-tab" data-tab="steps" aria-selected="${tab === 'steps'}" class="${tab === 'steps' ? 'active' : ''}">七步详情</button>
@@ -6073,8 +6282,8 @@ function evRenderTargets() {
   evApp.innerHTML = `<div class="wrap">
     <a class="back" href="#/runs">← 返回自进化列表</a>
     <div class="page-head" style="margin-top:8px"><h1>进化对象配置</h1><span class="chip kind">${evEsc((WORKSPACES.find(w => w.id === evCurrentWs()) || {}).name || '')}</span><span class="spacer"></span>${evCanEdit() ? `<button class="btn primary" data-action="ev-target-create">＋ 新增配置</button>` : ''}</div>
-    <p class="page-note">一条配置 = 一个进化对象，可含同一仓库里的多个 skill / agent；成员共享仓库、基线、测试工程与主指标，但各自的定义与 bad case 分别冻结和关联。新增 / 编辑复用总览页的表单。</p>
-    <div class="targets-panel"><table class="targets"><thead><tr><th>进化对象 / 成员</th><th>仓库</th><th>基线</th><th>测试工程</th><th>状态</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="waiting">当前空间暂无配置</td></tr>'}</tbody></table></div>
+    <p class="page-note">一条配置 = 一个进化对象，可含同一仓库里的多个 skill / agent；成员共享仓库、基线、测试工程与主指标，但各自的定义与 bad case 分别冻结和关联；同一成员可被多个进化对象复用，同一进化对象内不能重复。新增 / 编辑复用总览页的表单。</p>
+    <div class="targets-panel"><table class="targets"><thead><tr><th>进化对象 · 成员</th><th>仓库</th><th>基线</th><th>测试工程</th><th>状态</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="waiting">当前空间暂无配置</td></tr>'}</tbody></table></div>
   </div>`;
 }
 
@@ -6089,6 +6298,7 @@ function evWizardOpen(caseId) {
   const from = c ? String(c.createdAt).slice(0, 10) : '2026-10-01';
   const to = c ? String(c.createdAt).slice(0, 10) : '2026-11-09';
   EV_STATE.wz = {
+    id: 'EV-' + Date.now().toString(36), reviewRequired: false,
     step: 1, groupId: first?.id || '', version: first?.defaultRef || first?.tags?.[0] || '',
     versionOpen: false,
     from, to, policy: 'default', includeSelf: true, includeAfter: true, sameObject: false,
@@ -6201,7 +6411,7 @@ function evWzRun() {
   const t = evWzTarget();
   if (!t) return { workspace: evCurrentWs(), groupId: null, target: { kind: 'group', name: '—', version: '—' }, targets: [], window: [EV_STATE.wz.from, EV_STATE.wz.to], policy: EV_STATE.wz.policy, policyRules: {}, cache: EV_STATE.wz.cache };
   return {
-    id: 'EV-' + Date.now().toString(36), workspace: evCurrentWs(), groupId: t.id,
+    id: EV_STATE.wz.id, workspace: evCurrentWs(), groupId: t.id,
     target: { kind: 'group', name: evGroupName(t), version: EV_STATE.wz.version },
     targets: evGroupMembers(t).map(m => ({ kind: m.kind, name: m.objectName })),
     window: [EV_STATE.wz.from, EV_STATE.wz.to], policy: EV_STATE.wz.policy,
@@ -6465,6 +6675,7 @@ function evRenderWizard() {
     body = `${cond}
       <div class="wz-section-title">第 4 步 · 归因预览与启动 <span>确认缓存策略后启动；归因结果会写回成员各自的对象版本</span></div>
       <div class="cache-option"><div><b>复用缓存归因</b><div class="v2-note" style="margin-top:2px">如果某个成员版本已经对某个潜在 bad case 做过归因，直接复用最近一次成功结果。</div></div><label class="switch"><input type="checkbox" ${wz.cache ? 'checked' : ''} data-action="ev-wz-cache"><span class="slider"></span></label></div>
+      <div class="cache-option"><div><b>聚类前人工复核</b><div class="v2-note" style="margin-top:2px">对象归因结束后暂停，由管理员确认本次参与聚类的归因。</div></div><label class="switch"><input aria-label="聚类前人工复核" type="checkbox" data-action="ev-wz-review" ${wz.reviewRequired ? 'checked' : ''}><span class="slider"></span></label></div>
       <div class="preview-stats">
         <div class="preview-stat"><strong>${m.potentialRows.length}</strong><span>潜在 bad case</span></div>
         <div class="preview-stat"><strong>${wz.cache ? reports.length : 0}</strong><span>复用缓存</span></div>
@@ -6522,7 +6733,7 @@ function evValidateWz() {
 }
 
 /* ── 事件 ── */
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const el = e.target.closest('[data-action]');
   if (!el) return;
   const a = el.dataset.action;
@@ -6558,8 +6769,9 @@ document.addEventListener('click', e => {
     if (a === 'ev-resume' && run.controlState === 'paused') run.controlState = 'running';
     else if (a === 'ev-pause' && (!run.controlState || run.controlState === 'running')) {
       run.controlState = 'pause_requested';
-      // Prototype-only safe-checkpoint acknowledgement; production is worker-owned.
-      setTimeout(() => { if (run.controlState === 'pause_requested') { run.controlState = 'paused'; evRoute(); } }, 800);
+      // Prototype-only pause acknowledgement; production cancels the in-flight
+      // task and confirms once its cleanup finishes.
+      setTimeout(() => { if (run.controlState === 'pause_requested') { run.controlState = 'paused'; evRoute(); } }, 2400);
     }
     evRoute();
   }
@@ -6569,7 +6781,7 @@ document.addEventListener('click', e => {
   }
   else if (a === 'ev-advance') {
     const run = EV_RUNS.find(r => r.id === el.dataset.id);
-    if (run && !evIsDone(run) && (!run.controlState || run.controlState === 'running')) {
+    if (run && !afAwaiting(run) && !evIsDone(run) && (!run.controlState || run.controlState === 'running')) {
       // 聚类等待示例：推进时把预先挂起的簇放回，演示「等待 → 结果」。
       if (run.progress === 4 && run.waitingClusters) { run.clusters = run.waitingClusters; delete run.waitingClusters; }
       run.progress++;
@@ -6605,6 +6817,7 @@ document.addEventListener('click', e => {
   }
   else if (a === 'ev-wz-policy') { evWzClearBusy(); evSyncWz(); EV_STATE.wz.policy = el.dataset.v; EV_STATE.wz.assocPage = 1; EV_STATE.wz.casePage = 1; evRenderWizard(); }
   else if (a === 'ev-wz-rule') { evWzClearBusy(); evSyncWz(); EV_STATE.wz[el.dataset.rule] = !!el.checked; EV_STATE.wz.assocPage = 1; EV_STATE.wz.casePage = 1; evRenderWizard(); }
+  else if (a === 'ev-wz-review') { EV_STATE.wz.reviewRequired = el.checked; }
   else if (a === 'ev-wz-cache') { evWzClearBusy(); evSyncWz(); EV_STATE.wz.cache = !!el.checked; evRenderWizard(); }
   else if (a === 'ev-wz-back') { evWzClearBusy(); evSyncWz(); EV_STATE.wz.versionOpen = false; EV_STATE.wz.step = Math.max(1, EV_STATE.wz.step - 1); evRenderWizard(); }
   else if (a === 'ev-wz-edit') { evWzClearBusy(); evSyncWz(); EV_STATE.wz.versionOpen = false; EV_STATE.wz.step = 1; evRenderWizard(); }
@@ -6626,17 +6839,20 @@ document.addEventListener('click', e => {
       v2Toast('当前没有可复用报告，请关闭缓存后重算');
       return;
     }
+    el.disabled = true;
     const run = evMakeRun({
-      id: 'EV-' + Date.now().toString(36), workspace: evCurrentWs(),
+      id: EV_STATE.wz.id, workspace: evCurrentWs(), reviewRequired: EV_STATE.wz.reviewRequired,
       title: `${evGroupName(t)} ${EV_STATE.wz.version} 自进化`,
       target: { kind: 'group', name: evGroupName(t), version: EV_STATE.wz.version },
       targets: evGroupMembers(t).map(m => ({ kind: m.kind, name: m.objectName })),
       window: [EV_STATE.wz.from, EV_STATE.wz.to], policy: EV_STATE.wz.policy,
       policyRules: { includeSelf: EV_STATE.wz.includeSelf, includeAfter: EV_STATE.wz.includeAfter, sameObject: EV_STATE.wz.sameObject },
       cache: EV_STATE.wz.cache, attributionSkill: EV_STATE.wz.attributionSkill || t.attributionSkill || (t.attributionInline ? '历史内联提示词' : 'attribute-badcases'),
-      createdAt: '2026-11-10 09:10', progress: 5,
+      createdAt: new Date().toISOString(), progress: EV_STATE.wz.reviewRequired ? 3 : 5,
     });
+    await afIndexReports(run.model.potentialRows.map(r => r.report).filter(Boolean));
     EV_RUNS.unshift(run);
+    await afRememberRun(run);
     evWizardHost().innerHTML = ''; EV_STATE.expanded.clear(); EV_STATE.selStep = null; EV_STATE.lastDetailId = null;
     location.hash = '#/run/' + run.id;
     if (window.V2 && window.V2.page !== 'evo') window.V2.setPage('evo');
@@ -7709,11 +7925,6 @@ function v2AdminContent() {
   if (V2.admin.tab === 'attribution-skills') return v2AdminSkills();
   return v2AdminAuth();
 }
-const V2_SKILL_FIXTURES = {
-  default: {"name": "attribute-badcases", "uploader": "平台内置", "prompt": "---\nname: attribute-badcases\n---\n\n# 归因检查\n\n从 Session 中识别失败步骤，引用支持结论的证据。\n证据不足时，列出待补充的信息。\n", "bytes": 315, "zip": "UEsDBBQAAAAAAHFyc12m0XSpowAAAKMAAAAbAAAAYXR0cmlidXRlLWJhZGNhc2VzL1NLSUxMLm1kLS0tCm5hbWU6IGF0dHJpYnV0ZS1iYWRjYXNlcwotLS0KCiMg5b2S5Zug5qOA5p+lCgrku44gU2Vzc2lvbiDkuK3or4bliKvlpLHotKXmraXpqqTvvIzlvJXnlKjmlK/mjIHnu5PorrrnmoTor4Hmja7jgIIK6K+B5o2u5LiN6Laz5pe277yM5YiX5Ye65b6F6KGl5YWF55qE5L+h5oGv44CCClBLAQIUAxQAAAAAAHFyc12m0XSpowAAAKMAAAAbAAAAAAAAAAAAAACAAQAAAABhdHRyaWJ1dGUtYmFkY2FzZXMvU0tJTEwubWRQSwUGAAAAAAEAAQBJAAAA3AAAAAAA"},
-  seed: {"name": "harness-trace-review", "uploader": "李伟", "prompt": "---\nname: harness-trace-review\n---\n\n# 归因检查\n\n核对工具调用、失败结果和重试记录。\n为每项归因标注对应的 Session 证据。\n", "bytes": 309, "zip": "UEsDBBQAAAAAAHFyc10Ng+tDmQAAAJkAAAAdAAAAaGFybmVzcy10cmFjZS1yZXZpZXcvU0tJTEwubWQtLS0KbmFtZTogaGFybmVzcy10cmFjZS1yZXZpZXcKLS0tCgojIOW9kuWboOajgOafpQoK5qC45a+55bel5YW36LCD55So44CB5aSx6LSl57uT5p6c5ZKM6YeN6K+V6K6w5b2V44CCCuS4uuavj+mhueW9kuWboOagh+azqOWvueW6lOeahCBTZXNzaW9uIOivgeaNruOAggpQSwECFAMUAAAAAABxcnNdDYPrQ5kAAACZAAAAHQAAAAAAAAAAAAAAgAEAAAAAaGFybmVzcy10cmFjZS1yZXZpZXcvU0tJTEwubWRQSwUGAAAAAAEAAQBLAAAA1AAAAAAA"},
-  upload: {"name": "workspace-evidence-review", "uploader": "", "prompt": "---\nname: workspace-evidence-review\n---\n\n# 归因检查\n\n定位首个失败步骤，记录轮次与证据来源。\n确认现象和归因结论均可追溯。\n", "bytes": 324, "zip": "UEsDBBQAAAAAAHFyc1238tbxngAAAJ4AAAAiAAAAd29ya3NwYWNlLWV2aWRlbmNlLXJldmlldy9TS0lMTC5tZC0tLQpuYW1lOiB3b3Jrc3BhY2UtZXZpZGVuY2UtcmV2aWV3Ci0tLQoKIyDlvZLlm6Dmo4Dmn6UKCuWumuS9jemmluS4quWksei0peatpemqpO+8jOiusOW9lei9ruasoeS4juivgeaNruadpea6kOOAggrnoa7orqTnjrDosaHlkozlvZLlm6Dnu5PorrrlnYflj6/ov73muq/jgIIKUEsBAhQDFAAAAAAAcXJzXbfy1vGeAAAAngAAACIAAAAAAAAAAAAAAIABAAAAAHdvcmtzcGFjZS1ldmlkZW5jZS1yZXZpZXcvU0tJTEwubWRQSwUGAAAAAAEAAQBQAAAA3gAAAAAA"},
-};
 
 function v2SkillState() {
   if (!V2.admin.skills.has(V2.wsId)) {
@@ -8073,7 +8284,7 @@ function v2MemberModal() {
     <div class="modal-foot"><button class="btn" data-v2-close>取消</button><button class="btn primary" data-v2-save-member>添加成员</button></div>
   </div></div>`);
 }
-/* 一条配置 = 一个进化对象：共享块放仓库 / 基线 / 测试工程 / 主指标 / 归因 Skill；
+/* 一个进化对象：共享块放仓库 / 基线 / 测试工程 / 主指标 / 归因 Skill；
    成员行填类型 + 名称 + 子目录，并各自决定关闭摘要匹配后是否改为按名称匹配。 */
 function v2TargetMemberRow(kind, name, subDir, matchByName) {
   return `<div class="tg-member" data-v2-tg-member>
@@ -8107,11 +8318,11 @@ function v2TargetModal(id) {
           <div class="f-row"><div class="f-label">主指标 key <span class="req">*</span></div><input class="inp" id="v2TgMetric" value="${t ? v2Esc(t.primaryMetricKey || '') : ''}" placeholder="如 resolved_rate"></div>
         </div>
       </div>
-      <div class="f-row tg-members-row"><div class="f-label">成员 <span class="req">*</span><span class="f-hint">同一仓库里的 skill / agent；成员共享上面的仓库、基线、测试工程与主指标，但各自冻结定义、各自关联 bad case，并各自决定是否按名称匹配</span></div>
+      <div class="f-row tg-members-row"><div class="f-label">成员 <span class="req">*</span><span class="f-hint">同一仓库里的 skill / agent；成员共享上面的仓库、基线、测试工程与主指标，但各自冻结定义、各自关联 bad case，并各自决定是否按名称匹配；同一成员可被多个进化对象复用</span></div>
         <div class="tg-members" id="v2TgMembers">${members.map(m => v2TargetMemberRow(m.kind, m.objectName, m.subDir, m.matchByName)).join('')}</div>
         <button type="button" class="btn sm tg-member-add" data-v2-tg-member-add>+ 再加一个成员</button>
       </div>
-      <div class="notice">保存后，后台会为<b>每个成员</b>关联当前已上报的 bad case；启动自进化时整条配置一起进化，评测把全部成员目录作为资产一次提交。</div>
+      <div class="notice">保存后，后台会为<b>每个成员</b>关联当前已上报的 bad case；启动自进化时整个进化对象一起进化，评测把全部成员目录作为资产一次提交。</div>
     </div>
     <div class="modal-foot"><button class="btn" data-v2-close>取消</button><button class="btn primary" data-v2-tg-save="${t ? t.id : ''}">${t ? '保存' : '新增进化对象'}</button></div>
   </div></div>`);
@@ -8141,6 +8352,8 @@ function v2SaveTarget(id) {
     matchByName: row.querySelector('.tgm-match-input')?.checked === true,
   }));
   if (!rows.length) return fail('至少配置一个成员');
+  // 同一成员可以出现在多个进化对象里，各自冻结定义、各自关联 bad case；
+  // 只有同一进化对象内的成员行不能重复。
   const seen = new Set();
   for (const r of rows) {
     if (!r.objectName) return fail('请填写每个成员的名称');
@@ -8148,13 +8361,6 @@ function v2SaveTarget(id) {
     const key = r.kind + ':' + r.objectName;
     if (seen.has(key)) return fail(`成员重复：${r.objectName}`);
     seen.add(key);
-  }
-  // 同一成员只能属于一条配置：否则它的 bad case 会同时进两条进化对象，归属歧义。
-  const others = (EV_TARGETS[V2.wsId] || []).filter(g => g.id !== id);
-  for (const r of rows) {
-    if (others.some(g => evGroupMembers(g).some(m => m.kind === r.kind && m.objectName === r.objectName))) {
-      return fail(`${r.objectName} 已在另一条配置里`);
-    }
   }
   const list = EV_TARGETS[V2.wsId] || (EV_TARGETS[V2.wsId] = []);
   const name = repoUrl.replace(/^[a-z]+:\/\//, '').replace(/^[^@/]+@/, '').replace(/\.git$/, '').split('/').pop() || 'repo';
@@ -8489,6 +8695,758 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') v2CloseMenus();
 });
 
+/* ── 候选规则按对象标签筛选：原型对照 ── */
+const V2_CL_DATA = {
+  window: { from: '2026-09-04', to: '2026-12-02' },
+  sources: [
+    { kind: 'agent', name: 'claude-code', self: 6, discovery: 4 },
+    { kind: 'agent', name: 'Explore', self: 1, discovery: 2 },
+    { kind: 'agent', name: 'review-bot', self: 0, discovery: 1 },
+    { kind: 'skill', name: 'code-review', self: 2, discovery: 0 },
+    { kind: 'skill', name: 'deep-research', self: 1, discovery: 1 },
+  ],
+  reports: [
+    { id: 'BC-2141', title: 'Session 重放时工具调用顺序错位', source: 'claude-code', kind: 'agent', type: 'self', label: null, date: '2026-11-25' },
+    { id: 'BC-2142', title: '子 Agent 退出后上下文未回收', source: 'claude-code', kind: 'agent', type: 'discovery', label: 'review', date: '2026-11-24' },
+    { id: 'BC-2143', title: '检索结果引用缺失的证据行', source: 'claude-code', kind: 'agent', type: 'self', label: 'tool-use', date: '2026-11-23' },
+    { id: 'BC-2144', title: '评测报告缺少失败原因', source: 'claude-code', kind: 'agent', type: 'self', label: 'security', date: '2026-11-22' },
+    { id: 'BC-2145', title: '工作流重试后状态未收敛', source: 'claude-code', kind: 'agent', type: 'discovery', label: 'perf', date: '2026-11-21' },
+    { id: 'BC-2146', title: '文档引用与实现不一致', source: 'claude-code', kind: 'agent', type: 'self', label: 'docs', date: '2026-11-20' },
+    { id: 'BC-2147', title: '缺少回归用例导致重复失败', source: 'claude-code', kind: 'agent', type: 'self', label: 'test', date: '2026-11-19' },
+    { id: 'BC-2148', title: '空态文案未覆盖窄屏', source: 'claude-code', kind: 'agent', type: 'discovery', label: 'ux', date: '2026-11-18' },
+    { id: 'BC-2149', title: '代码审查结论未附证据链接', source: 'claude-code', kind: 'agent', type: 'self', label: 'review', date: '2026-11-17' },
+    { id: 'BC-2150', title: '工具权限声明缺失', source: 'claude-code', kind: 'agent', type: 'discovery', label: 'tool-use', date: '2026-11-16' },
+    { id: 'BC-2151', title: '浏览器选择器在动态 DOM 上失效', source: 'Explore', kind: 'agent', type: 'discovery', label: 'review', date: '2026-11-25' },
+    { id: 'BC-2152', title: '摘要生成遗漏处理结论', source: 'Explore', kind: 'agent', type: 'self', label: 'tool-use', date: '2026-11-24' },
+    { id: 'BC-2153', title: '多标签页共享了错误的上下文', source: 'Explore', kind: 'agent', type: 'discovery', label: null, date: '2026-11-20' },
+    { id: 'BC-2154', title: '发布前检查漏掉未跟踪文件', source: 'review-bot', kind: 'agent', type: 'discovery', label: 'review', date: '2026-11-19' },
+    { id: 'BC-2155', title: '代码审查规则误报', source: 'code-review', kind: 'skill', type: 'self', label: 'review', date: '2026-11-26' },
+    { id: 'BC-2156', title: '审查结论缺少证据链接', source: 'code-review', kind: 'skill', type: 'self', label: null, date: '2026-11-23' },
+    { id: 'BC-2157', title: '研究摘要把推断写成事实', source: 'deep-research', kind: 'skill', type: 'discovery', label: 'tool-use', date: '2026-11-22' },
+    { id: 'BC-2158', title: '引用页码与原文不一致', source: 'deep-research', kind: 'skill', type: 'self', label: null, date: '2026-11-18' },
+  ],
+};
+const V2_CL = {
+  variant: 'after',
+  mode: 'custom',
+  rules: [],
+  active: 0,
+  reportType: '',
+  tags: null,
+  labelsOpen: null,
+  labelQuery: '',
+  error: '',
+};
+function v2ClSources(kind) { return V2_CL_DATA.sources.filter(s => s.kind === kind); }
+function v2ClSource(kind, name) { return V2_CL_DATA.sources.find(s => s.kind === kind && s.name === name) || null; }
+function v2ClRule() { return V2_CL.rules[V2_CL.active] || null; }
+function v2ClBaseRows(rule) {
+  if (!rule || !rule.name) return [];
+  return V2_CL_DATA.reports.filter(r => r.kind === rule.kind && r.source === rule.name && rule.types.includes(r.type));
+}
+function v2ClRows(rule) {
+  let rows = v2ClBaseRows(rule);
+  if (V2_CL.variant === 'before') {
+    if (V2_CL.tags !== null) rows = rows.filter(r => V2_CL.tags.includes(v2ClTagKey(r.label)));
+  } else if (rule.labels !== null) {
+    rows = rows.filter(r => rule.labels.includes(v2ClTagKey(r.label)));
+  }
+  if (V2_CL.reportType) rows = rows.filter(r => r.type === V2_CL.reportType);
+  return rows;
+}
+function v2ClTagKey(label) { return label ?? '__none__'; }
+function v2ClTagLabel(key) { return key === '__none__' ? '无标签' : key; }
+function v2ClTagKeys(rows) {
+  const keys = [];
+  rows.forEach(r => { const key = v2ClTagKey(r.label); if (!keys.includes(key)) keys.push(key); });
+  keys.sort((a, b) => (a === '__none__' ? 1 : b === '__none__' ? -1 : a.localeCompare(b)));
+  return keys;
+}
+function v2ClCount(rows, key) { return rows.filter(r => v2ClTagKey(r.label) === key).length; }
+function v2ClSelectedKeys(rule, keys) {
+  if (rule.labels === null) return keys.slice();
+  return rule.labels.filter(key => keys.includes(key));
+}
+function v2ClKindLabel(kind) { return kind === 'agent' ? 'Agent' : 'Skill'; }
+function v2ClFilterLabelOptions() {
+  const query = (V2_CL.labelQuery || '').trim().toLowerCase();
+  document.querySelectorAll('[data-cl-label-option]').forEach(element => {
+    element.style.display = !query || element.dataset.clLabelOption.toLowerCase().includes(query) ? '' : 'none';
+  });
+}
+function v2ClInit(variant) {
+  V2_CL.variant = variant === 'before' ? 'before' : 'after';
+  V2_CL.mode = 'custom';
+  V2_CL.active = 0;
+  V2_CL.reportType = '';
+  V2_CL.tags = null;
+  V2_CL.labelsOpen = null;
+  V2_CL.labelQuery = '';
+  V2_CL.error = '';
+  V2_CL.rules = [{
+    kind: 'agent',
+    name: 'claude-code',
+    labels: null,
+    types: ['self', 'discovery'],
+    relation: 'any',
+  }];
+}
+function v2ClModeHtml() {
+  const modes = [
+    ['default', '默认规则', '纳入对象自身的 self，以及触发点在目标之后的 case。'],
+    ['combined', '默认规则 + 自定义来源', '在默认候选基础上，加入命中来源规则的 case。'],
+    ['custom', '仅自定义来源', '候选须命中至少一条来源规则。'],
+  ];
+  return `<h3>策略模式</h3>${modes.map(([value, title, desc]) => `
+    <label class="cl-mode ${V2_CL.mode === value ? 'on' : ''}">
+      <input type="radio" name="clMode" value="${value}" ${V2_CL.mode === value ? 'checked' : ''} data-cl-mode>
+      <span><b>${title}</b><span>${desc}</span></span>
+    </label>`).join('')}`;
+}
+function v2ClRuleHtml(rule, i) {
+  const sources = v2ClSources(rule.kind);
+  const source = v2ClSource(rule.kind, rule.name);
+  const base = v2ClBaseRows(rule);
+  const keys = v2ClTagKeys(base);
+  const selected = v2ClSelectedKeys(rule, keys);
+  const active = V2_CL.active === i;
+  const labelTrigger = rule.labels === null ? '全部标签' : (selected.length ? `已选 ${selected.length} 个标签` : '未选择标签');
+  const labelQuery = (V2_CL.labelQuery || '').trim().toLowerCase();
+  const labelField = V2_CL.variant === 'after' ? `
+    <div class="cl-field cl-rule-tag-field">
+      <span class="cl-field-label">标签 <b>已选 ${selected.length} / ${keys.length}</b></span>
+      <div class="cl-label-picker">
+        <button type="button" class="cl-label-trigger" data-cl-label-menu="${i}" aria-expanded="${V2_CL.labelsOpen === i}" aria-haspopup="listbox" ${keys.length ? '' : 'disabled'}>
+          <span>${keys.length ? labelTrigger : '当前对象没有可用标签'}</span><span class="caret" aria-hidden="true">⌄</span>
+        </button>
+        ${V2_CL.labelsOpen === i && keys.length ? `<div class="cl-label-menu" role="listbox" aria-multiselectable="true">
+          <input class="search" type="search" placeholder="搜索标签" value="${v2Esc(V2_CL.labelQuery)}" data-cl-label-search>
+          <div class="cl-label-options">
+            ${keys.map(key => {
+              const on = selected.includes(key);
+              const label = v2ClTagLabel(key);
+              const hidden = labelQuery && !label.toLowerCase().includes(labelQuery);
+              return `<label class="cl-label-opt ${on ? 'on' : ''}" data-cl-label-option="${v2Esc(label)}" style="${hidden ? 'display:none' : ''}">
+                <input type="checkbox" ${on ? 'checked' : ''} value="${v2Esc(key)}" data-cl-rule-tag="${i}" aria-label="选择标签 ${v2Esc(label)}">
+                <span class="cl-label-name">${v2Esc(label)}</span>
+                <span class="cl-label-count">${v2ClCount(base, key)} 条</span>
+              </label>`;
+            }).join('')}
+          </div>
+          <div class="cl-label-foot"><span>默认全选</span><span class="cl-label-actions"><button type="button" class="cl-link" data-cl-label-all="${i}">全选</button><button type="button" class="cl-link" data-cl-label-none="${i}">清空</button></span></div>
+        </div>` : ''}
+      </div>
+      ${keys.length && selected.length === 0 ? '<div class="cl-error">至少选择一个标签</div>' : ''}
+    </div>` : '';
+  return `<fieldset class="cl-rule ${active ? 'current' : ''}">
+    <legend>来源 ${i + 1}${V2_CL.variant === 'after' ? ` · ${selected.length} 个标签` : ''}</legend>
+    <button type="button" class="cl-remove" data-cl-remove="${i}">移除</button>
+    <div class="cl-fields">
+      <label class="cl-field">来源类型
+        <select class="inp" data-cl-kind="${i}" aria-label="来源类型">
+          <option value="skill" ${rule.kind === 'skill' ? 'selected' : ''}>Skill</option>
+          <option value="agent" ${rule.kind === 'agent' ? 'selected' : ''}>Agent</option>
+        </select>
+      </label>
+      <div class="cl-field">
+        <span class="cl-field-label">来源名称</span>
+        <select class="inp" data-cl-name="${i}" aria-label="来源名称">
+          ${sources.map(s => `<option value="${v2Esc(s.name)}" ${rule.name === s.name ? 'selected' : ''}>${v2Esc(s.name)}</option>`).join('')}
+        </select>
+        <div class="cl-hint" style="margin-top:4px">self ${source ? source.self : 0} · discovery ${source ? source.discovery : 0}</div>
+      </div>
+    </div>
+    ${labelField}
+    <div class="cl-types">
+      <span>上报类型</span>
+      <label><input type="checkbox" value="self" ${rule.types.includes('self') ? 'checked' : ''} data-cl-typecheck="${i}">self</label>
+      <label><input type="checkbox" value="discovery" ${rule.types.includes('discovery') ? 'checked' : ''} data-cl-typecheck="${i}">discovery</label>
+      <button type="button" class="btn sm" data-cl-view="${i}" ${(!rule.name || !rule.types.length) ? 'disabled' : ''}>查看 badcase</button>
+    </div>
+    ${rule.types.length === 0 ? '<div class="cl-error">至少选择一种上报类型</div>' : ''}
+    <label class="cl-field cl-relation">轨迹顺序
+      <select class="inp" data-cl-relation="${i}" aria-label="轨迹顺序">
+        <option value="any" ${rule.relation === 'any' ? 'selected' : ''}>同一 Session 内执行过目标</option>
+        <option value="before" ${rule.relation === 'before' ? 'selected' : ''}>目标在 case 锚点之前执行</option>
+        <option value="after" ${rule.relation === 'after' ? 'selected' : ''}>目标在 case 锚点之后执行</option>
+      </select>
+    </label>
+  </fieldset>`;
+}
+function v2ClEditorHtml() {
+  let html = v2ClModeHtml();
+  if (V2_CL.mode === 'default') {
+    return `${html}<p class="cl-empty" style="margin-top:14px">默认规则不额外配置来源。</p>`;
+  }
+  html += `<div class="cl-rule-head"><h3>来源规则</h3><button type="button" class="btn sm" data-cl-add>＋ 添加来源</button></div>
+    <small>${V2_CL.variant === 'after' ? '来源名称取自当前工作区已有上报的 Skill 或 Agent；选定来源后可按该对象的上报标签收窄候选。' : '来源名称取自当前工作区已有上报的 Skill 或 Agent。'}</small>`;
+  html += V2_CL.rules.map((rule, i) => v2ClRuleHtml(rule, i)).join('');
+  if (!V2_CL.rules.length) html += '<div class="cl-error" style="margin-top:8px">至少添加一条来源规则</div>';
+  return html;
+}
+function v2ClTagSummary(rule) {
+  const keys = v2ClTagKeys(v2ClBaseRows(rule));
+  const selected = v2ClSelectedKeys(rule, keys);
+  if (!keys.length) return '<p class="cl-tag-summary">标签：<b>当前对象没有可用标签</b></p>';
+  const text = rule.labels === null ? '全部' : (selected.length ? selected.map(v2ClTagLabel).join(' · ') : '未选择');
+  return `<p class="cl-tag-summary">标签：<b>${v2Esc(text)}</b><span>在来源规则中调整</span></p>`;
+}
+function v2ClTagFilterHtml(keys) {
+  return `<div class="cl-filters cl-tag-filter">标签
+    <button type="button" class="cl-chip" data-cl-tag-all aria-pressed="${V2_CL.tags === null}">全部</button>
+    ${keys.map(key => `<button type="button" class="cl-chip" data-cl-tag="${v2Esc(key)}" aria-pressed="${V2_CL.tags !== null && V2_CL.tags.includes(key)}">${v2Esc(v2ClTagLabel(key))}</button>`).join('')}
+  </div>`;
+}
+function v2ClReportsHtml() {
+  if (V2_CL.mode === 'default') {
+    return `<section class="cl-reports"><header><h3>来源已上报的 bad case</h3></header><div class="cl-empty">默认规则不额外配置来源。</div></section>`;
+  }
+  const rule = v2ClRule();
+  if (!rule || !rule.name) return `<section class="cl-reports"><header><h3>来源已上报的 bad case</h3></header><div class="cl-empty">选择来源后查看上报。</div></section>`;
+  const base = v2ClBaseRows(rule);
+  const rows = v2ClRows(rule);
+  const keys = v2ClTagKeys(base);
+  const reportCards = rows.map(row => `<article class="cl-report">
+    <header><span>${v2Esc(row.id)}</span><time>${v2Esc(row.date)}</time></header>
+    <b>${v2Esc(row.title)}</b>
+    <small>${v2Esc(row.source)} · ${row.type} · ${v2Esc(row.label ?? '无标签')}</small>
+  </article>`).join('');
+  return `<section class="cl-reports">
+    <header><h3>来源已上报的 bad case</h3><span>${v2ClKindLabel(rule.kind)} · ${v2Esc(rule.name)}</span></header>
+    <small>${v2Esc(V2_CL_DATA.window.from)} 至 ${v2Esc(V2_CL_DATA.window.to)}</small>
+    <div class="cl-filters">类型
+      <button type="button" class="cl-chip" data-cl-type="" aria-pressed="${!V2_CL.reportType}">全部</button>
+      <button type="button" class="cl-chip" data-cl-type="self" aria-pressed="${V2_CL.reportType === 'self'}">self</button>
+      <button type="button" class="cl-chip" data-cl-type="discovery" aria-pressed="${V2_CL.reportType === 'discovery'}">discovery</button>
+    </div>
+    ${V2_CL.variant === 'before' ? v2ClTagFilterHtml(keys) : v2ClTagSummary(rule)}
+    <p class="cl-count">显示 ${rows.length} / ${base.length} 条上报</p>
+    ${reportCards || '<div class="cl-empty">当前来源和筛选条件下没有上报记录。</div>'}
+  </section>`;
+}
+function v2ClRender() {
+  const invalid = V2_CL.mode !== 'default' && (!V2_CL.rules.length || V2_CL.rules.some(rule => !rule.name || !rule.types.length || (V2_CL.variant === 'after' && rule.labels !== null && !rule.labels.length)));
+  const saveDisabled = invalid;
+  v2Modal(`<div class="evov" data-v2-close-bg><div class="modal cl-modal">
+    <div class="modal-head cl-head">
+      <div><small>进化对象总览 / agent · Explore Agent</small><h2>潜在 bad case 候选规则</h2><p>选择来源，并查看该来源已经上报的问题。</p></div>
+      <button type="button" class="x" data-cl-close aria-label="关闭">✕</button>
+    </div>
+    <div class="cl-body">
+      <section class="cl-editor">${v2ClEditorHtml()}</section>
+      ${v2ClReportsHtml()}
+    </div>
+    <div class="modal-foot cl-foot">
+      <span class="cl-scope"><b>应用范围</b> 自动归因 · 进化对象总览 · 自进化向导</span>
+      ${V2_CL.error ? `<span class="cl-foot-error">${v2Esc(V2_CL.error)}</span>` : ''}
+      <button type="button" class="btn" data-cl-close>取消</button>
+      <button type="button" class="btn primary" data-cl-save ${saveDisabled ? 'disabled' : ''}>保存候选规则</button>
+    </div>
+  </div></div>`);
+}
+function v2ClToggleRuleTag(index, key) {
+  const rule = V2_CL.rules[index];
+  if (!rule) return;
+  const keys = v2ClTagKeys(v2ClBaseRows(rule));
+  if (!keys.includes(key)) return;
+  if (rule.labels === null) {
+    rule.labels = keys.filter(item => item !== key);
+  } else {
+    const position = rule.labels.indexOf(key);
+    if (position >= 0) rule.labels.splice(position, 1);
+    else rule.labels.push(key);
+    if (rule.labels.length === keys.length) rule.labels = null;
+  }
+  V2_CL.active = index;
+  V2_CL.error = '';
+  v2ClRender();
+}
+function v2ClTogglePreviewTag(key) {
+  const rule = v2ClRule();
+  if (!rule) return;
+  const keys = v2ClTagKeys(v2ClBaseRows(rule));
+  if (!keys.includes(key)) return;
+  if (V2_CL.tags === null) V2_CL.tags = [key];
+  else {
+    const position = V2_CL.tags.indexOf(key);
+    if (position >= 0) V2_CL.tags.splice(position, 1);
+    else V2_CL.tags.push(key);
+    if (V2_CL.tags.length === keys.length) V2_CL.tags = null;
+    else if (V2_CL.tags.length === 0) V2_CL.tags = null;
+  }
+  v2ClRender();
+}
+function v2ClSave() {
+  if (V2_CL.mode === 'default') {
+    v2CloseModal();
+    v2Toast('候选规则已保存：默认规则（原型演示）');
+    return;
+  }
+  if (!V2_CL.rules.length || V2_CL.rules.some(rule => !rule.name || !rule.types.length || (V2_CL.variant === 'after' && rule.labels !== null && !rule.labels.length))) {
+    V2_CL.error = !V2_CL.rules.length ? '至少添加一条来源规则' : '每条来源规则至少选择一个来源、一种上报类型和一个标签';
+    v2ClRender();
+    return;
+  }
+  const rule = V2_CL.rules[0];
+  const tagText = rule.labels === null ? '全部' : `${rule.labels.length} 个`;
+  v2CloseModal();
+  v2Toast(`候选规则已保存：1 条来源规则，标签 ${tagText}（原型演示）`);
+}
+function v2CandidateLabelDemo(variant) {
+  v2ClInit(variant);
+  v2ClRender();
+}
+document.addEventListener('change', e => {
+  const target = e.target;
+  if (!target || !target.dataset) return;
+  if (target.dataset.clMode !== undefined) {
+    V2_CL.mode = target.value;
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (target.dataset.clKind !== undefined) {
+    const rule = V2_CL.rules[Number(target.dataset.clKind)];
+    if (!rule) return;
+    rule.kind = target.value;
+    rule.name = v2ClSources(rule.kind)[0]?.name || '';
+    rule.labels = null;
+    V2_CL.active = Number(target.dataset.clKind);
+    V2_CL.tags = null;
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (target.dataset.clName !== undefined) {
+    const rule = V2_CL.rules[Number(target.dataset.clName)];
+    if (!rule) return;
+    rule.name = target.value;
+    rule.labels = null;
+    V2_CL.active = Number(target.dataset.clName);
+    V2_CL.tags = null;
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (target.dataset.clRuleTag !== undefined) {
+    v2ClToggleRuleTag(Number(target.dataset.clRuleTag), target.value);
+    return;
+  }
+  if (target.dataset.clTypecheck !== undefined) {
+    const rule = V2_CL.rules[Number(target.dataset.clTypecheck)];
+    if (!rule) return;
+    const type = target.value;
+    rule.types = target.checked ? [...new Set([...rule.types, type])] : rule.types.filter(item => item !== type);
+    rule.labels = null;
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (target.dataset.clRelation !== undefined) {
+    const rule = V2_CL.rules[Number(target.dataset.clRelation)];
+    if (!rule) return;
+    rule.relation = target.value;
+  }
+});
+document.addEventListener('input', e => {
+  if (e.target && e.target.dataset && e.target.dataset.clLabelSearch !== undefined) {
+    V2_CL.labelQuery = e.target.value;
+    v2ClFilterLabelOptions();
+  }
+});
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-cl-close],[data-cl-add],[data-cl-remove],[data-cl-label-menu],[data-cl-label-all],[data-cl-label-none],[data-cl-view],[data-cl-tag-all],[data-cl-tag-none],[data-cl-tag],[data-cl-type],[data-cl-save]');
+  if (!el) return;
+  if (el.dataset.clClose !== undefined) { v2CloseModal(); return; }
+  if (el.dataset.clLabelMenu !== undefined) {
+    const index = Number(el.dataset.clLabelMenu);
+    V2_CL.active = index;
+    V2_CL.labelsOpen = V2_CL.labelsOpen === index ? null : index;
+    V2_CL.labelQuery = '';
+    V2_CL.error = '';
+    v2ClRender();
+    if (V2_CL.labelsOpen === index) {
+      requestAnimationFrame(() => document.querySelector('[data-cl-label-search]')?.focus());
+    }
+    return;
+  }
+  if (el.dataset.clAdd !== undefined) {
+    const kind = 'agent';
+    V2_CL.rules.push({ kind, name: v2ClSources(kind)[0]?.name || '', labels: null, types: ['self', 'discovery'], relation: 'any' });
+    V2_CL.active = V2_CL.rules.length - 1;
+    V2_CL.tags = null;
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (el.dataset.clRemove !== undefined) {
+    V2_CL.rules.splice(Number(el.dataset.clRemove), 1);
+    V2_CL.active = Math.max(0, Math.min(V2_CL.active, V2_CL.rules.length - 1));
+    V2_CL.tags = null;
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (el.dataset.clLabelAll !== undefined) {
+    const rule = V2_CL.rules[Number(el.dataset.clLabelAll)];
+    if (!rule) return;
+    rule.labels = null;
+    V2_CL.active = Number(el.dataset.clLabelAll);
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (el.dataset.clLabelNone !== undefined) {
+    const rule = V2_CL.rules[Number(el.dataset.clLabelNone)];
+    if (!rule) return;
+    rule.labels = [];
+    V2_CL.active = Number(el.dataset.clLabelNone);
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (el.dataset.clView !== undefined) {
+    V2_CL.active = Number(el.dataset.clView);
+    V2_CL.tags = null;
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (el.dataset.clTagAll !== undefined) { V2_CL.tags = null; v2ClRender(); return; }
+  if (el.dataset.clTagNone !== undefined) { V2_CL.tags = []; v2ClRender(); return; }
+  if (el.dataset.clTag !== undefined) { v2ClTogglePreviewTag(el.dataset.clTag); return; }
+  if (el.dataset.clType !== undefined) { V2_CL.reportType = el.dataset.clType; v2ClRender(); return; }
+  if (el.dataset.clSave !== undefined) { v2ClSave(); return; }
+});
+document.addEventListener('click', e => {
+  if (V2_CL.labelsOpen === null) return;
+  if (e.target.closest('.cl-label-picker')) return;
+  if (document.querySelector('.cl-modal')) {
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
+    v2ClRender();
+  } else {
+    V2_CL.labelsOpen = null;
+    V2_CL.labelQuery = '';
+  }
+});
+
+/* 归因报告反馈。个人评价锚定报告版本，聚类名单由同一次运行的操作者共享。 */
+let afDatabase, afConnection, afEditor;
+let afVotes = new Map(), afScopes = new Map();
+const afChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('harness-v2-report-feedback') : null;
+const afReasons = {
+  up: { target_correct: '归因对象准确', evidence_sufficient: '证据充分', reasoning_clear: '推理清晰' },
+  down: { wrong_target: '归因对象有误', wrong_category: '问题分类有误', unsupported_evidence: '证据不支持结论', faulty_reasoning: '推理有误' },
+};
+const afVoteLabel = { up: '准确', down: '有误' };
+const afDigests = new Map();
+async function afDigest(value) {
+  if (!afDigests.has(value)) {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+    afDigests.set(value, [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join(''));
+  }
+  return afDigests.get(value);
+}
+async function afIndexReports(reports) {
+  await Promise.all(reports.map(a => afDigest(JSON.stringify(a))));
+}
+function afReportKey(c, a) { return JSON.stringify([c.workspace, c.id, a.id, afDigests.get(JSON.stringify(a))]); }
+function afVoteKey(c, a, user = V2.user.id) { return JSON.stringify([afReportKey(c, a), user]); }
+function afRunKey(run) { return JSON.stringify([run.workspace, run.id]); }
+function afScope(run) {
+  return afScopes.get(afRunKey(run)) || { key: afRunKey(run), phase: run.reviewRequired ? 'review' : 'auto', version: 0, excluded: [], members: [] };
+}
+function afAwaiting(run) { return run.reviewRequired && run.progress === 3 && afScope(run).phase === 'review'; }
+function afCanAdjust(run) { return afAwaiting(run) && !run.failed && !run.preparing && (!run.controlState || run.controlState === 'running') && v2CanManage(run.workspace); }
+function afInputs(run, scope) {
+  return run.model.attributed.map(r => afReportKey(r.c, r.report)).filter(key => !scope.excluded.includes(key));
+}
+function afApplyFreeze(run, scope) {
+  if (!['frozen', 'empty'].includes(scope.phase) || run.frozenVersion === scope.version) return;
+  evBuildClusters(run, run.model.attributed.filter(r => scope.members.includes(afReportKey(r.c, r.report))));
+  run.progress = scope.phase === 'empty' ? evTotal(run) : Math.max(run.progress, 4);
+  run.frozenVersion = scope.version;
+}
+function afOpenDatabase() {
+  if (!afConnection) afConnection = new Promise((resolve, reject) => {
+    const request = indexedDB.open('harness-v2-report-feedback', 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      const snapshots = db.createObjectStore('snapshots', { keyPath: 'key' });
+      snapshots.createIndex('scenario', ['workspace', 'reporter.type', 'reporter.name', 'target.name']);
+      const votes = db.createObjectStore('votes', { keyPath: 'key' });
+      votes.createIndex('skillVote', ['workspace', 'skill', 'vote']);
+      votes.createIndex('promptVote', ['workspace', 'promptHash', 'vote']);
+      votes.createIndex('reasons', 'reasons', { multiEntry: true });
+      db.createObjectStore('events', { keyPath: 'id', autoIncrement: true }).createIndex('report', 'reportKey');
+      db.createObjectStore('scopes', { keyPath: 'key' });
+      db.createObjectStore('runs', { keyPath: 'id' });
+    };
+    request.onsuccess = () => { afDatabase = request.result; resolve(afDatabase); };
+    request.onerror = () => reject(request.error);
+  }).catch(error => { afConnection = null; throw error; });
+  return afConnection;
+}
+function afRead(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function afWrite(stores, work) {
+  const db = await afOpenDatabase();
+  const tx = db.transaction(stores, 'readwrite');
+  const done = new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || new Error('保存失败，请重试。'));
+  });
+  try { await work(tx); }
+  catch (error) { try { tx.abort(); } catch {} await done.catch(() => {}); throw error; }
+  await done;
+}
+async function afLoad() {
+  const db = await afOpenDatabase();
+  const tx = db.transaction(['votes', 'scopes', 'runs']);
+  const [votes, scopes, runs] = await Promise.all(['votes', 'scopes', 'runs'].map(name => afRead(tx.objectStore(name).getAll())));
+  afVotes = new Map(votes.map(v => [v.key, v]));
+  afScopes = new Map(scopes.map(s => [s.key, s]));
+  for (const run of runs) {
+    if (EV_RUNS.some(r => r.id === run.id)) continue;
+    EV_RUNS.unshift(run);
+    for (const { c, report } of run.model.potentialRows) {
+      if (report) evLatestReport.set(evReportCacheKey(c, report.objectName, report.version), report);
+    }
+  }
+  await afIndexReports(BAD_CASES.flatMap(attributionsFor));
+  for (const run of EV_RUNS) afApplyFreeze(run, afScope(run));
+}
+function afPaint() {
+  window.dispatchEvent(new Event('attribution-feedback'));
+  if (V2.page === 'evo' && V2.user) evRoute();
+  if (afEditor) afUpdateOption();
+}
+async function afRefresh(broadcast = false) {
+  await afLoad();
+  afPaint();
+  if (broadcast) afChannel?.postMessage('changed');
+}
+afChannel?.addEventListener('message', () => afRefresh().catch(() => v2Toast('未能读取最新反馈，请刷新重试。')));
+async function afRememberRun(run) {
+  try { await afWrite(['runs'], tx => tx.objectStore('runs').put(run)); afChannel?.postMessage('changed'); }
+  catch { v2Toast('浏览器未保存这次演示运行，刷新后需要重新启动。'); }
+}
+async function afSnapshot(c, a) {
+  const promptHash = a.promptTemplate ? await afDigest(a.promptTemplate) : null;
+  const reportRevision = await afDigest(JSON.stringify(a));
+  return {
+    key: afReportKey(c, a), workspace: c.workspace, sessionId: c.sessionId, badCaseId: c.id, attributionId: a.id,
+    reportRevision, reporter: { name: c.objectName, type: c.type, kind: c.objectKind || null },
+    target: { name: a.objectName, version: a.version, kind: a.objectKind || null }, originRunId: a.runId,
+    skill: a.skill || null, promptHash, promptTemplate: a.promptTemplate || null, manifest: a.manifest || null, report: a,
+    evidence: { title: c.title, description: c.detail, facts: c.facts || [], objectLine: a.objectTrigger, badCaseLine: a.caseTrigger },
+  };
+}
+async function afChangeScope(tx, run, action, expectedVersion, entry, actor) {
+  const store = tx.objectStore('scopes');
+  const scope = await afRead(store.get(afRunKey(run))) || afScope(run);
+  if (!afCanAdjust(run) || scope.phase !== 'review') throw new Error('本次名单已锁定或当前账号无权修改。');
+  if (scope.version !== expectedVersion) throw new Error('名单已更新，请核对当前状态后再操作。');
+  const inputs = afInputs(run, scope);
+  const reportKey = entry ? afReportKey(entry.c, entry.a) : null;
+  if (action === 'freeze') {
+    scope.members = inputs;
+    scope.phase = inputs.length ? 'frozen' : 'empty';
+  } else if (action === 'exclude' && inputs.includes(reportKey)) {
+    scope.excluded.push(reportKey);
+  } else if (action === 'restore' && scope.excluded.includes(reportKey)) {
+    scope.excluded = scope.excluded.filter(key => key !== reportKey);
+  } else throw new Error('这条归因的聚类状态已变化。');
+  scope.version++;
+  store.put(scope);
+  tx.objectStore('events').add({ action, actor, runId: run.id, workspace: run.workspace, at: new Date().toISOString(),
+    reportKey, feedbackKey: action === 'exclude' ? afVoteKey(entry.c, entry.a, actor) : null, version: scope.version, members: action === 'freeze' ? inputs : undefined });
+}
+async function afChangeVote(entry, action, notes, exclude = false) {
+  const { c, a, run, actor, direction } = entry;
+  if (V2.user?.id !== actor || V2.wsId !== c.workspace || !v2Role(c.workspace)) throw new Error('当前账号或工作空间已变更，请重新打开报告。');
+  const snapshot = await afSnapshot(c, a);
+  const key = afVoteKey(c, a, actor);
+  const ctx = { entry: run ? 'evolution_step_4' : 'session_attribution', runId: run?.id || null, cache: run ? run.model.potentialRows.find(r => r.c.id === c.id && r.report?.id === a.id)?.cached : a.cached };
+  await afWrite(['votes', 'snapshots', 'events', 'scopes'], async tx => {
+    const store = tx.objectStore('votes');
+    const before = await afRead(store.get(key)) || null;
+    if (action !== 'vote' && (!before || before.token !== entry.token)) throw new Error('评价已在其他页面更新，请关闭后重新打开。');
+    const at = new Date().toISOString();
+    let after = before;
+    if (action === 'withdraw') { store.delete(key); after = null; }
+    else if (action === 'vote' ? before?.vote !== direction : Object.keys(notes).some(k => JSON.stringify(notes[k]) !== JSON.stringify(before[k]))) {
+      after = { key, workspace: c.workspace, reportKey: snapshot.key, reviewerId: actor, skill: a.skill || 'unknown', promptHash: snapshot.promptHash,
+        createdAt: before?.createdAt || at, ...(action === 'vote' ? { vote: direction, reasons: [], expected: '', category: '', comment: '', votedFrom: ctx } : { ...before, ...notes }),
+        updatedAt: at, token: crypto.randomUUID() };
+      tx.objectStore('snapshots').put(snapshot);
+      store.put(after);
+    }
+    if (before !== after) tx.objectStore('events').add({ action, actor, reportKey: afReportKey(c, a), at, context: ctx, before, after });
+    if (exclude && after?.vote === 'down') await afChangeScope(tx, run, 'exclude', entry.scopeVersion, entry, actor);
+  });
+  await afRefresh(true);
+  return afVotes.get(key);
+}
+
+function afVoteButtons(c, a, run) {
+  if (!V2.user) return '';
+  const selected = afVotes.get(afVoteKey(c, a))?.vote;
+  const icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v11H3V10h4Zm3 11h7.4a2 2 0 0 0 2-1.6l1.4-7A2 2 0 0 0 18.9 10H14l.7-4.1c.3-1.7-.7-3-2.1-3.6L8.5 10v10Z"/></svg>';
+  return `<span class="af-tools" role="group" aria-label="评价 ${evEsc(a.id)}" data-af-case="${evEsc(c.id)}" data-af-report="${evEsc(a.id)}" data-af-run="${evEsc(run?.id || '')}">${Object.entries(afVoteLabel).map(([direction, label]) =>
+    `<button type="button" class="btn sm af-${direction}" data-af-vote="${direction}" aria-pressed="${selected === direction}" title="${selected === direction ? '查看或编辑我的反馈' : '评价当前归因'}">${icon}${label}</button>`).join('')}</span>`;
+}
+function afMembership(run, row) {
+  if (!row.report || row.report.conclusion !== 'attributed') return '<span class="af-hint">无需聚类</span>';
+  const scope = afScope(run);
+  if (!scope.excluded.includes(afReportKey(row.c, row.report))) return afAwaiting(run) ? '待聚类' : '已纳入';
+  return `<span class="v2-badge warn">已移出</span> ${afCanAdjust(run) ? `<button class="af-link" data-af-restore="${evEsc(row.c.id)}" data-af-run="${evEsc(run.id)}">恢复</button>` : ''}`;
+}
+function afReviewBar(run) {
+  if (!run.reviewRequired) return '';
+  const scope = afScope(run);
+  const pending = afAwaiting(run);
+  const count = pending ? afInputs(run, scope).length : scope.members.length;
+  return `<div class="af-review-bar"><div><b>聚类前人工复核</b><span class="v2-note"> · ${pending ? '待确认' : '名单已锁定'}</span></div>
+    <div class="af-review-actions"><span>${pending ? '待聚类' : '已确认'} <b>${count}</b> 条 · 已移出 ${scope.excluded.length} 条</span>
+    ${afCanAdjust(run) ? `<button class="btn sm primary" data-af-freeze="${evEsc(run.id)}">${count ? '确认并开始聚类' : '确认结束本次运行'}</button>` : ''}</div></div>`;
+}
+function afClose() { document.querySelector('.af-drawer[open]')?.close(); }
+function afUpdateOption() {
+  const editor = afEditor;
+  if (!editor) return;
+  const { run, a, c, direction } = editor;
+  const box = document.getElementById('af-exclude');
+  const section = box.closest('.af-option');
+  section.hidden = !run || direction !== 'down';
+  const eligible = run && afCanAdjust(run) && a.conclusion === 'attributed' && !afScope(run).excluded.includes(afReportKey(c, a));
+  box.closest('label').hidden = !eligible;
+  if (!eligible) box.checked = false;
+  section.querySelector('p').textContent = !run ? '' : eligible ? '仅影响本次运行的聚类和后续迭代，确认名单前可恢复。'
+    : a.conclusion !== 'attributed' ? '该报告的结论无需参与本次聚类。'
+    : afScope(run).excluded.includes(afReportKey(c, a)) ? '本条归因已从本次运行移出。'
+    : afAwaiting(run) ? '运行管理员可调整当前名单。' : '本次聚类名单已锁定，仍可补充评价。';
+  document.getElementById('af-save').textContent = box.checked ? '保存并移出' : '保存补充';
+}
+function afStatus(state, message = '') {
+  const dialog = document.querySelector('.af-drawer[open]');
+  if (!dialog) return;
+  const badge = dialog.querySelector('[data-af-status]');
+  badge.textContent = { saving: '记录中…', saved: '已记录', failed: '记录失败' }[state];
+  badge.className = 'v2-badge ' + (state === 'saved' ? 'ok' : 'warn');
+  dialog.querySelector('#af-save').disabled = state !== 'saved';
+  dialog.querySelector('[data-af-withdraw]').disabled = state !== 'saved';
+  dialog.querySelector('[data-af-retry]').hidden = state !== 'failed';
+  dialog.querySelector('[role="alert"]').textContent = message;
+}
+function afOpenDrawer(entry, vote) {
+  const { c, a, direction } = entry;
+  const notes = vote?.vote === direction ? vote : {};
+  const pairs = [['归因报告', a.id], ['被归因对象', a.objectName + ' @ ' + a.version], ['归因 Skill', a.skill || '未记录']];
+  v2Modal(`<dialog class="modal af-drawer" aria-labelledby="af-title">
+    <div class="modal-head"><h2 id="af-title">补充归因反馈</h2><span class="v2-badge" data-af-status role="status">记录中…</span><button class="x" aria-label="关闭补充反馈" data-af-close>✕</button></div>
+    <div class="modal-body"><div><span class="v2-badge ${direction === 'up' ? 'ok' : 'warn'}">${afVoteLabel[direction]}</span> <b>${evEsc(c.title)}</b></div>
+      <dl class="af-context"><div><dt>来源 bad case</dt><dd>${evEsc(c.id)}</dd></div>${pairs.map(([k,v]) => `<div><dt>${k}</dt><dd>${evEsc(v)}</dd></div>`).join('')}</dl>
+      <div class="f-row"><div class="f-label">${direction === 'up' ? '哪些地方准确？' : '哪些地方有误？'} <span class="af-hint">选填，可多选</span></div>
+        <div class="af-reasons">${Object.entries(afReasons[direction]).map(([id,label]) => `<button type="button" class="btn sm" data-af-reason="${id}" aria-pressed="${(notes.reasons || []).includes(id)}">${label}</button>`).join('')}</div></div>
+      ${direction === 'down' ? `<label class="f-row"><span class="f-label">预期归因结论 <span class="af-hint">选填</span></span><select id="af-expected" class="inp"><option value="">请选择</option><option value="attributed">可归因到本对象</option><option value="non_target">非该对象问题</option><option value="inconclusive">证据不足</option></select></label>
+        <label class="f-row" id="af-category-row" hidden><span class="f-label">预期问题分类</span><select id="af-category" class="inp"><option value="">请选择</option>${['错误','prompt缺失某些提示词','模型问题','流程','上下文'].map(v => `<option>${v}</option>`).join('')}</select></label>` : ''}
+      <label class="f-row"><span class="f-label">判断依据 <span class="af-hint">选填</span></span><textarea class="inp" id="af-comment" maxlength="500" placeholder="可填写证据所在的轨迹行，或说明你如何得出判断。">${evEsc(notes.comment || '')}</textarea></label>
+      <div class="af-option" hidden><label><input type="checkbox" id="af-exclude">从本次运行移出这条归因</label><p class="af-hint"></p></div>
+      <div class="af-error" role="alert"></div><button class="af-link" data-af-retry hidden>重新记录评价</button>
+    </div><div class="modal-foot"><button class="af-link" data-af-withdraw>撤回评价</button><button class="btn" data-af-close>关闭</button><button class="btn primary" id="af-save" disabled>保存补充</button></div></dialog>`);
+  const dialog = document.querySelector('.af-drawer');
+  afEditor = entry;
+  if (direction === 'down') {
+    document.getElementById('af-expected').value = notes.expected || '';
+    document.getElementById('af-category-row').hidden = notes.expected !== 'attributed';
+    document.getElementById('af-category').value = notes.category || '';
+  }
+  dialog.addEventListener('close', () => {
+    if (afEditor === entry) afEditor = null;
+    dialog.remove();
+    const controls = [...document.querySelectorAll('.af-tools')].find(group => group.dataset.afCase === c.id && group.dataset.afReport === a.id && group.dataset.afRun === (entry.run?.id || '') && group.getClientRects().length);
+    controls?.querySelector('[data-af-vote="' + direction + '"]')?.focus({ preventScroll: true });
+  }, { once: true });
+  dialog.showModal();
+  afUpdateOption();
+  afStatus('saving');
+}
+async function afCast(entry) {
+  try {
+    const record = await afChangeVote(entry, 'vote');
+    if (afEditor === entry) { entry.token = record.token; afStatus('saved'); }
+    else if (!afEditor) v2Toast('已记录评价');
+  } catch (error) {
+    if (!afEditor && entry.actor === V2.user?.id) afOpenDrawer(entry);
+    if (afEditor === entry) afStatus('failed', error.message);
+  }
+}
+document.addEventListener('change', event => {
+  if (event.target.id === 'af-expected') document.getElementById('af-category-row').hidden = event.target.value !== 'attributed';
+  if (event.target.id === 'af-exclude') afUpdateOption();
+});
+document.addEventListener('click', async event => {
+  const el = event.target.closest('button, dialog');
+  if (!el) return;
+  if (el.matches('[data-af-vote]')) {
+    const { afCase, afReport, afRun } = el.closest('.af-tools').dataset;
+    const c = caseById(afCase), a = attributionsFor(c).find(r => r.id === afReport);
+    if (!a || V2.wsId !== c.workspace) return;
+    const run = EV_RUNS.find(r => r.id === afRun && r.workspace === c.workspace);
+    const vote = afVotes.get(afVoteKey(c, a));
+    const entry = { c, a, run, direction: el.dataset.afVote, actor: V2.user.id, token: vote?.token, scopeVersion: run && afScope(run).version };
+    if (run || entry.direction === 'down' || vote?.vote === entry.direction) afOpenDrawer(entry, vote);
+    await afCast(entry);
+  } else if (el.matches('[data-af-freeze], [data-af-restore]')) {
+    const run = EV_RUNS.find(r => r.id === (el.dataset.afFreeze || el.dataset.afRun));
+    if (!run || !afCanAdjust(run)) return;
+    const row = run.model.potentialRows.find(r => r.c.id === el.dataset.afRestore);
+    const version = afScope(run).version;
+    try {
+      await afWrite(['scopes','events'], tx => afChangeScope(tx, run, row ? 'restore' : 'freeze', version, row ? { c: row.c, a: row.report } : null, V2.user.id));
+      if (!row) EV_STATE.selStep = null;
+      await afRefresh(true);
+      v2Toast(row ? '已恢复到本次聚类' : '已确认本次聚类名单');
+    } catch (error) { await afRefresh().catch(() => {}); v2Toast(error.message); }
+  } else if (afEditor) {
+    const entry = afEditor;
+    if (el.matches('[data-af-close]') || el.matches('dialog') && event.target === el && event.clientX < el.getBoundingClientRect().left) afClose();
+    else if (el.matches('[data-af-reason]')) el.setAttribute('aria-pressed', String(el.getAttribute('aria-pressed') !== 'true'));
+    else if (el.matches('[data-af-retry]')) { afStatus('saving'); await afCast(entry); }
+    else if (el.matches('#af-save, [data-af-withdraw]')) {
+      const expected = document.getElementById('af-expected')?.value || '';
+      const notes = { reasons: [...document.querySelectorAll('[data-af-reason][aria-pressed="true"]')].map(b => b.dataset.afReason),
+        expected, category: expected === 'attributed' ? document.getElementById('af-category').value : '', comment: document.getElementById('af-comment').value.trim() };
+      const withdraw = el.hasAttribute('data-af-withdraw');
+      const exclude = !withdraw && document.getElementById('af-exclude').checked;
+      afStatus('saving');
+      try {
+        await afChangeVote(entry, withdraw ? 'withdraw' : 'annotate', notes, exclude);
+        if (afEditor === entry) afClose();
+        v2Toast(withdraw ? '已撤回评价' : exclude ? '已保存反馈，并从本次运行移出' : '已保存补充反馈');
+      } catch (error) { await afRefresh().catch(() => {}); if (afEditor === entry) { entry.scopeVersion = entry.run && afScope(entry.run).version; afStatus('saved', error.message); } }
+    }
+  }
+});
+
 /* ── 启动 ── */
 /* 等比缩放：以 1440px 为设计基准，视口更宽时把页面内容整体放大（字号、间距、控件一起），最多 1.25× */
 function v2ApplyUiZoom() {
@@ -8559,6 +9517,8 @@ function v2Boot() {
       setTimeout(() => { V2.admin.tab = 'members'; v2SetPage('admin'); v2MemberModal(); }, 300);
     } else if (demo === 'run') {
       setTimeout(() => { location.hash = '#/run/EV-20261109-01'; }, 300);
+    } else if (demo === 'candidate-labels') {
+      setTimeout(() => v2CandidateLabelDemo(q.get('variant') === 'before' ? 'before' : 'after'), 300);
     } else if (demo === 'clustering') {
       setTimeout(() => {
         const run = EV_RUNS.find(r => r.id === 'EV-20261109-01');
@@ -8574,8 +9534,9 @@ function v2Boot() {
     window.V2_READY = true;
   }
 }
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', v2Boot);
-else v2Boot();
+const v2Start = () => afLoad().catch(() => {}).finally(v2Boot);
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', v2Start);
+else v2Start();
 
 </script>
 </body>

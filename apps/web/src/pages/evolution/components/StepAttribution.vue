@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import type {
   AttributionJobView,
+  ReviewWrite,
   EvolutionRunCard,
   EvolutionStepAttribution,
   StepAttributionRow,
 } from "@harness/contracts";
 import { ElMessage } from "element-plus/es/components/message/index";
 import { computed, ref } from "vue";
+import { useQueryClient } from "@tanstack/vue-query";
+import AttributionFeedback from "../../../components/bad-cases/AttributionFeedback.vue";
+import { updateReview } from "../../../api/attributionFeedback";
+import { queryKeys } from "../../../api/queryKeys";
 
 import { formatApiError } from "../../../app/apiError";
 import { useAttributionJobs } from "../../../composables/useAttributionJobs";
@@ -34,10 +39,58 @@ const mutating = computed(
     attributionJobs.cancel.isPending.value === true,
 );
 
+const query = useQueryClient();
+const savingReview = ref(false);
+const review = computed(() => props.step.payload.review);
+const canAdjust = computed(() => canWrite.value && review.value?.phase === "review");
+async function changeInputs(action: ReviewWrite["action"], revision?: string) {
+  if (!canAdjust.value || !review.value || savingReview.value) return;
+  operationError.value = "";
+  savingReview.value = true;
+  try {
+    await updateReview(props.wid, props.run.runId, { action, version: review.value.version, reportRevision: revision });
+    ElMessage.success(action === "restore" ? "已恢复到本次聚类" : "已确认本次聚类名单");
+  } catch (error) {
+    operationError.value = formatApiError(error, "复核名单更新失败").message;
+  } finally {
+    await query.invalidateQueries({ queryKey: queryKeys.evolutionRuns(props.wid) });
+    savingReview.value = false;
+  }
+}
+
 const summary = computed(() => props.step.payload.summary);
-const targetLabel = computed(
-  () => `${props.run.target.name}@${props.run.target.version}`,
+const evolutionObjectLabel = computed(
+  () => props.run.evolutionObjectName ?? props.run.target.name,
 );
+const targetLabel = computed(
+  () => `${evolutionObjectLabel.value}@${props.run.target.version}`,
+);
+const evidenceSkipped = computed(
+  () => latestJob.value?.observation.evidenceSkipped ?? 0,
+);
+const skipReasonSummary = computed(() => {
+  const buckets = Object.entries(
+    latestJob.value?.observation.evidenceSkipReasons ?? {},
+  ).filter(([, count]) => count > 0);
+  if (!buckets.length) return "取证不可用";
+  return buckets
+    .sort((a, b) => b[1] - a[1])
+    .map(([reason, count]) => `${evidenceSkipReasonLabel(reason)} ${count}`)
+    .join(" · ");
+});
+
+function evidenceSkipReasonLabel(reason: string): string {
+  const labels: Record<string, string> = {
+    SESSION_TREE_UNAVAILABLE: "Session 树缺失",
+    PAYLOAD_LOCATOR_UNRESOLVED: "轨迹定位符无效",
+    UPSTREAM_NOT_AVAILABLE: "上游不可用",
+    UPSTREAM_INVALID_RESPONSE: "上游响应非法",
+    SESSION_QUERY_UNAVAILABLE: "Session 查询不可用",
+    SESSION_SOURCE_REQUEST_FAILED: "上游请求失败",
+    SESSION_SOURCE_TIMEOUT: "上游超时",
+  };
+  return labels[reason] ?? "取证不可用";
+}
 
 function categoryLabel({ category, conclusion }: StepAttributionRow): string {
   if (conclusion === "inconclusive") return "证据不足";
@@ -114,6 +167,28 @@ async function cancelJob(jobId: string): Promise<void> {
       <span class="st"><b>{{ summary.reused }}</b><span>复用缓存</span></span>
       <span class="st accent"><b>{{ summary.fresh }}</b><span>本次新增</span></span>
       <span class="st"><b>{{ summary.nonTarget }}</b><span>非该对象问题</span></span>
+      <span
+        v-if="evidenceSkipped"
+        class="st warn"
+        data-testid="attribution-skipped-count"
+      ><b>{{ evidenceSkipped }}</b><span>跳过 · 取证不可用</span></span>
+    </div>
+    <div
+      v-if="evidenceSkipped"
+      class="skip-banner"
+      data-testid="attribution-skip-banner"
+      role="status"
+    >
+      <span
+        class="skip-mark"
+        aria-hidden="true"
+      >!</span>
+      <div class="skip-copy">
+        <b>本次跳过 {{ evidenceSkipped }} 个 bad case 的归因</b>
+        <p>
+          取证不可用（{{ skipReasonSummary }}），未生成归因报告，也不会进入聚类；批次会继续处理其余 case，跳过项在轨迹恢复后的重试中重新尝试。
+        </p>
+      </div>
     </div>
     <section
       v-if="latestJob"
@@ -128,7 +203,7 @@ async function cancelJob(jobId: string): Promise<void> {
           <span v-if="latestJob.observation.skillRevision"> · {{ latestJob.observation.skillRevision }}</span>
         </div>
         <div
-          v-if="canWrite"
+          v-if="canWrite && (!review || review.phase === 'preparing')"
           class="runtime-actions"
         >
           <button
@@ -199,6 +274,24 @@ async function cancelJob(jobId: string): Promise<void> {
     >
       {{ operationError }}
     </p>
+    <section
+      v-if="review"
+      class="review-bar"
+    >
+      <div><b>聚类前人工复核</b><span> · {{ review.phase === "review" ? "待确认" : review.phase === "preparing" ? "等待归因完成" : "名单已锁定" }}</span></div>
+      <div>
+        <span>{{ review.included }} 条参与 · {{ review.excluded }} 条已移出</span>
+        <button
+          v-if="canAdjust"
+          type="button"
+          class="btn primary"
+          :disabled="savingReview"
+          @click="changeInputs('confirm')"
+        >
+          {{ review.included ? "确认并开始聚类" : "确认结束本次运行" }}
+        </button>
+      </div>
+    </section>
     <div
       v-if="step.payload.rows.length"
       class="table-scroll"
@@ -207,17 +300,20 @@ async function cancelJob(jobId: string): Promise<void> {
         <thead>
           <tr>
             <th>来源 bad case</th>
+            <th>进化对象 · 成员</th>
             <th>归因报告 ID</th>
             <th>分类</th>
             <th>问题现象 / 描述</th>
             <th>结果来源</th>
             <th>置信度</th>
+            <th>本次聚类</th>
+            <th>我的反馈</th>
           </tr>
         </thead>
         <tbody>
           <tr
             v-for="row in step.payload.rows"
-            :key="row.attributionId"
+            :key="row.badCaseId + row.attributionId"
           >
             <td
               class="id mono"
@@ -231,6 +327,10 @@ async function cancelJob(jobId: string): Promise<void> {
                 target="_blank"
               >{{ row.badCaseId }}</a>
             </td>
+            <td class="evo-member">
+              <span class="evo-object">{{ evolutionObjectLabel }}</span> ·
+              <span class="evo-name">{{ row.memberName ?? "—" }}</span>
+            </td>
             <td
               class="report-id mono"
               :title="row.attributionId"
@@ -243,6 +343,7 @@ async function cancelJob(jobId: string): Promise<void> {
                     row.badCaseId,
                     'attr',
                     row.attributionId,
+                    row.reportRevision,
                   )
                 "
                 :aria-label="`归因报告 ${row.attributionId}，在新窗口打开归因分析`"
@@ -269,6 +370,40 @@ async function cancelJob(jobId: string): Promise<void> {
             <td class="mono">
               {{ confidenceLabel(row.confidence) }}
             </td>
+            <td class="membership">
+              {{ row.excluded ? "已移出" : row.conclusion === "attributed" || (!row.conclusion && row.category) ? "参与" : "不参与" }}
+              <button
+                v-if="row.excluded && canAdjust && row.reportRevision"
+                type="button"
+                class="restore"
+                :disabled="savingReview"
+                @click="changeInputs('restore', row.reportRevision)"
+              >
+                恢复
+              </button>
+            </td>
+            <td>
+              <AttributionFeedback
+                v-if="row.reportRevision"
+                :key="row.reportRevision"
+                :wid="wid"
+                :run-id="run.runId"
+                :case-id="row.badCaseId"
+                :report-id="row.attributionId"
+                :revision="row.reportRevision"
+                :target="run.evolutionObjectName || row.objectName || run.target.name"
+                :member="row.memberId ? row.memberName : null"
+                :target-version="row.objectVersion || run.target.version"
+                :title="row.description"
+                :skill="row.skillKey"
+                :mine="row.feedback"
+                :review="review"
+                :attributed="row.conclusion === 'attributed'"
+                :excluded="row.excluded"
+                :can-adjust="canAdjust"
+              />
+              <span v-else>—</span>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -283,6 +418,9 @@ async function cancelJob(jobId: string): Promise<void> {
 </template>
 
 <style scoped>
+.review-bar {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--border);border-radius:8px;padding:10px;margin:12px 0;background:var(--bg-inset);font-size:12px}
+.review-bar span {color:var(--text-dim)} .review-bar button {margin-left:8px}
+.membership {white-space:nowrap}.restore {border:0;background:transparent;color:var(--blue);cursor:pointer}
 .card {
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -310,6 +448,19 @@ async function cancelJob(jobId: string): Promise<void> {
   font-weight: 400;
 }
 
+.evo-member {
+  white-space: nowrap;
+}
+
+.evo-object {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.evo-name {
+  color: var(--cyan);
+}
+
 .wz-stats {
   display: flex;
   gap: 18px;
@@ -332,6 +483,47 @@ async function cancelJob(jobId: string): Promise<void> {
 
 .st.accent b {
   color: var(--blue);
+}
+
+.st.warn b {
+  color: var(--orange);
+}
+
+.skip-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--orange) 35%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--orange) 6%, var(--bg-card));
+}
+
+.skip-mark {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--orange);
+  color: var(--bg-card);
+  font: 700 11px/1 var(--mono);
+}
+
+.skip-copy b {
+  display: block;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.skip-copy p {
+  margin: 2px 0 0;
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .runtime-panel,

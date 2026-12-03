@@ -66,6 +66,10 @@ class EvolutionRepository:
     ) -> EvolutionRunRecord:
         """Insert one run with immutable configuration snapshots."""
         now = now_shanghai()
+        evolution_object_id = cast(
+            "str | None",
+            values.get("evolution_object_id", values.get("target_config_id")),
+        )
         payload = {
             "id": values.get("id", new_id()),
             "workspace_id": values.get("workspace_id", DEFAULT_WORKSPACE_ID),
@@ -88,7 +92,7 @@ class EvolutionRepository:
             "attribution_skill_content_hash": values.get(
                 "attribution_skill_content_hash",
             ),
-            "target_config_id": values["target_config_id"],
+            "evolution_object_id": evolution_object_id,
             "target_type": values["target_type"],
             "target_name": values["target_name"],
             "target_version": values["target_version"],
@@ -128,7 +132,7 @@ class EvolutionRepository:
             target_rows = _run_target_rows(
                 values.get("targets"),
                 run_id=str(payload["id"]),
-                config_id=cast("str | None", values.get("target_config_id")),
+                evolution_object_id=evolution_object_id,
             )
             if target_rows:
                 await session.execute(insert(evolution_run_targets), target_rows)
@@ -2427,7 +2431,7 @@ def _run_target_rows(
     targets: object,
     *,
     run_id: str,
-    config_id: str | None,
+    evolution_object_id: str | None,
 ) -> list[dict[str, object]]:
     """Build frozen run-member rows from the launch snapshot payload."""
     if not isinstance(targets, Sequence) or isinstance(targets, (str, bytes)):
@@ -2441,7 +2445,7 @@ def _run_target_rows(
                 "id": new_id(),
                 "run_id": run_id,
                 "seq": seq,
-                "target_config_id": config_id,
+                "evolution_object_id": evolution_object_id,
                 "member_id": target.get("member_id"),
                 "object_type": target["object_type"],
                 "object_name": target["object_name"],

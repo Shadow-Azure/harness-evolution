@@ -10,6 +10,7 @@ from typing import Any, Literal, Protocol, cast
 from pydantic import Field
 
 from app.db.models.evolution import EvolutionRunSummaryRecord
+from app.service.bad_cases.feedback_schemas import AttributionReview
 from app.service.evolution.control import EvolutionRunControl, control_view
 from app.service.evolution.state import (
     PREPARE_COMPLETE_UNIT,
@@ -84,6 +85,7 @@ class EvolutionRunTarget(IdentityModel):
     )
     sub_dir: str = ""
     match_by_name: bool = False
+    member_id: str | None = None
 
 
 class EvolutionRunWindow(IdentityModel):
@@ -158,6 +160,8 @@ class EvolutionRunCard(EvolutionRunControl):
     run_id: str
     title: str
     mode: Literal["full", "cluster_only"]
+    evolution_object_id: str | None = None
+    evolution_object_name: str | None = None
     target: EvolutionRunTarget
     targets: list[EvolutionRunTarget] = Field(default_factory=list)
     window: EvolutionRunWindow
@@ -172,6 +176,7 @@ class EvolutionRunCard(EvolutionRunControl):
     progress: EvolutionRunProgress
     final: EvolutionRunFinal | None
     degraded: bool = False
+    attribution_review: AttributionReview | None = None
 
 
 class EvolutionRunWorkspace(IdentityModel):
@@ -399,6 +404,8 @@ def _card(summary: EvolutionRunSummaryRecord) -> EvolutionRunCard:
         **control_view(run).model_dump(),
         title=run.title,
         mode=cast(Literal["full", "cluster_only"], run.mode),
+        evolution_object_id=run.evolution_object_id,
+        evolution_object_name=run.target_name,
         target=EvolutionRunTarget(
             type=cast(Literal["skill", "agent", "knowledge"], run.target_type),
             name=run.target_name,
@@ -406,6 +413,7 @@ def _card(summary: EvolutionRunSummaryRecord) -> EvolutionRunCard:
             target_revision=run.target_revision,
             sub_dir=run.sub_dir,
             match_by_name=run.targets[0].match_by_name if run.targets else False,
+            member_id=run.targets[0].member_id if run.targets else None,
         ),
         targets=[
             EvolutionRunTarget(
@@ -415,6 +423,7 @@ def _card(summary: EvolutionRunSummaryRecord) -> EvolutionRunCard:
                 target_revision=item.target_revision,
                 sub_dir=item.sub_dir,
                 match_by_name=item.match_by_name,
+                member_id=item.member_id,
             )
             for item in run.targets
         ],
@@ -432,6 +441,7 @@ def _card(summary: EvolutionRunSummaryRecord) -> EvolutionRunCard:
         progress=_progress(summary),
         final=_final(summary),
         degraded=_has_degraded_clusters(summary.run.stats),
+        attribution_review=summary.run.stats.get("attributionReview"),
     )
 
 

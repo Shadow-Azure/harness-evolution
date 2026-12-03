@@ -153,7 +153,7 @@ async def seed_run(
             "potential_policy": potential_policy or {"preset": "default"},
             "cache_enabled": cache_enabled,
             "attribution_engine": "rule-v1",
-            "target_config_id": None,
+            "evolution_object_id": None,
             "target_type": target_type,
             "target_name": target_name,
             "target_version": target_version,

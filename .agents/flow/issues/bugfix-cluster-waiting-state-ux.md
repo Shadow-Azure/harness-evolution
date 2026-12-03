@@ -8,13 +8,15 @@ id: bugfix-90
 milestone: bugfix
 depends: []
 priority: P2
-status: ready
+status: done
 scope:
   - plans/ui-prototype-v2/**
+  - apps/web/**
+  - tests/e2e/**
   - .agents/flow/**
   - .agents/notes/**
 adr:
-  - ../../notes/proposed/feature/2026-12-02-cluster-waiting-state.md
+  - ../../notes/implemented/feature/2026-12-02-cluster-waiting-state.md
 github:
   number: 722
   url: https://github.com/Shadow-Azure/harness-evolution/issues/722
@@ -39,7 +41,7 @@ github:
 - [08 §10.2 进度实时更新](../../../plans/fullstack-design/08-frontend-implementation.md#102-交互)：`run.progress` 经 SSE / 轮询更新，页面不伪造后台进度。
 - [V2 设计 §7.1.1 聚类等待态](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/design-v2.md#711-聚类等待态与零结果)：等待、暂停与零结果的状态分工。
 - [V2 原型](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/harness-evolution.html)：`demo=clustering` 的等待态演示与 `cw-*` 组件。
-- [Agent Note](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/proposed/feature/2026-12-02-cluster-waiting-state.md)：为什么区分等待与零结果，以及被否方案。
+- [Agent Note](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/implemented/feature/2026-12-02-cluster-waiting-state.md)：为什么区分等待与零结果，以及被否方案。
 
 ## 原型截图对照
 

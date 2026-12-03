@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import Field
 
+from app.service.bad_cases.feedback_schemas import ReportFeedback
 from app.service.evolution.attribution_contracts import (
     AttributionExecutionManifest,
     AttributionReportV2,
@@ -32,6 +33,9 @@ class AttributionItem(IdentityModel):
 
     attribution_id: str
     bad_case_id: str = Field(max_length=64)
+    evolution_object_id: str | None = Field(default=None, max_length=36)
+    member_id: str | None = Field(default=None, max_length=36)
+    evolution_object_name: str | None = Field(default=None, max_length=128)
     object_type: AttributionObjectType
     object_name: str = Field(min_length=1, max_length=128)
     object_version: str | None = Field(default=None, max_length=96)
@@ -71,6 +75,10 @@ class AttributionWarning(IdentityModel):
 
 class AttributionDetail(AttributionItem):
     """One attribution with its reasoning, evidence warnings, and trigger compare."""
+
+    skill_key: str | None = None
+    report_revision: str | None = None
+    feedback: ReportFeedback | None = None
 
     reason: str
     reasoning: str

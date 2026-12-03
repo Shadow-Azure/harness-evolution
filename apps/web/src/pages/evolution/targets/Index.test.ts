@@ -600,25 +600,26 @@ describe("target configuration page", () => {
     expect(wrapper.getComponent(TargetFormDialog).props("modelValue")).toBe(true);
   });
 
-  it("maps MEMBER_ALREADY_CONFIGURED to the member row", async () => {
+  it("creates a target that reuses a member owned by another object", async () => {
+    let submitted: unknown;
     server.use(
       http.get(base, () =>
-        HttpResponse.json({ items: [] })),
-      http.post(base, () =>
-        HttpResponse.json(
+        HttpResponse.json({ items: [target] })),
+      http.post(base, async ({ request }) => {
+        submitted = await request.json();
+        return HttpResponse.json(
           {
-            error: {
-              code: "MEMBER_ALREADY_CONFIGURED",
-              message: "member is already configured by another target",
-              details: { field: "members[0].objectName" },
-            },
+            id: "target-reused",
+            ...(submitted as object),
           },
-          { status: 409 },
-        )),
+          { status: 201 },
+        );
+      }),
     );
     const wrapper = await mountPage("admin");
 
     await wrapper.get(".target-create").trigger("click");
+    expect(wrapper.text()).toContain("同一成员可被多个进化对象复用");
     await wrapper.get('input[name="members[0].objectName"]').setValue("deep-research");
     await wrapper
       .get('input[name="repoUrl"]')
@@ -636,23 +637,14 @@ describe("target configuration page", () => {
       .setValue("resolved_rate");
     await flushPromises();
     await wrapper.get("form").trigger("submit");
-    await flushPromises();
-
     await wrapper.get("form").trigger("submit");
     await flushPromises();
 
-    expect(wrapper.get("[role='alert']").text()).toContain(
-      "该成员已属于另一条配置",
-    );
-    expect(wrapper.get("#target-members-0-objectName-error").text()).toContain(
-      "该成员已属于另一条配置",
-    );
-    expect(
-      wrapper
-        .get('input[name="members[0].objectName"]')
-        .attributes("aria-invalid"),
-    ).toBe("true");
-    expect(wrapper.getComponent(TargetFormDialog).props("modelValue")).toBe(true);
+    expect(wrapper.find("[role='alert']").exists()).toBe(false);
+    expect(submitted).toMatchObject({
+      members: [{ objectName: "deep-research" }],
+    });
+    expect(wrapper.getComponent(TargetFormDialog).props("modelValue")).toBe(false);
   });
 
   it("hides an unknown save failure behind the shared save guidance", async () => {

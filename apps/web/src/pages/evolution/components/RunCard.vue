@@ -26,6 +26,8 @@ const statusLabel = computed(() => {
   if (props.run.controlState === "cancel_requested") return "取消中";
   if (props.run.controlState === "paused") return "已暂停";
   if (props.run.controlState === "pause_requested") return "暂停中";
+  if (props.run.attributionReview?.phase === "review") return "待人工复核 · 对象归因";
+  if (props.run.attributionReview?.phase === "empty") return "已完成 · 复核名单为空";
   switch (props.run.status) {
     case "preparing":
       return "准备中";
@@ -189,6 +191,7 @@ function closeError(): void {
         :wid="wid"
         :run="run"
         :can-manage="canManage ?? false"
+        :operation-label="run.progress.stageLabel"
       />
     </div>
 

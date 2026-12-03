@@ -28,7 +28,6 @@ from sqlalchemy import (
     inspect,
     select,
     text,
-    update,
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -59,7 +58,6 @@ from app.db.crud.bad_case_sync import BadCaseRootSyncRepository
 from app.db.crud.bad_cases import BadCaseRepository
 from app.db.crud.evolution import EvolutionRepository
 from app.db.crud.evolution_targets import (
-    EvolutionTargetConflict,
     EvolutionTargetRepository,
     ModelUsageRecord,
 )
@@ -226,8 +224,8 @@ async def test_payload_writes_never_bind_a_payload_key(tmp_path: Path) -> None:
         await database.dispose()
 
 
-async def test_drop_payload_migration_requires_backfilled_locators(tmp_path: Path) -> None:
-    """0041 refuses to run while any row still lacks a source locator."""
+async def test_drop_payload_migration_allows_null_locators(tmp_path: Path) -> None:
+    """0041 drops payload even when historical rows keep a NULL source locator."""
     settings = sqlite_settings(tmp_path)
     database = create_database(settings)
     await database.start()
@@ -247,22 +245,19 @@ async def test_drop_payload_migration_requires_backfilled_locators(tmp_path: Pat
                 ),
                 {"content_hash": "0" * 64},
             )
-
-        with pytest.raises(RuntimeError, match="backfill-locators"):
-            await asyncio.to_thread(command.upgrade, config, "0041")
-
-        async with database.transaction() as session:
             await session.execute(
-                update(trajectory_payloads)
-                .values(
-                    source_locator={
-                        "kind": "unresolved",
-                    },
-                )
-                .where(
-                    trajectory_payloads.c.root_session_id == "66666666-6666-6666-8666-666666666601",
+                text(
+                    "INSERT INTO trajectory_payloads ("
+                    "runtime_key, root_session_id, agent_id, agent_kind, payload,"
+                    " agent_meta, content_hash, line_count, source_type,"
+                    " source_locator, updated_at) VALUES ("
+                    "'claude-code', '66666666-6666-6666-8666-666666666602', 'main',"
+                    " 'main', 'backfilled bytes', NULL, :content_hash, 1, 'http_api',"
+                    " '{\"kind\": \"unresolved\"}', '2026-10-20 01:00:00')"
                 ),
+                {"content_hash": "1" * 64},
             )
+
         await asyncio.to_thread(command.upgrade, config, "0041")
 
         async with database.engine.connect() as connection:
@@ -273,7 +268,20 @@ async def test_drop_payload_migration_requires_backfilled_locators(tmp_path: Pat
             )
         assert "payload" not in {column["name"] for column in columns}
         async with database.session() as session:
+            locators = cast(
+                list[object],
+                (
+                    await session.execute(
+                        select(trajectory_payloads.c.source_locator).order_by(
+                            trajectory_payloads.c.root_session_id,
+                        ),
+                    )
+                )
+                .scalars()
+                .all(),
+            )
             result = await session.execute(text("SELECT version_num FROM alembic_version"))
+        assert locators == [None, {"kind": "unresolved"}]
         assert result.scalar_one() == "0041"
     finally:
         await database.dispose()
@@ -402,15 +410,15 @@ def assert_evolution_schema(schema: dict[str, EvolutionTableSchema]) -> None:
     assert {
         "ix_evolution_runs_created_at",
         "ix_evolution_runs_status_next_retry",
-        "ix_evolution_runs_target_config",
+        "ix_evolution_runs_evolution_object",
     } <= schema["evolution_runs"]["indexes"]
     assert (
-        ("target_config_id",),
+        ("evolution_object_id",),
         "evolution_targets",
     ) in schema["evolution_runs"]["foreign_keys"]
-    assert schema["evolution_runs"]["columns"]["target_config_id"]["nullable"] is True
+    assert schema["evolution_runs"]["columns"]["evolution_object_id"]["nullable"] is True
     assert (
-        ("target_config_id",),
+        ("evolution_object_id",),
         "evolution_targets",
         "SET NULL",
     ) in schema["evolution_runs"]["foreign_key_rules"]
@@ -676,7 +684,7 @@ async def test_empty_sqlite_database_upgrades_to_head_idempotently(tmp_path: Pat
         async with database.session() as session:
             result = await session.execute(text("SELECT version_num FROM alembic_version"))
 
-        assert result.scalar_one() == "0041"
+        assert result.scalar_one() == "0043"
         async with database.engine.connect() as connection:
             columns = await connection.run_sync(
                 lambda sync_connection: inspect(sync_connection).get_columns("users")
@@ -875,6 +883,10 @@ async def test_v2_workspace_foundation_backfills_default_workspace(
     await database.start()
     try:
         await asyncio.to_thread(command.upgrade, alembic_config(database), "0013")
+        async with database.engine.connect() as connection:
+            legacy_runs = await connection.run_sync(
+                lambda sync: Table("evolution_runs", MetaData(), autoload_with=sync),
+            )
         async with database.transaction() as session:
             for user_id, username in (("u-admin", "admin"), ("u-viewer", "viewer")):
                 await session.execute(
@@ -919,7 +931,7 @@ async def test_v2_workspace_foundation_backfills_default_workspace(
                 ),
             )
             await session.execute(
-                insert(evolution_runs).values(
+                insert(legacy_runs).values(
                     id="run-1",
                     title="workspace foundation",
                     mode="full",
@@ -979,7 +991,7 @@ async def test_v2_workspace_foundation_backfills_default_workspace(
                     await session.execute(text("SELECT version_num FROM alembic_version"))
                 ).scalar_one(),
             )
-            assert revision == "0041"
+            assert revision == "0043"
             workspace_rows = (
                 (await session.execute(text("SELECT * FROM workspaces"))).mappings().all()
             )
@@ -1113,23 +1125,24 @@ async def test_v2_workspace_foundation_backfills_default_workspace(
             )
             assert defaulted_case == "ws-default"
 
-        with pytest.raises(IntegrityError):
-            async with database.transaction() as session:
-                await session.execute(
-                    insert(evolution_targets).values(
-                        id="target-duplicate",
-                        workspace_id="ws-default",
-                        object_type="skill",
-                        object_name="deep-research",
-                        repo_url="https://example.invalid/duplicate.git",
-                        sub_dir="skills/duplicate",
-                        default_ref="v1",
-                        enabled=True,
-                        created_by=None,
-                        created_at=now,
-                        updated_at=now,
-                    ),
-                )
+        # Revision 0042 removes cross-object uniqueness: a second object may
+        # reference the same member identity.
+        async with database.transaction() as session:
+            await session.execute(
+                insert(evolution_targets).values(
+                    id="target-duplicate",
+                    workspace_id="ws-default",
+                    object_type="skill",
+                    object_name="deep-research",
+                    repo_url="https://example.invalid/duplicate.git",
+                    sub_dir="skills/duplicate",
+                    default_ref="v1",
+                    enabled=True,
+                    created_by=None,
+                    created_at=now,
+                    updated_at=now,
+                ),
+            )
 
         async with database.transaction() as session:
             await session.execute(
@@ -1233,7 +1246,7 @@ async def test_bad_case_title_migration_backfills_legacy_rows(tmp_path: Path) ->
                     await session.execute(text("SELECT version_num FROM alembic_version"))
                 ).scalar_one(),
             )
-        assert revision == "0041"
+        assert revision == "0043"
         assert [dict(row) for row in rows] == [
             {
                 "bad_case_id": "legacy-long",
@@ -1257,7 +1270,7 @@ async def test_bad_case_title_migration_downgrade_restores_column_names(
     database = create_database(sqlite_settings(tmp_path))
     await database.start()
     try:
-        await upgrade_database(database)
+        await asyncio.to_thread(command.upgrade, alembic_config(database), "0013")
         created_at = datetime(2026, 10, 28, 9, tzinfo=UTC)
         async with database.transaction() as session:
             await session.execute(
@@ -1333,7 +1346,7 @@ class RepositoryContract:
                     "mode": "full",
                     "engine_key": "full",
                     "eval_config": {},
-                    "target_config_id": None,
+                    "evolution_object_id": None,
                     "target_type": "skill",
                     "target_name": "demo",
                     "target_version": "frozen",
@@ -1459,7 +1472,7 @@ async def test_empty_mysql_database_upgrades_to_head_idempotently() -> None:
         await upgrade_database(database)
         async with database.session() as session:
             result = await session.execute(text("SELECT version_num FROM alembic_version"))
-        assert result.scalar_one() == "0041"
+        assert result.scalar_one() == "0043"
         async with database.engine.connect() as connection:
             mysql_columns = await connection.run_sync(
                 lambda sync_connection: inspect(sync_connection).get_columns("users")
@@ -2369,7 +2382,7 @@ async def test_mysql_evolution_repository_round_trip() -> None:
                 "mode": "full",
                 "engine_key": "full",
                 "eval_config": {"gateway": "mock"},
-                "target_config_id": target_id,
+                "evolution_object_id": target_id,
                 "target_type": "skill",
                 "target_name": "mysql-evolution",
                 "target_version": "v1",
@@ -2589,19 +2602,24 @@ async def test_mysql_evolution_target_repository_contract() -> None:
         ]
         assert await repository.find("skill", "a-skill") == skill_target
 
-        with pytest.raises(EvolutionTargetConflict):
-            await repository.insert(
-                {
-                    "object_type": "skill",
-                    "object_name": "a-skill",
-                    "repo_url": "https://git.example.com/duplicate.git",
-                    "sub_dir": "skills/duplicate",
-                    "default_ref": "main",
-                    "validation_project_id": "val-default",
-                    "test_project_id": "test-default",
-                    "enabled": True,
-                },
-            )
+        duplicate = await repository.insert(
+            {
+                "object_type": "skill",
+                "object_name": "a-skill",
+                "repo_url": "https://git.example.com/duplicate.git",
+                "sub_dir": "skills/duplicate",
+                "default_ref": "main",
+                "validation_project_id": "val-default",
+                "test_project_id": "test-default",
+                "enabled": True,
+            },
+        )
+        assert duplicate.id != skill_target.id
+        assert {row.id for row in await repository.find_all("skill", "a-skill")} == {
+            skill_target.id,
+            duplicate.id,
+        }
+        assert await repository.delete(duplicate.id) is True
 
         updated = await repository.update(
             skill_target.id,
@@ -2647,7 +2665,7 @@ async def test_mysql_evolution_target_repository_contract() -> None:
                         mode="full",
                         engine_key="full",
                         eval_config={},
-                        target_config_id=target.id,
+                        evolution_object_id=target.id,
                         target_type="skill",
                         target_name=target.object_name,
                         target_version="main",
@@ -3460,6 +3478,8 @@ async def test_mysql_attribution_repository_upsert_is_atomic() -> None:
             "object_trigger_at",
             "object_type",
             "object_name",
+            "evolution_object_id",
+            "member_id",
             "object_revision",
             "case_trigger_agent_id",
             "case_trigger_event_index",
@@ -3606,5 +3626,27 @@ async def test_mysql_attribution_runner_writes_cache_and_run_candidates() -> Non
         assert await repository.list_clusterable_probe_ids(run_a) == (probe_id,)
         records = await candidates.list(run_b)
         assert records[0].is_cached is True
+        from app.db.crud.attribution_reviews import AttributionReviewRepository
+        from app.service.bad_cases.feedback_schemas import FeedbackWrite
+        from tests.workspaces.helpers import backfill_legacy_associations
+
+        await backfill_legacy_associations(database)
+        reviews = AttributionReviewRepository(database)
+        snapshot = (await reviews.inputs(run_a))[0]
+        assert (await reviews.inputs(run_b))[0]["revision"] == snapshot["revision"]
+        body = FeedbackWrite(
+            bad_case_id=case_id,
+            attribution_id=probe_id,
+            report_revision=snapshot["revision"],
+            run_id=run_b,
+            vote="down",
+            action="vote",
+            version=0,
+        )
+        saved = await reviews.write("ws-default", "mysql-reviewer", body)
+        assert saved.vote == "down" and saved.version == 1
+        assert (await reviews.personal("mysql-reviewer", [snapshot["revision"]]))[
+            snapshot["revision"]
+        ].vote == "down"
     finally:
         await database.dispose()

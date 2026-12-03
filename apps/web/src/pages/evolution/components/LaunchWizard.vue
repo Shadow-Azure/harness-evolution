@@ -161,6 +161,7 @@ const includeSelfReport = ref(true);
 const includeAfterObject = ref(true);
 const sameObjectOnly = ref(false);
 const cacheEnabled = ref(true);
+const reviewBeforeClustering = ref(false);
 const library = useAttributionSkillPackages(() => props.wid);
 const overridePackage = ref<string | null>(null);
 watch(() => [props.wid, targetId.value], () => { overridePackage.value = null; });
@@ -181,6 +182,7 @@ const contentUnresolved = ref(false);
 const contentError = ref("");
 const focusApplied = ref(false);
 const focusTargetMissing = ref(false);
+const focusAmbiguous = ref<WizardConfig[]>([]);
 
 const fieldErrors = reactive({
   target: false,
@@ -688,6 +690,33 @@ const previewTargetRevision = computed<string | null | undefined>(() => {
 });
 
 /**
+ * Pin the focus case version clue against one evolution object.
+ * @param config Evolution object whose default fills a missing version clue.
+ * @returns No value.
+ */
+function applyFocusVersion(config: WizardConfig): void {
+  const caseData = focusCase.data.value;
+  versionPinned.value = true;
+  targetVersion.value =
+    caseData?.objectVersion ||
+    config.defaultRef ||
+    config.versions[0] ||
+    "";
+}
+
+/**
+ * Select one evolution object when a bad case member belongs to several.
+ * @param config Evolution object chosen from the ambiguity list.
+ * @returns No value.
+ */
+function chooseFocusConfig(config: WizardConfig): void {
+  targetId.value = config.id;
+  applyFocusVersion(config);
+  focusAmbiguous.value = [];
+  focusTargetMissing.value = false;
+}
+
+/**
  * Apply the focus case's object and version clues once both catalogs are ready.
  * @returns No value.
  */
@@ -700,25 +729,28 @@ function applyFocusCase(): void {
     return;
   }
   focusApplied.value = true;
-  const config = configOptions.value.find((item) =>
+  const matches = configOptions.value.filter((item) =>
     item.members.some(
       (member) =>
         member.objectType === caseData.objectType &&
         member.objectName === caseData.objectName,
     ),
   );
+  const config = matches[0];
   if (!config) {
     focusTargetMissing.value = true;
+    focusAmbiguous.value = [];
+    return;
+  }
+  if (matches.length > 1) {
+    focusTargetMissing.value = false;
+    focusAmbiguous.value = matches;
     return;
   }
   targetId.value = config.id;
-  versionPinned.value = true;
-  targetVersion.value =
-    caseData.objectVersion ||
-    config.defaultRef ||
-    config.versions[0] ||
-    "";
+  applyFocusVersion(config);
   focusTargetMissing.value = false;
+  focusAmbiguous.value = [];
 }
 
 watch(
@@ -746,6 +778,7 @@ function resetDownstream(): void {
 /** Record the chosen target id and reset its dependent version. */
 function selectTargetId(id: string): void {
   targetId.value = id || null;
+  focusAmbiguous.value = [];
   targetVersion.value = "";
   versionPinned.value = false;
   versionOpen.value = false;
@@ -814,7 +847,7 @@ function versionRefFormatError(value: string): string {
 /** Build the shared preview/launch condition from the current step-1 form. */
 function condition() {
   return {
-    targetId: targetId.value ?? undefined,
+    evolutionObjectId: targetId.value ?? undefined,
     targetVersion: targetVersion.value.trim() || undefined,
     from: windowFrom.value || undefined,
     to: windowTo.value || undefined,
@@ -1230,6 +1263,7 @@ async function launch(mode: "full" | "cluster_only"): Promise<void> {
       mode,
       policy: currentPolicy(),
       cacheEnabled: cacheEnabled.value,
+      ...(reviewBeforeClustering.value && { reviewBeforeClustering: true }),
       ...(!cacheEnabled.value && agentAvailable.value && { attributionPackageId: selectedPackage.value }),
       page: 1,
       pageSize: POTENTIAL_PAGE_SIZE,
@@ -1872,6 +1906,21 @@ const reasonEntries = computed(() => {
                 <template v-if="focusTargetMissing">
                   <b>从 bad case 启动</b> · {{ shortId(focusCaseId) }} 的对象 {{ focusCase.data.value?.objectName }} 未在配置中启用，请先前往配置页启用。
                 </template>
+                <template v-else-if="focusAmbiguous.length">
+                  <b>从 bad case 启动</b> · {{ shortId(focusCaseId) }} 的对象 {{ focusCase.data.value?.objectName }} 同时属于 {{ focusAmbiguous.length }} 个进化对象，请选择要启动的对象：
+                  <span class="focus-choice-list">
+                    <button
+                      v-for="config in focusAmbiguous"
+                      :key="config.id"
+                      type="button"
+                      class="linklike"
+                      data-testid="wizard-focus-ambiguous-option"
+                      @click="chooseFocusConfig(config)"
+                    >
+                      {{ config.name }}
+                    </button>
+                  </span>
+                </template>
                 <template v-else>
                   <b>从 bad case 启动</b> · {{ shortId(focusCaseId) }} 已锁定为关注对象；启动后可在归因列表中找到它。
                 </template>
@@ -2234,6 +2283,25 @@ const reasonEntries = computed(() => {
                     aria-label="复用缓存归因"
                     :disabled="isBusy || (cacheEnabled && !canRecompute)"
                     @change="refreshAttribution"
+                  >
+                  <span class="slider" />
+                </label>
+              </div>
+
+              <div class="cache-option">
+                <div>
+                  <b>聚类前人工复核</b>
+                  <div class="f-note">
+                    对象归因完成后，由管理员确认本次参与聚类的归因。
+                  </div>
+                </div>
+                <label class="switch">
+                  <input
+                    v-model="reviewBeforeClustering"
+                    type="checkbox"
+                    aria-label="聚类前人工复核"
+                    data-testid="wizard-review"
+                    :disabled="isBusy"
                   >
                   <span class="slider" />
                 </label>
@@ -3247,6 +3315,13 @@ input.inp:focus {
   gap: 6px;
   font-size: 12px;
   color: var(--text-dim);
+}
+
+.wz-demo .focus-choice-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 4px;
 }
 
 .wz-demo {

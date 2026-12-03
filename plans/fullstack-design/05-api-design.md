@@ -969,7 +969,7 @@ V1 的 `POST /api/evolution/probes/query` 进入兼容期，V2 页面不调用�
 
 工作空间运行列表卡片和详情返回 `controlState=running|pause_requested|paused|cancel_requested|cancelled`、`pauseRequestedAt`、`pausedAt`、`pausedBy`、`canPause`、`canResume`、`canCancel`；执行 `status`、七步游标和历史分组口径保持独立。历史行迁移默认 `running`。只有 `preparing/running` 的运行可暂停或继续。阻塞运行可取消。动作权限为当前空间管理员或全局管理员，成员可读取状态。
 
-- `POST /api/workspaces/{wid}/evolution/runs/{rid}/pause` 返回 `EvolutionRunControl`；有正在执行的 job 时先记录 `pause_requested`，当前不可分操作结束并释放 worker 后确认 `paused`；无执行 job 时可立即确认。重复请求幂等。
+- `POST /api/workspaces/{wid}/evolution/runs/{rid}/pause` 返回 `EvolutionRunControl`；有正在执行的 job 时先记录 `pause_requested`，取消该 run 在跑的 stage job 与 `attribution_batch` 子 job，job 以 `yielded` 完成并释放 worker 后确认 `paused`（CLI 进程组按现有 5 秒 SIGINT 宽限清理，目标数秒内）；无执行 job 时可立即确认。重复请求幂等。
 - `POST /api/workspaces/{wid}/evolution/runs/{rid}/resume` 返回 `EvolutionRunControl`；在同一事务恢复 `running` 并按冻结运行与轮次事实续排唯一 job。等待远端评测时无需续排 job，由 poller 继续观测。重复点击不创建重复工作。
 - `POST /api/workspaces/{wid}/evolution/runs/{rid}/cancel` 无请求体，返回 `EvolutionRunControl`。仅 blocked 可发起，等待运行中任务退出时返回 `controlState=cancel_requested`，继续占用对象；无执行者后返回 `controlState=cancelled`，执行状态也为 `cancelled`。重复请求可重试确认并读取当前结果。保留最后一次阻塞原因、外部操作记录与运行历史。
 - 跨空间 run 返回 404；权限不足返回 403；不满足执行状态返回 409。客户端使用响应中的可用动作，不推测阶段或重新启动 run。
@@ -1054,7 +1054,7 @@ POST /runs（同步校验）
 | 端点 | 说明 |
 |---|---|
 | `GET /api/evolution/targets` | V2 路径为 `/api/workspaces/{wid}/evolution/targets`；列出本空间配置 |
-| `POST /api/evolution/targets` | V2 生效路径同上；空间管理员或全局管理员可新增，body 含 `repoUrl/defaultRef/validationProjectId/testProjectId/primaryMetricKey/attributionPackageId/enabled` 与 `members[{objectType,objectName,subDir,matchByName}]`；`attributionPackageId` 可空，缺省用空间默认包；`409 TARGET_EXISTS`、`409 MEMBER_ALREADY_CONFIGURED`、`422 PROJECT_ID_INVALID`、`422 PRIMARY_METRIC_KEY_INVALID`、`409 ATTRIBUTION_SKILL_PACKAGE_INVALID` |
+| `POST /api/evolution/targets` | V2 生效路径同上；空间管理员或全局管理员可新增，body 含 `repoUrl/defaultRef/validationProjectId/testProjectId/primaryMetricKey/attributionPackageId/enabled` 与 `members[{objectType,objectName,subDir,matchByName}]`；`attributionPackageId` 可空，缺省用空间默认包；`409 TARGET_EXISTS`、`422 PROJECT_ID_INVALID`、`422 PRIMARY_METRIC_KEY_INVALID`、`409 ATTRIBUTION_SKILL_PACKAGE_INVALID` |
 | `PUT /api/evolution/targets/{id}` | 空间管理员或全局管理员修改；`404 TARGET_NOT_FOUND` |
 | `DELETE /api/evolution/targets/{id}` | 空间管理员或全局管理员删除；有进行中 run 时 `409 TARGET_IN_USE` |
 | `GET /api/evolution/targets/{id}/versions` | V2 路径为 `/api/workspaces/{wid}/evolution/targets/{id}/versions`；读取 tag 列表作为版本建议，不枚举分支或 commit；仓库不可用 → `422 REPO_INVALID` |
@@ -1332,6 +1332,7 @@ curl -X POST "https://he.example.com/api/workspaces/ws-harness/bad-cases" \
 - 潜在段：`badCases` 是关联 Session 内的候选 case 数（含被策略排除的行），`potential` 是纳入数，`total = potential`；`byReason` 是封闭集合五键的零填充计数。`triggerAt` 取 bad case 锚点时间；`kind=post_process` 用 `createdAt` 仅作展示/审计，潜在匹配时直接按「对象之后」；`kind=unknown` 才退化为 `createdAt` 展示；行序按 `triggerAt` 倒序、`badCaseId` 升序。`PotentialRow` 增加 `anchorSource`（`event|node|post_process|unknown`），后处理行在 UI 显示来源徽标。
 - `self` 与 `sameObjectOnly` 只按 `object_name` 判定，不比较 `bad_cases.object_type` 或 `object_version`：同名 skill/agent 或跨版本 self 会被纳入，这是明确的过渡语义；`object_type` 扩到 knowledge 后如需收紧，另开切片。
 - `policy` 结构：`{preset:"default"}` 或 `{preset:"custom", includeSelfReport, includeAfterObject, sameObjectOnly}`。default 携带任一开关、custom 缺任一开关、或 custom 同时关闭两条匹配规则 → `422 POLICY_INVALID`。custom 先取启用规则的并集，`sameObjectOnly` 再过滤；启动 run 时 policy 全量快照进 `evolution_runs.potential_policy`（m10-04）。
+- 对象的候选规则（`PUT …/targets/{targetId}/candidate-policy`）中，每条来源规则可带 `labels: string[] | null`：缺省或 `null` 表示该来源的全部上报标签（含无标签），`[]` 拒绝，显式列表按 `catalog_label` / `metaData.label` 精确匹配，`null` 元素代表无标签。规则身份包含标签列表；`policy_version` 排除 `null` 标签，旧策略哈希不变。`candidate-source-reports` 在 `labels`/`unlabelled` 查询之外返回 `labelCounts`（标签与条数），供来源卡片下拉复用。
 - `orderState` 由两个触发点比较得出：双方 `triggered_at` 非空按时间严格大于；否则按 `(agents.tree_index, agent_events.event_index)` 字典序；`post_process` 使用 `created_at` 且坐标兜底为 INT_MAX，落在所有可解析对象之后；`unknown` 或坐标不全 → `unknown`，且不满足“之后”。
 - 第 4 步返回 `potential`、`bySkill`、`missing`、`reused`、`fresh` 和 `nonTargetKnown`。先按空间、对象身份、解析版本及候选 Badcase 选最新完成报告，再按 Skill 汇总。缓存开启时 `fresh=0`、`missing=potential-reused`，缺报告的候选跳过且零报告时拒绝启动；关闭时 `fresh=potential`、`missing=0`，启动请求可带当前空间的 `attributionPackageId`。`canRecompute` 表示部署是否具备单次重算能力；`usesBoundSkill` 表示本次预览是否走对象绑定包。
 - 三段预览共用同一条件归一化：target 空间内 enabled、版本缺省 `defaultRef`、窗口合法（无边界默认最近 90 天）、policy 合法。归因预览不接收 `engineKey`，也不执行归因引擎。

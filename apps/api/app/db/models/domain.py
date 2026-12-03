@@ -45,8 +45,9 @@ trajectory_payloads = Table(
     Column("content_hash", String(64), nullable=False),
     Column("line_count", Integer, nullable=False),
     Column("source_type", String(16), nullable=False),
-    # Where the raw bytes can be re-fetched from; NULL only on legacy rows
-    # before the locator backfill. Never carries credentials or query strings.
+    # Where the raw bytes can be re-fetched from; NULL on legacy rows whose
+    # locator could not be backfilled (reads treat it as unresolved). Never
+    # carries credentials or query strings.
     Column("source_locator", JSON, nullable=True),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Index("ix_trajectory_payloads_updated_at", "runtime_key", "updated_at"),
@@ -422,6 +423,8 @@ probe_reports = Table(
     # external-table bootstrap, so they stay plain strings in the query model.
     Column("created_run_id", String(36), nullable=True),
     Column("last_reused_run_id", String(36), nullable=True),
+    Column("evolution_object_id", String(36), nullable=True),
+    Column("member_id", String(36), nullable=True),
     Column("reused_count", Integer, nullable=False, server_default="0"),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
@@ -437,6 +440,11 @@ probe_reports = Table(
     Index("ix_probe_reports_workspace_updated", "workspace_id", "updated_at"),
     Index("ix_probe_reports_conclusion", "conclusion"),
     Index("ix_probe_reports_manifest_hash", "execution_manifest_hash"),
+    Index(
+        "ix_probe_reports_evolution_object",
+        "evolution_object_id",
+        "member_id",
+    ),
     Index("uq_probe_reports_cache_key", "cache_key", unique=True),
 )
 

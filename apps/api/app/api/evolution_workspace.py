@@ -8,10 +8,12 @@ from fastapi import APIRouter, Depends, Path, Query, Request, Security, status
 from app.api.deps import require_workspace_role
 from app.api.evolution_launch import LAUNCH_RESPONSES
 from app.api.security import BEARER_AUTH
+from app.db.crud.attribution_reviews import AttributionReviewRepository
 from app.db.crud.candidate_sources import CandidateSourcesRepository
 from app.db.crud.evolution_targets import EvolutionTargetRepository
 from app.db.crud.potential import window_day_boundaries
 from app.errors import AppError, ErrorCode, ErrorResponse
+from app.service.bad_cases.feedback_schemas import AttributionReview, ReviewWrite
 from app.service.catalogs import CatalogModels, CatalogService, CatalogTargets
 from app.service.evolution.attribution_jobs import (
     AttributionJobList,
@@ -215,7 +217,7 @@ async def save_candidate_policy(
 ) -> CandidatePolicy:
     """Update only source rules under the target lock, preserving concurrent metadata edits."""
     saved = await EvolutionTargetRepository(request.app.state.database).save_policy(
-        wid, targetId, body.model_dump()
+        wid, targetId, body.model_dump(exclude_none=True)
     )
     return CandidatePolicy.model_validate(saved)
 
@@ -486,6 +488,7 @@ async def read_step(
         workspace_ids=(wid,),
         page=page,
         page_size=page_size,
+        viewer=_principal_id(request),
     )
 
 
@@ -684,7 +687,7 @@ async def cancel_run(
 async def pause_run(
     request: Request, wid: WorkspaceId, run_id: RunId, access: AdminAccess
 ) -> EvolutionRunControl:
-    """Request a cooperative pause at the next durable checkpoint."""
+    """Cancel the in-flight job and acknowledge pause after its cleanup."""
     service = cast(EvolutionControlService, request.app.state.evolution_control)
     return await service.pause(run_id, wid, _principal_id(request))
 
@@ -745,6 +748,26 @@ async def read_model_catalog(
     """Return model usage projected from this workspace's sessions."""
     del access
     return await catalogs_from(request).models(workspace_ids=(wid,))
+
+
+@router.post(
+    "/runs/{run_id}/attribution-review",
+    dependencies=[Security(BEARER_AUTH)],
+    responses={**STEP_RESPONSES, 409: {"model": ErrorResponse}},
+)
+async def update_attribution_review(
+    request: Request,
+    wid: WorkspaceId,
+    run_id: RunId,
+    body: ReviewWrite,
+    access: AdminAccess,
+) -> AttributionReview:
+    """Restore one input or freeze the list and schedule its durable continuation."""
+    reviews = cast(AttributionReviewRepository, request.app.state.attribution_reviews)
+    result, job_id = await reviews.review(wid, run_id, _principal_id(request), body)
+    if job_id:
+        request.app.state.jobs.schedule(job_id)
+    return result
 
 
 def _run_not_found() -> AppError:

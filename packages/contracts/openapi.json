@@ -269,6 +269,30 @@
             "title": "Createdat",
             "type": "string"
           },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectid"
+          },
+          "evolutionObjectName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectname"
+          },
           "executionManifest": {
             "anyOf": [
               {
@@ -291,9 +315,31 @@
             ],
             "title": "Executionmanifesthash"
           },
+          "feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportFeedback"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "isCached": {
             "title": "Iscached",
             "type": "boolean"
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
           },
           "objectCommit": {
             "anyOf": [
@@ -369,6 +415,17 @@
               }
             ]
           },
+          "reportRevision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportrevision"
+          },
           "reportSchemaVersion": {
             "anyOf": [
               {
@@ -397,6 +454,17 @@
               }
             ],
             "title": "Runid"
+          },
+          "skillKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skillkey"
           },
           "triggerCompare": {
             "$ref": "#/components/schemas/AttributionTriggerCompare"
@@ -508,11 +576,35 @@
             "title": "Engine",
             "type": "string"
           },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectid"
+          },
           "manifestVersion": {
             "const": "attribution-execution/v1",
             "default": "attribution-execution/v1",
             "title": "Manifestversion",
             "type": "string"
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
           },
           "modelConfigFingerprint": {
             "maxLength": 128,
@@ -624,9 +716,45 @@
             "title": "Createdat",
             "type": "string"
           },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectid"
+          },
+          "evolutionObjectName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectname"
+          },
           "isCached": {
             "title": "Iscached",
             "type": "boolean"
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
           },
           "objectCommit": {
             "anyOf": [
@@ -770,6 +898,30 @@
             "default": 0.0,
             "title": "Evidencecoveragerate",
             "type": "number"
+          },
+          "evidenceSkipReasons": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Evidenceskipreasons",
+            "type": "object"
+          },
+          "evidenceSkipped": {
+            "default": 0,
+            "title": "Evidenceskipped",
+            "type": "integer"
+          },
+          "evidenceSkips": {
+            "items": {
+              "$ref": "#/components/schemas/AttributionSkippedCaseView"
+            },
+            "title": "Evidenceskips",
+            "type": "array"
+          },
+          "evidenceSkipsTruncated": {
+            "default": 0,
+            "title": "Evidenceskipstruncated",
+            "type": "integer"
           },
           "executor": {
             "title": "Executor",
@@ -1022,6 +1174,20 @@
             "title": "Cacheenabled",
             "type": "boolean"
           },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Evolution object id; the preferred identity input.",
+            "title": "Evolutionobjectid"
+          },
           "from": {
             "anyOf": [
               {
@@ -1055,6 +1221,7 @@
                 "type": "null"
               }
             ],
+            "description": "Deprecated alias for evolutionObjectId, kept for one release.",
             "title": "Targetid"
           },
           "targetName": {
@@ -1416,6 +1583,17 @@
               }
             ]
           },
+          "outputId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outputid"
+          },
           "schemaVersion": {
             "const": "probe-report/v2",
             "default": "probe-report/v2",
@@ -1458,6 +1636,41 @@
           "analysis"
         ],
         "title": "AttributionReportV2",
+        "type": "object"
+      },
+      "AttributionReview": {
+        "additionalProperties": false,
+        "properties": {
+          "excluded": {
+            "default": 0,
+            "title": "Excluded",
+            "type": "integer"
+          },
+          "included": {
+            "default": 0,
+            "title": "Included",
+            "type": "integer"
+          },
+          "phase": {
+            "enum": [
+              "preparing",
+              "review",
+              "frozen",
+              "empty"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "version": {
+            "default": 0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "phase"
+        ],
+        "title": "AttributionReview",
         "type": "object"
       },
       "AttributionRollbackWrite": {
@@ -1697,6 +1910,31 @@
           "enabled"
         ],
         "title": "AttributionSkillStateWrite",
+        "type": "object"
+      },
+      "AttributionSkippedCaseView": {
+        "additionalProperties": false,
+        "description": "One bounded reason why a case's evidence could not be fetched.",
+        "properties": {
+          "badCaseId": {
+            "title": "Badcaseid",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "badCaseId",
+          "reason",
+          "detail"
+        ],
+        "title": "AttributionSkippedCaseView",
         "type": "object"
       },
       "AttributionTargetRef": {
@@ -3142,6 +3380,7 @@
           "TARGET_NOT_FOUND",
           "TARGET_IN_USE",
           "TARGET_NOT_CONFIGURED",
+          "EVOLUTION_OBJECT_AMBIGUOUS",
           "TARGET_CONTENT_UNRESOLVED",
           "MEMBER_ALREADY_CONFIGURED",
           "NO_PROBES_MATCHED",
@@ -3334,6 +3573,16 @@
         "additionalProperties": false,
         "description": "One complete run-list card contract.",
         "properties": {
+          "attributionReview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttributionReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cacheEnabled": {
             "title": "Cacheenabled",
             "type": "boolean"
@@ -3395,6 +3644,28 @@
                 "type": "null"
               }
             ]
+          },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectid"
+          },
+          "evolutionObjectName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectname"
           },
           "final": {
             "anyOf": [
@@ -3601,6 +3872,16 @@
         "additionalProperties": false,
         "description": "Complete shell consumed by the seven-step run-detail page.",
         "properties": {
+          "attributionReview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttributionReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "attributionSkill": {
             "anyOf": [
               {
@@ -3700,6 +3981,28 @@
             ],
             "title": "Evalstatus",
             "type": "string"
+          },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectid"
+          },
+          "evolutionObjectName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectname"
           },
           "final": {
             "anyOf": [
@@ -3927,6 +4230,7 @@
               "potential_computed",
               "attribution_created",
               "attribution_reused",
+              "attribution_skipped",
               "workspace_prepared",
               "clusters_created",
               "ai_agent_call",
@@ -4382,6 +4686,17 @@
             "default": false,
             "title": "Matchbyname",
             "type": "boolean"
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
           },
           "name": {
             "title": "Name",
@@ -5360,6 +5675,262 @@
         "title": "EvolutionTargetWrite",
         "type": "object"
       },
+      "FeedbackNotes": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model",
+                  "prompt",
+                  "error",
+                  "flow",
+                  "context"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "comment": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Comment",
+            "type": "string"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "enum": [
+                  "attributed",
+                  "non_target",
+                  "inconclusive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "reasons": {
+            "items": {
+              "enum": [
+                "target_correct",
+                "evidence_sufficient",
+                "reasoning_clear",
+                "wrong_target",
+                "wrong_category",
+                "unsupported_evidence",
+                "faulty_reasoning"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "title": "FeedbackNotes",
+        "type": "object"
+      },
+      "FeedbackReceipt": {
+        "additionalProperties": false,
+        "description": "Personal feedback plus the outcome of an optional run-only change.",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model",
+                  "prompt",
+                  "error",
+                  "flow",
+                  "context"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "comment": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Comment",
+            "type": "string"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "enum": [
+                  "attributed",
+                  "non_target",
+                  "inconclusive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "inputChange": {
+            "anyOf": [
+              {
+                "enum": [
+                  "excluded",
+                  "locked"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputchange"
+          },
+          "reasons": {
+            "items": {
+              "enum": [
+                "target_correct",
+                "evidence_sufficient",
+                "reasoning_clear",
+                "wrong_target",
+                "wrong_category",
+                "unsupported_evidence",
+                "faulty_reasoning"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "title": "Reasons",
+            "type": "array"
+          },
+          "version": {
+            "default": 0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "vote": {
+            "anyOf": [
+              {
+                "enum": [
+                  "up",
+                  "down"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vote"
+          }
+        },
+        "title": "FeedbackReceipt",
+        "type": "object"
+      },
+      "FeedbackWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "vote",
+              "annotate",
+              "withdraw"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "attributionId": {
+            "minLength": 1,
+            "title": "Attributionid",
+            "type": "string"
+          },
+          "badCaseId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Badcaseid",
+            "type": "string"
+          },
+          "exclude": {
+            "default": false,
+            "title": "Exclude",
+            "type": "boolean"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackNotes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reportRevision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Reportrevision",
+            "type": "string"
+          },
+          "reviewVersion": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewversion"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runid"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "vote": {
+            "enum": [
+              "up",
+              "down"
+            ],
+            "title": "Vote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "badCaseId",
+          "attributionId",
+          "reportRevision",
+          "action",
+          "vote",
+          "version"
+        ],
+        "title": "FeedbackWrite",
+        "type": "object"
+      },
       "GoldenExpected": {
         "additionalProperties": false,
         "description": "Expected semantic outcome and verifiable evidence constraints.",
@@ -6171,6 +6742,20 @@
         "additionalProperties": false,
         "description": "Potential stage condition: pagination plus the optional policy.",
         "properties": {
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Evolution object id; the preferred identity input.",
+            "title": "Evolutionobjectid"
+          },
           "from": {
             "anyOf": [
               {
@@ -6217,6 +6802,7 @@
                 "type": "null"
               }
             ],
+            "description": "Deprecated alias for evolutionObjectId, kept for one release.",
             "title": "Targetid"
           },
           "targetName": {
@@ -6595,6 +7181,20 @@
             ],
             "title": "Eval"
           },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Evolution object id; the preferred identity input.",
+            "title": "Evolutionobjectid"
+          },
           "from": {
             "anyOf": [
               {
@@ -6646,6 +7246,17 @@
               }
             ]
           },
+          "reviewBeforeClustering": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewbeforeclustering"
+          },
           "targetId": {
             "anyOf": [
               {
@@ -6657,6 +7268,7 @@
                 "type": "null"
               }
             ],
+            "description": "Deprecated alias for evolutionObjectId, kept for one release.",
             "title": "Targetid"
           },
           "targetName": {
@@ -7028,6 +7640,126 @@
           "rootIds"
         ],
         "title": "ReplayTriggerRequest",
+        "type": "object"
+      },
+      "ReportFeedback": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model",
+                  "prompt",
+                  "error",
+                  "flow",
+                  "context"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "comment": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Comment",
+            "type": "string"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "enum": [
+                  "attributed",
+                  "non_target",
+                  "inconclusive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "reasons": {
+            "items": {
+              "enum": [
+                "target_correct",
+                "evidence_sufficient",
+                "reasoning_clear",
+                "wrong_target",
+                "wrong_category",
+                "unsupported_evidence",
+                "faulty_reasoning"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "title": "Reasons",
+            "type": "array"
+          },
+          "version": {
+            "default": 0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "vote": {
+            "anyOf": [
+              {
+                "enum": [
+                  "up",
+                  "down"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vote"
+          }
+        },
+        "title": "ReportFeedback",
+        "type": "object"
+      },
+      "ReviewWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "confirm",
+              "restore"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "reportRevision": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportrevision"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "version"
+        ],
+        "title": "ReviewWrite",
         "type": "object"
       },
       "RunAccepted": {
@@ -7979,6 +8711,20 @@
         "additionalProperties": false,
         "description": "Session stage condition with 4 rows per page.",
         "properties": {
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Evolution object id; the preferred identity input.",
+            "title": "Evolutionobjectid"
+          },
           "from": {
             "anyOf": [
               {
@@ -8015,6 +8761,7 @@
                 "type": "null"
               }
             ],
+            "description": "Deprecated alias for evolutionObjectId, kept for one release.",
             "title": "Targetid"
           },
           "targetName": {
@@ -8480,6 +9227,33 @@
         "title": "SourceCount",
         "type": "object"
       },
+      "SourceLabelCount": {
+        "additionalProperties": false,
+        "description": "One selectable report label and how many reports carry it.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          }
+        },
+        "required": [
+          "label",
+          "count"
+        ],
+        "title": "SourceLabelCount",
+        "type": "object"
+      },
       "SourceListResponse": {
         "additionalProperties": false,
         "description": "Source distribution ordered by total descending, then object name.",
@@ -8554,6 +9328,13 @@
             "title": "Items",
             "type": "array"
           },
+          "labelCounts": {
+            "items": {
+              "$ref": "#/components/schemas/SourceLabelCount"
+            },
+            "title": "Labelcounts",
+            "type": "array"
+          },
           "labels": {
             "items": {
               "anyOf": [
@@ -8580,6 +9361,7 @@
         "required": [
           "items",
           "labels",
+          "labelCounts",
           "total",
           "sourceTotal"
         ],
@@ -8627,6 +9409,7 @@
       },
       "SourceRule": {
         "additionalProperties": false,
+        "description": "One target-owned candidate source rule.\n\n``labels=None`` keeps every label (including unlabelled), so policies\nwritten before the field existed keep their behavior. An explicit list\nnarrows the rule to those exact labels; ``None`` elements mean unlabelled.\nAn empty list is rejected because it would match nothing and is never a\nmeaningful saved rule.",
         "properties": {
           "kind": {
             "enum": [
@@ -8635,6 +9418,28 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Labels"
           },
           "name": {
             "maxLength": 128,
@@ -8678,6 +9483,16 @@
         "additionalProperties": false,
         "description": "Attribution summary plus one row per included case.",
         "properties": {
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttributionReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/StepAttributionRow"
@@ -8757,9 +9572,90 @@
             "title": "Description",
             "type": "string"
           },
+          "excluded": {
+            "default": false,
+            "title": "Excluded",
+            "type": "boolean"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportFeedback"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
+          "memberName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Membername"
+          },
+          "objectName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objectname"
+          },
+          "objectVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objectversion"
+          },
+          "reportRevision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportrevision"
+          },
           "sessionId": {
             "title": "Sessionid",
             "type": "string"
+          },
+          "skillKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skillkey"
           },
           "source": {
             "enum": [
@@ -9270,6 +10166,17 @@
             "title": "Hitreason",
             "type": "string"
           },
+          "memberId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
           "objectName": {
             "title": "Objectname",
             "type": "string"
@@ -9354,6 +10261,17 @@
           "cacheEnabled": {
             "title": "Cacheenabled",
             "type": "boolean"
+          },
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evolutionobjectid"
           },
           "from": {
             "anyOf": [
@@ -9481,6 +10399,17 @@
         "additionalProperties": false,
         "description": "One member shown by the selection step.",
         "properties": {
+          "memberId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
           "objectName": {
             "title": "Objectname",
             "type": "string"
@@ -10108,6 +11037,19 @@
             "title": "Createdat",
             "type": "string"
           },
+          "memberId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The evolution object member that matched the case; legacy members are null.",
+            "title": "Memberid"
+          },
           "objectName": {
             "maxLength": 128,
             "minLength": 1,
@@ -10146,6 +11088,19 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "targetId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The evolution object id this case belongs to.",
+            "title": "Targetid"
           },
           "title": {
             "title": "Title",
@@ -15908,6 +16863,96 @@
         ]
       }
     },
+    "/api/workspaces/{wid}/attribution-feedback": {
+      "put": {
+        "description": "Save this viewer's judgment on the exact workspace report version.",
+        "operationId": "write_attribution_feedback_api_workspaces__wid__attribution_feedback_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wid",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "minLength": 1,
+              "title": "Wid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Write Attribution Feedback",
+        "tags": [
+          "problems"
+        ]
+      }
+    },
     "/api/workspaces/{wid}/attribution-skill-packages": {
       "get": {
         "description": "List the built-in package and workspace uploads.",
@@ -17198,6 +18243,23 @@
               "minLength": 1,
               "title": "Attributionid",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
             }
           }
         ],
@@ -19974,6 +21036,117 @@
         ]
       }
     },
+    "/api/workspaces/{wid}/evolution/runs/{run_id}/attribution-review": {
+      "post": {
+        "description": "Restore one input or freeze the list and schedule its durable continuation.",
+        "operationId": "update_attribution_review_api_workspaces__wid__evolution_runs__run_id__attribution_review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wid",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "minLength": 1,
+              "title": "Wid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "minLength": 1,
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttributionReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Password change is required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Run is unknown, out of workspace, or step not reached"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Update Attribution Review",
+        "tags": [
+          "workspace-evolution"
+        ]
+      }
+    },
     "/api/workspaces/{wid}/evolution/runs/{run_id}/cancel": {
       "post": {
         "description": "Permanently cancel a blocked run and retain its history.",
@@ -20212,7 +21385,7 @@
     },
     "/api/workspaces/{wid}/evolution/runs/{run_id}/pause": {
       "post": {
-        "description": "Request a cooperative pause at the next durable checkpoint.",
+        "description": "Cancel the in-flight job and acknowledge pause after its cleanup.",
         "operationId": "pause_run_api_workspaces__wid__evolution_runs__run_id__pause_post",
         "parameters": [
           {

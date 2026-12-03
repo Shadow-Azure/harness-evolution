@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import re
+from dataclasses import asdict
+from datetime import datetime
 from typing import Literal, cast
 
+from app.db.crud.attribution_reviews import AttributionReviewRepository, archived_record
 from app.db.crud.attributions import (
     AttributionRecord,
     AttributionRepository,
@@ -12,6 +15,7 @@ from app.db.crud.attributions import (
 )
 from app.db.crud.problems import ProblemRepository
 from app.db.crud.read_scope import WorkspaceReadScope
+from app.db.crud.report_snapshots import revision_of
 from app.errors import AppError, ErrorCode
 from app.service.bad_cases.attribution_schemas import (
     AttributionCategory,
@@ -44,10 +48,12 @@ class AttributionReadService:
         self,
         attributions: AttributionRepository,
         problems: ProblemRepository,
+        reviews: AttributionReviewRepository | None = None,
     ) -> None:
         """Bind the read service to its attribution and case-visibility reads."""
         self._attributions = attributions
         self._problems = problems
+        self._reviews = reviews
 
     async def page(
         self,
@@ -58,11 +64,12 @@ class AttributionReadService:
     ) -> AttributionPage:
         """Return one newest-first page after validating case ownership."""
         await self._require_case(case_id, scope)
-        total = await self._attributions.count_links(case_id)
+        total = await self._attributions.count_links(case_id, workspace_id=scope.workspace_id)
         rows = await self._attributions.list_attributions(
             case_id,
             offset=(page - 1) * page_size,
             limit=page_size,
+            workspace_id=scope.workspace_id,
         )
         return AttributionPage(
             items=[self._item(row) for row in rows],
@@ -76,18 +83,55 @@ class AttributionReadService:
         case_id: str,
         attribution_id: str,
         scope: WorkspaceReadScope,
+        *,
+        revision: str | None = None,
+        viewer: str | None = None,
     ) -> AttributionDetail:
         """Return one attribution only while it is linked to the requested case."""
         await self._require_case(case_id, scope)
         record = await self._attributions.get_attribution(case_id, attribution_id)
-        if record is None:
+        if record is None or (scope.workspace_id and record.workspace_id != scope.workspace_id):
             raise AppError(
                 status_code=404,
                 code=ErrorCode.ATTRIBUTION_NOT_FOUND,
                 message="attribution not found for this bad case",
             )
-        candidate = await self._attributions.latest_candidate_trigger(attribution_id)
-        return self._detail(record, candidate)
+        candidate: CandidateTriggerRecord | None
+        current = revision_of(asdict(record))
+        snapshot = (
+            await self._reviews.lookup(record.workspace_id, case_id, attribution_id, revision)
+            if revision and self._reviews
+            else None
+        )
+        if revision and revision != current and not snapshot:
+            raise AppError(
+                status_code=404, code=ErrorCode.ATTRIBUTION_NOT_FOUND, message="报告版本不存在"
+            )
+        if snapshot is not None and revision:
+            record = archived_record(snapshot["record"])
+            evidence = snapshot["context"].get("candidate") or {}
+            origin = snapshot["context"].get("origin") or {}
+            object_time = evidence.get("object_trigger_at") or origin.get("objectTriggerAt")
+            case_time = evidence.get("case_trigger_at") or origin.get("caseTriggerAt")
+            candidate = CandidateTriggerRecord(
+                order_state=evidence.get("order_state") or origin.get("orderState") or "unknown",
+                object_trigger_at=datetime.fromisoformat(object_time) if object_time else None,
+                case_trigger_at=datetime.fromisoformat(case_time) if case_time else None,
+                object_trigger_tree_index=evidence.get("object_tree_index"),
+                case_trigger_tree_index=evidence.get("case_tree_index"),
+                object_trigger_event_index=evidence.get("object_trigger_event_index"),
+                case_trigger_event_index=evidence.get("case_trigger_event_index"),
+            )
+            current = revision
+        else:
+            candidate = await self._attributions.latest_candidate_trigger(
+                attribution_id, case_id=case_id, workspace_id=record.workspace_id
+            )
+        detail = self._detail(record, candidate)
+        detail.report_revision = current
+        if self._reviews and viewer:
+            detail.feedback = (await self._reviews.personal(viewer, [current])).get(current)
+        return detail
 
     async def _require_case(self, case_id: str, scope: WorkspaceReadScope) -> None:
         """Reject an unknown or out-of-workspace case before any attribution read."""
@@ -103,6 +147,9 @@ class AttributionReadService:
         return AttributionItem(
             attribution_id=record.probe_id,
             bad_case_id=record.bad_case_id,
+            evolution_object_id=record.evolution_object_id,
+            member_id=record.member_id,
+            evolution_object_name=record.evolution_object_name,
             object_type=cast(AttributionObjectType, record.probe_type),
             object_name=record.probe_object,
             object_version=record.object_version,
@@ -129,6 +176,7 @@ class AttributionReadService:
         version_state: VersionState = "exact" if record.object_version is not None else "unknown"
         return AttributionDetail(
             **item.model_dump(),
+            skill_key=record.attribution_skill_name,
             reason=record.probe_description,
             reasoning=record.probe_analysis,
             policy_version=record.policy_version,

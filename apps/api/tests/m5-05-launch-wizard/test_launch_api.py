@@ -850,11 +850,11 @@ async def test_unbound_production_target_computes_cache_misses_and_reuses_them(
         assert history.items[0].observation.created == summary["fresh"]
 
 
-async def test_prepare_joins_paused_attribution_and_resumes_only_missing_cases(
+async def test_prepare_pauses_attribution_and_resumes_missing_cases_with_one_redo(
     launch_api: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Pause finishes the in-flight case, prevents new calls, and resumes its missing tail."""
+    """Pause cancels the in-flight case; resume redoes it once and fills the tail."""
     started = asyncio.Event()
     release = asyncio.Event()
     calls: list[str] = []
@@ -889,6 +889,7 @@ async def test_prepare_joins_paused_attribution_and_resumes_only_missing_cases(
     yielded = await app.state.jobs.wait(result.json()["jobId"])
     assert yielded.result["yielded"] is True
     assert len(calls) == 1
+    first = calls[0]
     resumed = await launch_api.post(f"{path}/resume")
     assert resumed.status_code == 200, resumed.text
     async with asyncio.timeout(10):
@@ -898,7 +899,132 @@ async def test_prepare_joins_paused_attribution_and_resumes_only_missing_cases(
                 break
             await asyncio.sleep(0.05)
     assert len(calls) > 1
-    assert len(set(calls)) == len(calls)
+    # The cancelled case has no persisted probe, so exactly one redo is expected;
+    # every other candidate is attributed once.
+    assert calls.count(first) == 2
+    assert len(calls) == len(set(calls)) + 1
+
+
+@pytest.mark.parametrize("empty", [True, False])
+async def test_reviewed_run_persists_feedback_then_freezes_cluster_inputs(
+    launch_api: httpx.AsyncClient,
+    empty: bool,
+) -> None:
+    """Exercise launch, both review surfaces, real preparation and the shared input lock."""
+    from app.db.models.feedback import events
+
+    app = _app_of(launch_api)
+    workspace = "/api/workspaces/ws-default"
+    endpoint = "runs" if empty else "cluster-previews"
+    launched = await launch_api.post(
+        f"{workspace}/evolution/{endpoint}",
+        json=_query_body(mode="full" if empty else "cluster_only", reviewBeforeClustering=True),
+    )
+    assert launched.status_code == 202, launched.text
+    accepted = launched.json()
+    run_id = accepted["runId"]
+    base = f"{workspace}/evolution/runs/{run_id}"
+    first = await app.state.jobs.wait(accepted["jobId"])
+    assert first.result and first.result.get("yielded"), first.error
+
+    async def step() -> dict[str, Any]:
+        response = await launch_api.get(f"{base}/steps/attribution")
+        assert response.status_code == 200, response.text
+        return cast(dict[str, Any], response.json()["payload"])
+
+    state = await step()
+    assert state["review"]["phase"] == "review"
+    rows = [row for row in state["rows"] if row["conclusion"] == "attributed"]
+    assert rows and len(rows) == state["review"]["included"]
+    version = state["review"]["version"]
+    feedback_path = f"{workspace}/attribution-feedback"
+    for row in rows if empty else rows[:1]:
+        body = dict(
+            badCaseId=row["badCaseId"],
+            attributionId=row["attributionId"],
+            reportRevision=row["reportRevision"],
+            action="vote",
+            vote="down",
+            version=0,
+            runId=run_id,
+        )
+        response = await launch_api.put(feedback_path, json=body)
+        assert response.status_code == 200, response.text
+        duplicate = await launch_api.put(feedback_path, json=body)
+        assert duplicate.json()["version"] == response.json()["version"] == 1
+        report = await launch_api.get(
+            f"{workspace}/bad-cases/{row['badCaseId']}/attributions/{row['attributionId']}",
+            params={"revision": row["reportRevision"]},
+        )
+        assert report.json()["feedback"]["vote"] == "down", report.text
+        correction = {
+            **body,
+            "action": "annotate",
+            "version": 1,
+            "exclude": True,
+            "reviewVersion": version,
+            "notes": {
+                "reasons": ["unsupported_evidence"],
+                "expected": "inconclusive",
+                "comment": "trace 14",
+            },
+        }
+        saved = await launch_api.put(feedback_path, json=correction)
+        assert saved.status_code == 200 and saved.json()["inputChange"] == "excluded", saved.text
+        retried = await launch_api.put(feedback_path, json=correction)
+        assert retried.json() == saved.json()
+        version += 1
+    state = await step()
+    assert state["review"]["version"] == version
+    assert sum(row["excluded"] for row in state["rows"]) == (len(rows) if empty else 1)
+    if not empty:
+        restored = await launch_api.post(
+            f"{base}/attribution-review",
+            json={
+                "action": "restore",
+                "reportRevision": body["reportRevision"],
+                "version": version,
+            },
+        )
+        assert restored.status_code == 200, restored.text
+        version = restored.json()["version"]
+    confirmed = await launch_api.post(
+        f"{base}/attribution-review", json={"action": "confirm", "version": version}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["phase"] == ("empty" if empty else "frozen")
+    repeated = await launch_api.post(
+        f"{base}/attribution-review", json={"action": "confirm", "version": version}
+    )
+    assert repeated.json() == confirmed.json()
+    await app.state.attribution_reviews.open_review("ws-default", run_id, stats=state)
+    # A duplicate prepare dispatch cannot reopen the confirmed list.
+    assert (await step())["review"] == confirmed.json()
+    # A drawer opened before confirmation can still save its annotation.
+    correction.update(version=2, notes={"comment": "late note"})
+    late = await launch_api.put(feedback_path, json=correction)
+    assert late.status_code == 200 and late.json()["inputChange"] == "locked", late.text
+    assert (await step())["review"] == confirmed.json()
+    async with app.state.database.session() as session:
+        history = (
+            (
+                await session.execute(
+                    select(events.c.detail).where(
+                        events.c.run_id == run_id, events.c.action == "confirm"
+                    )
+                )
+            )
+            .scalars()
+            .one()
+        )
+    if empty:
+        assert history["members"] == [] and history["jobId"] is None
+        assert (await launch_api.get(f"{base}/steps/clusters")).json()["payload"]["clusters"] == []
+    else:
+        followup = await app.state.jobs.wait(history["jobId"])
+        assert followup.status == "completed", followup.error
+        clustered = await launch_api.get(f"{base}/steps/clusters")
+        assert clustered.json()["payload"]["clusters"]
 
 
 async def test_start_run_accepts_and_snapshots_query(
@@ -941,7 +1067,7 @@ async def test_start_run_accepts_and_snapshots_query(
     assert row["branch_name"].startswith("evo/")
     assert row["base_commit"] == "a" * 40
     assert row["progress_unit"] == 5
-    assert row["target_config_id"] == "target-enabled"
+    assert row["evolution_object_id"] == "target-enabled"
     assert row["target_name"] == "deep-research"
     assert row["target_version"] == "v2.0.0"
     assert row["repo_url"] == "https://git.example.com/agent-skills.git"
@@ -1635,3 +1761,117 @@ async def test_launch_by_target_id_snapshots_every_member(
         "skills/deep-research",
         "skills/reported-object",
     ]
+
+
+async def _insert_second_object_sharing_member(app: Any) -> Any:
+    """Insert one enabled evolution object that reuses the deep-research member."""
+    from app.db.crud.evolution_targets import EvolutionTargetRepository
+
+    repository = EvolutionTargetRepository(app.state.database)
+    return await repository.insert(
+        {
+            "workspace_id": "ws-default",
+            "repo_url": "https://git.example.com/agent-skills.git",
+            "default_ref": "v2.0.0",
+            "validation_project_id": "val-shared",
+            "test_project_id": "test-shared",
+            "primary_metric_key": "resolved_rate",
+            "enabled": True,
+            "attribution_package_id": None,
+            "object_type": "skill",
+            "object_name": "deep-research",
+            "sub_dir": "skills/deep-research",
+            "members": [
+                {
+                    "object_type": "skill",
+                    "object_name": "deep-research",
+                    "sub_dir": "skills/deep-research",
+                },
+            ],
+        },
+    )
+
+
+async def test_launch_by_evolution_object_id_keeps_two_objects_separate(
+    launch_api: httpx.AsyncClient,
+) -> None:
+    """The same member can launch two runs owned by two evolution objects."""
+    from sqlalchemy import select
+
+    from app.db.models.evolution import evolution_runs
+
+    app = _app_of(launch_api)
+    second = await _insert_second_object_sharing_member(app)
+    body = _query_body(cacheEnabled=False)
+    body.pop("targetType")
+    body.pop("targetName")
+
+    first_response = await launch_api.post(
+        "/api/evolution/runs",
+        json={**body, "evolutionObjectId": "target-enabled"},
+    )
+    second_response = await launch_api.post(
+        "/api/evolution/runs",
+        json={**body, "evolutionObjectId": second.id},
+    )
+
+    assert first_response.status_code == 202
+    assert second_response.status_code == 202
+    run_ids = [first_response.json()["runId"], second_response.json()["runId"]]
+    await app.state.jobs.wait(first_response.json()["jobId"])
+    await app.state.jobs.wait(second_response.json()["jobId"])
+    async with app.state.database.session() as session:
+        rows = (
+            (
+                await session.execute(
+                    select(evolution_runs.c.id, evolution_runs.c.evolution_object_id).where(
+                        evolution_runs.c.id.in_(run_ids),
+                    ),
+                )
+            )
+            .mappings()
+            .all()
+        )
+    assert {row["evolution_object_id"] for row in rows} == {"target-enabled", second.id}
+
+    listing = await launch_api.get("/api/evolution/runs")
+    cards = {
+        card["runId"]: card for group in ("running", "history") for card in listing.json()[group]
+    }
+    assert cards[run_ids[0]]["evolutionObjectId"] == "target-enabled"
+    assert cards[run_ids[1]]["evolutionObjectId"] == second.id
+    assert cards[run_ids[1]]["target"]["memberId"] is not None
+
+
+async def test_legacy_object_path_reports_ambiguity_for_shared_member(
+    launch_api: httpx.AsyncClient,
+) -> None:
+    """A legacy type/name launch with two enabled matches returns 409, not the first."""
+    app = _app_of(launch_api)
+    second = await _insert_second_object_sharing_member(app)
+
+    response = await launch_api.post("/api/evolution/runs", json=_query_body())
+
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "EVOLUTION_OBJECT_AMBIGUOUS"
+    assert {item["id"] for item in error["details"]["candidates"]} == {
+        "target-enabled",
+        second.id,
+    }
+
+
+async def test_legacy_target_id_alias_still_resolves_one_object(
+    launch_api: httpx.AsyncClient,
+) -> None:
+    """The deprecated targetId input keeps working for one release."""
+    app = _app_of(launch_api)
+    body = _query_body(cacheEnabled=False)
+    body.pop("targetType")
+    body.pop("targetName")
+    body["targetId"] = "target-enabled"
+
+    response = await launch_api.post("/api/evolution/runs", json=body)
+
+    assert response.status_code == 202
+    await app.state.jobs.wait(response.json()["jobId"])

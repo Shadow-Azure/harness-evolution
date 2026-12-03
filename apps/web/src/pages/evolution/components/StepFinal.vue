@@ -5,6 +5,7 @@ import { computed } from "vue";
 const props = defineProps<{
   step: EvolutionStepFinal;
   targetVersion: string;
+  emptyReview?: boolean;
   pushStatus?: string;
   pushedAt?: string | null;
 }>();
@@ -92,7 +93,13 @@ const degraded = computed(() => props.step.payload.degraded === true);
       第 7 步 · 测试集终评
       <span class="sub">全部迭代完成后的最终结果</span>
     </h3>
-    <template v-if="step.payload.verdict !== null">
+    <p
+      v-if="emptyReview"
+      class="waiting"
+    >
+      人工复核已确认空名单，本次运行结束。聚类与迭代均为 0。
+    </p>
+    <template v-else-if="step.payload.verdict !== null">
       <div
         class="verdict"
         :class="step.payload.verdict && !degraded ? 'ok' : 'no'"

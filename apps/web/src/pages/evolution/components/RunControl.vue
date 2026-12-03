@@ -12,6 +12,7 @@ const props = defineProps<{
   wid: string;
   run: EvolutionRunControl;
   canManage: boolean;
+  operationLabel?: string | null;
 }>();
 const queryClient = useQueryClient();
 const pending = ref(false);
@@ -85,7 +86,7 @@ async function cancelRun(): Promise<void> {
       class="control-note"
       role="status"
     >
-      暂停中 · 等待当前操作结束
+      暂停中 · 正在中断：{{ operationLabel || '当前操作' }}…
     </span>
     <span
       v-else-if="control.controlState === 'paused'"

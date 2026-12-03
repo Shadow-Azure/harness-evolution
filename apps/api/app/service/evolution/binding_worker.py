@@ -126,7 +126,11 @@ class BindingWorker:
             stored = stored_by_key.get((member.object_type, member.object_name))
             member_definition = member.definition or (definition if member is members[0] else None)
             if stored is not None and stored.get("revision"):
-                member_snapshot = {**stored, "match_by_name": member.match_by_name}
+                member_snapshot = {
+                    **stored,
+                    "match_by_name": member.match_by_name,
+                    "member_id": member.id or None,
+                }
                 if bool(stored.get("match_by_name", False)) != member.match_by_name:
                     changed = True
                 member_snapshots.append(member_snapshot)
@@ -149,6 +153,7 @@ class BindingWorker:
                     "version": version,
                     "revision": revision,
                     "match_by_name": member.match_by_name,
+                    "member_id": member.id or None,
                     "definition": member_definition,
                 },
             )
@@ -169,6 +174,7 @@ class BindingWorker:
                 target_version=str(item["version"]),
                 target_revision=str(item["revision"]),
                 match_by_name=member.match_by_name,
+                member_id=member.id or None,
             )
             for member, item in zip(members, member_snapshots, strict=True)
         )
@@ -182,6 +188,7 @@ class BindingWorker:
             claim.cutoff,
             targets=targets,
             candidate_policy=CandidatePolicy.model_validate(target.candidate_policy or {}),
+            evolution_object_id=target.id,
         )
         association = await self.matcher.associated_sessions(condition)
         if association.pending:
@@ -219,9 +226,11 @@ class BindingWorker:
                     target_revision=str(item["revision"]),
                     sub_dir=member.sub_dir,
                     definition=_definition_ref(item.get("definition")),
+                    member_id=member.id or None,
                 )
                 for member, item in zip(members, member_snapshots, strict=True)
             ),
+            evolution_object_id=target.id,
         )
 
         async def renew(_: AttributionRunProgress) -> None:

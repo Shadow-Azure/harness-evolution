@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/notes/implemented/feature/2026-12-02-candidate-source-label-multi.md
+2026-12-02-candidate-source-label-multi.md: 97f1d813cc77c839b003c5baeb03d651c17b372a
+2026-12-02-candidate-source-label-multi.en.md: 212327aea7f881cb16e4867c26e940c045c93dca

@@ -612,7 +612,7 @@ erDiagram
 | `attribution_engine` | `VARCHAR(64)` NOT NULL | 创建 run 时的归因引擎标识；参与缓存键，后续全局配置变更不影响历史 run |
 | `engine_key` | `VARCHAR(64)` | 执行引擎选择键，默认 = `mode`；决定该 run 由哪个 `EvolutionEngine` 子类执行（[07 §5.4](07-backend-implementation.md)）；创建时固化 |
 | `eval_config` | JSON | 评测接入配置快照：provider 选择、`validationProjectId`/`testProjectId`/`primaryMetricKey`/`subDir`，以及创建时传入的 `baseUrl`/`apiKeyRef`；密钥值不落库，只存 env 引用名（[07 §5.7](07-backend-implementation.md)） |
-| `target_config_id` | `VARCHAR(36)` | FK → `evolution_targets.id` |
+| `evolution_object_id` | `VARCHAR(36)` | FK → `evolution_targets.id` |
 | `target_type` | `VARCHAR(16)` | `skill` / `agent` / `knowledge`（来自 run 创建时选择的目标，字段名沿用 V1；knowledge 目前仅 API 启动） |
 | `target_name` | `VARCHAR(128)` | 目标名（字段名沿用 V1，不再表示 probe 来源） |
 | `target_version` | `VARCHAR(96)` | 本次使用的 tag/版本；决定 checkout 的基线；96 容纳 skill/agent tag 与 knowledge 的 71 字符 digest revision |
@@ -646,7 +646,7 @@ erDiagram
 | `created_by` | `VARCHAR(36)` NULL | FK → `users.id` |
 | `created_at` / `finished_at` | DATETIME | — |
 
-索引：`INDEX(created_at DESC)`、`INDEX(status)`、`INDEX(push_status)`、`INDEX(status, next_retry_at)`、`INDEX(target_type, target_name, target_version)`、`INDEX(target_config_id)`、`INDEX(workspace_id, created_at DESC)`。
+索引：`INDEX(created_at DESC)`、`INDEX(status)`、`INDEX(push_status)`、`INDEX(status, next_retry_at)`、`INDEX(target_type, target_name, target_version)`、`INDEX(evolution_object_id)`、`INDEX(workspace_id, created_at DESC)`。
 
 > `repo_url` 指向**被进化对象（skill/agent）所在的 git 仓库**，不是自进化服务代码仓。一次 run 的仓库生命周期：clone 到 `repo_path` 缓存 → 复制到独立 `workspace_path` → checkout `target_version`（解析 `base_commit`）→ 建 `branch_name` → 每轮从 run 分支拉 `candidate_ref`、应用 `patch`、commit、push → 外部评测 → 接纳后 fast-forward run 分支、拒绝删除 candidate ref。仓库记录代码/分支/commit，`evolution_rounds` / `evolution_run_events` 记录过程与评测/接纳结果；后端只做 git 操作，不执行仓库里的脚本，评测由外部 gateway 完成。
 > `repo_url`、`sub_dir`、`push_repo_url` 都是创建 run 时或 prepare 时的快照；`push_repo_url` 由 provider 从 `repo_url` 自动派生，eval 复用，保证 push 与 eval 同一个可 fetch 的仓。target 不新增 push/eval 字段；凭据只来自部署级 env，不落库。`validation_project_id` / `test_project_id` 采用同一快照语义。

@@ -220,6 +220,7 @@ async function launchFullRun(): Promise<void> {
   launchError.value = "";
   try {
     const accepted = await startEvolutionRun(workspaceId.value, {
+      evolutionObjectId: condition.evolutionObjectId ?? undefined,
       targetType: condition.targetType,
       targetName: condition.targetName,
       targetVersion: condition.targetVersion,
@@ -309,6 +310,7 @@ function backToList(): void {
           :wid="workspaceId"
           :run="run"
           :can-manage="canManage"
+          :operation-label="run.progress.stageLabel"
         />
       </header>
 

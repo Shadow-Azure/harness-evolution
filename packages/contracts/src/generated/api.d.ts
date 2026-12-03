@@ -1010,6 +1010,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workspaces/{wid}/attribution-feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Write Attribution Feedback
+         * @description Save this viewer's judgment on the exact workspace report version.
+         */
+        put: operations["write_attribution_feedback_api_workspaces__wid__attribution_feedback_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workspaces/{wid}/attribution-skill-packages": {
         parameters: {
             query?: never;
@@ -1667,6 +1687,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workspaces/{wid}/evolution/runs/{run_id}/attribution-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update Attribution Review
+         * @description Restore one input or freeze the list and schedule its durable continuation.
+         */
+        post: operations["update_attribution_review_api_workspaces__wid__evolution_runs__run_id__attribution_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workspaces/{wid}/evolution/runs/{run_id}/cancel": {
         parameters: {
             query?: never;
@@ -1718,7 +1758,7 @@ export interface paths {
         put?: never;
         /**
          * Pause Run
-         * @description Request a cooperative pause at the next durable checkpoint.
+         * @description Cancel the in-flight job and acknowledge pause after its cleanup.
          */
         post: operations["pause_run_api_workspaces__wid__evolution_runs__run_id__pause_post"];
         delete?: never;
@@ -2345,11 +2385,18 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+            /** Evolutionobjectid */
+            evolutionObjectId?: string | null;
+            /** Evolutionobjectname */
+            evolutionObjectName?: string | null;
             executionManifest?: components["schemas"]["AttributionExecutionManifest"] | null;
             /** Executionmanifesthash */
             executionManifestHash?: string | null;
+            feedback?: components["schemas"]["ReportFeedback"] | null;
             /** Iscached */
             isCached: boolean;
+            /** Memberid */
+            memberId?: string | null;
             /** Objectcommit */
             objectCommit?: string | null;
             /** Objectname */
@@ -2370,12 +2417,16 @@ export interface components {
             /** Reasoning */
             reasoning: string;
             report?: components["schemas"]["AttributionReportV2"] | null;
+            /** Reportrevision */
+            reportRevision?: string | null;
             /** Reportschemaversion */
             reportSchemaVersion?: string | null;
             /** Reusedcount */
             reusedCount: number;
             /** Runid */
             runId?: string | null;
+            /** Skillkey */
+            skillKey?: string | null;
             triggerCompare: components["schemas"]["AttributionTriggerCompare"];
             /**
              * Updatedat
@@ -2412,12 +2463,16 @@ export interface components {
             contextSnapshotHash: string;
             /** Engine */
             engine: string;
+            /** Evolutionobjectid */
+            evolutionObjectId?: string | null;
             /**
              * Manifestversion
              * @default attribution-execution/v1
              * @constant
              */
             manifestVersion: "attribution-execution/v1";
+            /** Memberid */
+            memberId?: string | null;
             /** Modelconfigfingerprint */
             modelConfigFingerprint: string;
             /**
@@ -2466,8 +2521,14 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+            /** Evolutionobjectid */
+            evolutionObjectId?: string | null;
+            /** Evolutionobjectname */
+            evolutionObjectName?: string | null;
             /** Iscached */
             isCached: boolean;
+            /** Memberid */
+            memberId?: string | null;
             /** Objectcommit */
             objectCommit?: string | null;
             /** Objectname */
@@ -2526,6 +2587,22 @@ export interface components {
              * @default 0
              */
             evidenceCoverageRate: number;
+            /** Evidenceskipreasons */
+            evidenceSkipReasons?: {
+                [key: string]: number;
+            };
+            /**
+             * Evidenceskipped
+             * @default 0
+             */
+            evidenceSkipped: number;
+            /** Evidenceskips */
+            evidenceSkips?: components["schemas"]["AttributionSkippedCaseView"][];
+            /**
+             * Evidenceskipstruncated
+             * @default 0
+             */
+            evidenceSkipsTruncated: number;
             /** Executor */
             executor: string;
             /**
@@ -2640,10 +2717,18 @@ export interface components {
              * @default true
              */
             cacheEnabled: boolean;
+            /**
+             * Evolutionobjectid
+             * @description Evolution object id; the preferred identity input.
+             */
+            evolutionObjectId?: string | null;
             /** From */
             from?: string | null;
             policy?: components["schemas"]["PotentialPolicy"] | null;
-            /** Targetid */
+            /**
+             * Targetid
+             * @description Deprecated alias for evolutionObjectId, kept for one release.
+             */
             targetId?: string | null;
             /** Targetname */
             targetName?: string | null;
@@ -2775,6 +2860,8 @@ export interface components {
             /** Evidence */
             evidence?: components["schemas"]["AttributionEvidence"][];
             introductionPoint?: components["schemas"]["AttributionPoint"] | null;
+            /** Outputid */
+            outputId?: string | null;
             /**
              * Schemaversion
              * @default probe-report/v2
@@ -2790,6 +2877,29 @@ export interface components {
             target: components["schemas"]["AttributionTargetRef"];
             /** Warnings */
             warnings?: string[];
+        };
+        /** AttributionReview */
+        AttributionReview: {
+            /**
+             * Excluded
+             * @default 0
+             */
+            excluded: number;
+            /**
+             * Included
+             * @default 0
+             */
+            included: number;
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "preparing" | "review" | "frozen" | "empty";
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
         };
         /**
          * AttributionRollbackWrite
@@ -2907,6 +3017,18 @@ export interface components {
         AttributionSkillStateWrite: {
             /** Enabled */
             enabled: boolean;
+        };
+        /**
+         * AttributionSkippedCaseView
+         * @description One bounded reason why a case's evidence could not be fetched.
+         */
+        AttributionSkippedCaseView: {
+            /** Badcaseid */
+            badCaseId: string;
+            /** Detail */
+            detail: string;
+            /** Reason */
+            reason: string;
         };
         /**
          * AttributionTargetRef
@@ -3508,7 +3630,7 @@ export interface components {
          * @description Stable machine-readable error codes.
          * @enum {string}
          */
-        ErrorCode: "AUTH_REQUIRED" | "AUTH_INVALID" | "AUTH_EXPIRED" | "AUTH_PROVIDER_NOT_CONFIGURED" | "AUTH_STATE_INVALID" | "AUTH_PROVIDER_ERROR" | "AUTH_NO_MAPPING" | "TICKET_INVALID" | "TICKET_EXPIRED" | "FORBIDDEN" | "PASSWORD_CHANGE_REQUIRED" | "USERNAME_CONFLICT" | "SESSION_NOT_FOUND" | "BAD_CASE_NOT_FOUND" | "BAD_CASE_SESSION_PENDING" | "BAD_CASE_SESSION_UNAVAILABLE" | "BAD_CASE_SESSION_MISMATCH" | "ATTRIBUTION_NOT_FOUND" | "ATTRIBUTION_SKILL_NOT_FOUND" | "ATTRIBUTION_SKILL_EXISTS" | "ATTRIBUTION_SKILL_INVALID" | "ATTRIBUTION_SKILL_PACKAGE_NOT_FOUND" | "ATTRIBUTION_SKILL_PACKAGE_EXISTS" | "ATTRIBUTION_SKILL_PACKAGE_INVALID" | "ATTRIBUTION_SKILL_PACKAGE_TOO_LARGE" | "ATTRIBUTION_QUALITY_GATE_FAILED" | "ATTRIBUTION_ENGINE_UNAVAILABLE" | "PROBE_NOT_FOUND" | "JOB_NOT_FOUND" | "RUN_NOT_FOUND" | "STEP_NOT_READY" | "RUN_BUSY" | "RUN_CONTROL_CONFLICT" | "RUN_NOT_RETRYABLE" | "REPO_INVALID" | "PROJECT_ID_INVALID" | "PRIMARY_METRIC_KEY_INVALID" | "ENGINE_INVALID" | "TARGET_EXISTS" | "TARGET_NOT_FOUND" | "TARGET_IN_USE" | "TARGET_NOT_CONFIGURED" | "TARGET_CONTENT_UNRESOLVED" | "MEMBER_ALREADY_CONFIGURED" | "NO_PROBES_MATCHED" | "POLICY_INVALID" | "NO_ASSOCIATED_SESSIONS" | "NO_POTENTIAL_MATCHED" | "INTERNAL" | "EXTERNAL_SCHEMA_DRIFT" | "EXTERNAL_READ_FORBIDDEN" | "EXTERNAL_READ_FAILED" | "METHOD_NOT_ALLOWED" | "NOT_FOUND" | "VALIDATION_INVALID" | "RATE_LIMITED" | "UPSTREAM_NOT_AVAILABLE" | "UPSTREAM_VERSION_INCOMPATIBLE" | "UPSTREAM_INVALID_RESPONSE" | "UPSTREAM_REQUEST_FAILED" | "SESSION_QUERY_UNAVAILABLE" | "SESSION_QUERY_UNAUTHORIZED" | "SESSION_QUERY_VERSION_INCOMPATIBLE" | "SESSION_QUERY_INVALID_RESPONSE" | "SESSION_QUERY_TIMEOUT" | "SESSION_QUERY_REQUEST_FAILED" | "SESSION_SOURCE_UNAUTHORIZED" | "SESSION_SOURCE_INVALID_RESPONSE" | "SESSION_SOURCE_TIMEOUT" | "SESSION_SOURCE_REQUEST_FAILED" | "SESSION_SOURCE_VERSION_INCOMPATIBLE" | "SESSION_SOURCE_SESSION_MISMATCH" | "TRAVERSAL_LIMIT_EXCEEDED" | "TRAJECTORY_EMPTY" | "BAD_CASE_SYNC_FAILED" | "BAD_CASE_SYNC_TIME_BUDGET" | "BAD_CASE_QUERY_UNAVAILABLE" | "BAD_CASE_QUERY_UNAUTHORIZED" | "BAD_CASE_QUERY_INVALID_RESPONSE" | "BAD_CASE_QUERY_TIMEOUT" | "BAD_CASE_QUERY_REQUEST_FAILED" | "BAD_CASE_CATALOG_SYNC_FAILED" | "BAD_CASE_CATALOG_SYNC_INTERRUPTED" | "WORKSPACE_NOT_FOUND" | "WORKSPACE_FORBIDDEN" | "WORKSPACE_EXISTS" | "MEMBER_EXISTS" | "MEMBER_NOT_FOUND" | "ROLE_INVALID" | "ROLE_LOCKED" | "QUOTA_INVALID" | "CREDENTIAL_NOT_FOUND" | "CREDENTIAL_INVALID" | "CREDENTIAL_LIMIT" | "QUOTA_EXCEEDED" | "BAD_CASE_ID_CONFLICT" | "WINDOW_INVALID" | "GRAIN_INVALID" | "OBJECT_FILTER_TOO_LARGE" | "KNOWLEDGE_ROOTS_INVALID" | "PAYLOAD_LOCATOR_UNRESOLVED";
+        ErrorCode: "AUTH_REQUIRED" | "AUTH_INVALID" | "AUTH_EXPIRED" | "AUTH_PROVIDER_NOT_CONFIGURED" | "AUTH_STATE_INVALID" | "AUTH_PROVIDER_ERROR" | "AUTH_NO_MAPPING" | "TICKET_INVALID" | "TICKET_EXPIRED" | "FORBIDDEN" | "PASSWORD_CHANGE_REQUIRED" | "USERNAME_CONFLICT" | "SESSION_NOT_FOUND" | "BAD_CASE_NOT_FOUND" | "BAD_CASE_SESSION_PENDING" | "BAD_CASE_SESSION_UNAVAILABLE" | "BAD_CASE_SESSION_MISMATCH" | "ATTRIBUTION_NOT_FOUND" | "ATTRIBUTION_SKILL_NOT_FOUND" | "ATTRIBUTION_SKILL_EXISTS" | "ATTRIBUTION_SKILL_INVALID" | "ATTRIBUTION_SKILL_PACKAGE_NOT_FOUND" | "ATTRIBUTION_SKILL_PACKAGE_EXISTS" | "ATTRIBUTION_SKILL_PACKAGE_INVALID" | "ATTRIBUTION_SKILL_PACKAGE_TOO_LARGE" | "ATTRIBUTION_QUALITY_GATE_FAILED" | "ATTRIBUTION_ENGINE_UNAVAILABLE" | "PROBE_NOT_FOUND" | "JOB_NOT_FOUND" | "RUN_NOT_FOUND" | "STEP_NOT_READY" | "RUN_BUSY" | "RUN_CONTROL_CONFLICT" | "RUN_NOT_RETRYABLE" | "REPO_INVALID" | "PROJECT_ID_INVALID" | "PRIMARY_METRIC_KEY_INVALID" | "ENGINE_INVALID" | "TARGET_EXISTS" | "TARGET_NOT_FOUND" | "TARGET_IN_USE" | "TARGET_NOT_CONFIGURED" | "EVOLUTION_OBJECT_AMBIGUOUS" | "TARGET_CONTENT_UNRESOLVED" | "MEMBER_ALREADY_CONFIGURED" | "NO_PROBES_MATCHED" | "POLICY_INVALID" | "NO_ASSOCIATED_SESSIONS" | "NO_POTENTIAL_MATCHED" | "INTERNAL" | "EXTERNAL_SCHEMA_DRIFT" | "EXTERNAL_READ_FORBIDDEN" | "EXTERNAL_READ_FAILED" | "METHOD_NOT_ALLOWED" | "NOT_FOUND" | "VALIDATION_INVALID" | "RATE_LIMITED" | "UPSTREAM_NOT_AVAILABLE" | "UPSTREAM_VERSION_INCOMPATIBLE" | "UPSTREAM_INVALID_RESPONSE" | "UPSTREAM_REQUEST_FAILED" | "SESSION_QUERY_UNAVAILABLE" | "SESSION_QUERY_UNAUTHORIZED" | "SESSION_QUERY_VERSION_INCOMPATIBLE" | "SESSION_QUERY_INVALID_RESPONSE" | "SESSION_QUERY_TIMEOUT" | "SESSION_QUERY_REQUEST_FAILED" | "SESSION_SOURCE_UNAUTHORIZED" | "SESSION_SOURCE_INVALID_RESPONSE" | "SESSION_SOURCE_TIMEOUT" | "SESSION_SOURCE_REQUEST_FAILED" | "SESSION_SOURCE_VERSION_INCOMPATIBLE" | "SESSION_SOURCE_SESSION_MISMATCH" | "TRAVERSAL_LIMIT_EXCEEDED" | "TRAJECTORY_EMPTY" | "BAD_CASE_SYNC_FAILED" | "BAD_CASE_SYNC_TIME_BUDGET" | "BAD_CASE_QUERY_UNAVAILABLE" | "BAD_CASE_QUERY_UNAUTHORIZED" | "BAD_CASE_QUERY_INVALID_RESPONSE" | "BAD_CASE_QUERY_TIMEOUT" | "BAD_CASE_QUERY_REQUEST_FAILED" | "BAD_CASE_CATALOG_SYNC_FAILED" | "BAD_CASE_CATALOG_SYNC_INTERRUPTED" | "WORKSPACE_NOT_FOUND" | "WORKSPACE_FORBIDDEN" | "WORKSPACE_EXISTS" | "MEMBER_EXISTS" | "MEMBER_NOT_FOUND" | "ROLE_INVALID" | "ROLE_LOCKED" | "QUOTA_INVALID" | "CREDENTIAL_NOT_FOUND" | "CREDENTIAL_INVALID" | "CREDENTIAL_LIMIT" | "QUOTA_EXCEEDED" | "BAD_CASE_ID_CONFLICT" | "WINDOW_INVALID" | "GRAIN_INVALID" | "OBJECT_FILTER_TOO_LARGE" | "KNOWLEDGE_ROOTS_INVALID" | "PAYLOAD_LOCATOR_UNRESOLVED";
         /**
          * ErrorResponse
          * @description Top-level failure response.
@@ -3588,6 +3710,7 @@ export interface components {
          * @description One complete run-list card contract.
          */
         EvolutionRunCard: {
+            attributionReview?: components["schemas"]["AttributionReview"] | null;
             /** Cacheenabled */
             cacheEnabled: boolean;
             /**
@@ -3624,6 +3747,10 @@ export interface components {
              */
             degraded: boolean;
             error: components["schemas"]["EvolutionRunError"] | null;
+            /** Evolutionobjectid */
+            evolutionObjectId?: string | null;
+            /** Evolutionobjectname */
+            evolutionObjectName?: string | null;
             final: components["schemas"]["EvolutionRunFinal"] | null;
             /**
              * Mode
@@ -3695,6 +3822,7 @@ export interface components {
          * @description Complete shell consumed by the seven-step run-detail page.
          */
         EvolutionRunDetail: {
+            attributionReview?: components["schemas"]["AttributionReview"] | null;
             attributionSkill: components["schemas"]["EvolutionRunAttributionSkill"] | null;
             /** Blockedstage */
             blockedStage: ("patch" | "push" | "eval" | "attribution") | null;
@@ -3739,6 +3867,10 @@ export interface components {
              * @enum {string}
              */
             evalStatus: "pending" | "evaluating" | "completed" | "failed" | "timeout";
+            /** Evolutionobjectid */
+            evolutionObjectId?: string | null;
+            /** Evolutionobjectname */
+            evolutionObjectName?: string | null;
             final: components["schemas"]["EvolutionRunFinal"] | null;
             /** Lasteventseq */
             lastEventSeq: number;
@@ -3811,7 +3943,7 @@ export interface components {
              * Eventtype
              * @enum {string}
              */
-            eventType: "run_created" | "prepare_started" | "sessions_linked" | "potential_computed" | "attribution_created" | "attribution_reused" | "workspace_prepared" | "clusters_created" | "ai_agent_call" | "degraded" | "step_advanced" | "run_pause_requested" | "run_paused" | "run_cancel_requested" | "run_cancelled" | "run_continued" | "run_blocked" | "run_resumed" | "final_completed" | "run_failed" | "run_interrupted" | "job_recovered" | "candidate_committed" | "candidate_pushed" | "eval_submitted" | "eval_polled" | "eval_completed" | "eval_failed" | "eval_timeout" | "cluster_accepted" | "cluster_rejected" | "push_started" | "push_retry_scheduled" | "push_succeeded" | "push_failed";
+            eventType: "run_created" | "prepare_started" | "sessions_linked" | "potential_computed" | "attribution_created" | "attribution_reused" | "attribution_skipped" | "workspace_prepared" | "clusters_created" | "ai_agent_call" | "degraded" | "step_advanced" | "run_pause_requested" | "run_paused" | "run_cancel_requested" | "run_cancelled" | "run_continued" | "run_blocked" | "run_resumed" | "final_completed" | "run_failed" | "run_interrupted" | "job_recovered" | "candidate_committed" | "candidate_pushed" | "eval_submitted" | "eval_polled" | "eval_completed" | "eval_failed" | "eval_timeout" | "cluster_accepted" | "cluster_rejected" | "push_started" | "push_retry_scheduled" | "push_succeeded" | "push_failed";
             /** Jobid */
             jobId: string | null;
             /**
@@ -3998,6 +4130,8 @@ export interface components {
              * @default false
              */
             matchByName: boolean;
+            /** Memberid */
+            memberId?: string | null;
             /** Name */
             name: string;
             /**
@@ -4371,6 +4505,77 @@ export interface components {
             /** Validationprojectid */
             validationProjectId: string;
         };
+        /** FeedbackNotes */
+        FeedbackNotes: {
+            /** Category */
+            category?: ("model" | "prompt" | "error" | "flow" | "context") | null;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /** Expected */
+            expected?: ("attributed" | "non_target" | "inconclusive") | null;
+            /** Reasons */
+            reasons?: ("target_correct" | "evidence_sufficient" | "reasoning_clear" | "wrong_target" | "wrong_category" | "unsupported_evidence" | "faulty_reasoning")[];
+        };
+        /**
+         * FeedbackReceipt
+         * @description Personal feedback plus the outcome of an optional run-only change.
+         */
+        FeedbackReceipt: {
+            /** Category */
+            category?: ("model" | "prompt" | "error" | "flow" | "context") | null;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /** Expected */
+            expected?: ("attributed" | "non_target" | "inconclusive") | null;
+            /** Inputchange */
+            inputChange?: ("excluded" | "locked") | null;
+            /** Reasons */
+            reasons?: ("target_correct" | "evidence_sufficient" | "reasoning_clear" | "wrong_target" | "wrong_category" | "unsupported_evidence" | "faulty_reasoning")[];
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
+            /** Vote */
+            vote?: ("up" | "down") | null;
+        };
+        /** FeedbackWrite */
+        FeedbackWrite: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "vote" | "annotate" | "withdraw";
+            /** Attributionid */
+            attributionId: string;
+            /** Badcaseid */
+            badCaseId: string;
+            /**
+             * Exclude
+             * @default false
+             */
+            exclude: boolean;
+            notes?: components["schemas"]["FeedbackNotes"] | null;
+            /** Reportrevision */
+            reportRevision: string;
+            /** Reviewversion */
+            reviewVersion?: number | null;
+            /** Runid */
+            runId?: string | null;
+            /** Version */
+            version: number;
+            /**
+             * Vote
+             * @enum {string}
+             */
+            vote: "up" | "down";
+        };
         /**
          * GoldenExpected
          * @description Expected semantic outcome and verifiable evidence constraints.
@@ -4705,6 +4910,11 @@ export interface components {
          * @description Potential stage condition: pagination plus the optional policy.
          */
         PotentialPreviewRequest: {
+            /**
+             * Evolutionobjectid
+             * @description Evolution object id; the preferred identity input.
+             */
+            evolutionObjectId?: string | null;
             /** From */
             from?: string | null;
             /**
@@ -4718,7 +4928,10 @@ export interface components {
              */
             pageSize: number;
             policy?: components["schemas"]["PotentialPolicy"] | null;
-            /** Targetid */
+            /**
+             * Targetid
+             * @description Deprecated alias for evolutionObjectId, kept for one release.
+             */
             targetId?: string | null;
             /** Targetname */
             targetName?: string | null;
@@ -4867,6 +5080,11 @@ export interface components {
             eval?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Evolutionobjectid
+             * @description Evolution object id; the preferred identity input.
+             */
+            evolutionObjectId?: string | null;
             /** From */
             from?: string | null;
             /**
@@ -4888,7 +5106,12 @@ export interface components {
              */
             pageSize: number;
             policy?: components["schemas"]["PotentialPolicy"] | null;
-            /** Targetid */
+            /** Reviewbeforeclustering */
+            reviewBeforeClustering?: boolean | null;
+            /**
+             * Targetid
+             * @description Deprecated alias for evolutionObjectId, kept for one release.
+             */
             targetId?: string | null;
             /** Targetname */
             targetName?: string | null;
@@ -5029,6 +5252,39 @@ export interface components {
              * @description Root session ids to unwaive before the next replay batch.
              */
             rootIds: string[];
+        };
+        /** ReportFeedback */
+        ReportFeedback: {
+            /** Category */
+            category?: ("model" | "prompt" | "error" | "flow" | "context") | null;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /** Expected */
+            expected?: ("attributed" | "non_target" | "inconclusive") | null;
+            /** Reasons */
+            reasons?: ("target_correct" | "evidence_sufficient" | "reasoning_clear" | "wrong_target" | "wrong_category" | "unsupported_evidence" | "faulty_reasoning")[];
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
+            /** Vote */
+            vote?: ("up" | "down") | null;
+        };
+        /** ReviewWrite */
+        ReviewWrite: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "confirm" | "restore";
+            /** Reportrevision */
+            reportRevision?: string | null;
+            /** Version */
+            version: number;
         };
         /**
          * RunAccepted
@@ -5400,6 +5656,11 @@ export interface components {
          * @description Session stage condition with 4 rows per page.
          */
         SessionsPreviewRequest: {
+            /**
+             * Evolutionobjectid
+             * @description Evolution object id; the preferred identity input.
+             */
+            evolutionObjectId?: string | null;
             /** From */
             from?: string | null;
             /**
@@ -5412,7 +5673,10 @@ export interface components {
              * @default 4
              */
             pageSize: number;
-            /** Targetid */
+            /**
+             * Targetid
+             * @description Deprecated alias for evolutionObjectId, kept for one release.
+             */
             targetId?: string | null;
             /** Targetname */
             targetName?: string | null;
@@ -5584,6 +5848,16 @@ export interface components {
             selfCount: number;
         };
         /**
+         * SourceLabelCount
+         * @description One selectable report label and how many reports carry it.
+         */
+        SourceLabelCount: {
+            /** Count */
+            count: number;
+            /** Label */
+            label: string | null;
+        };
+        /**
          * SourceListResponse
          * @description Source distribution ordered by total descending, then object name.
          */
@@ -5614,6 +5888,8 @@ export interface components {
         SourceReportPage: {
             /** Items */
             items: components["schemas"]["SourceReport"][];
+            /** Labelcounts */
+            labelCounts: components["schemas"]["SourceLabelCount"][];
             /** Labels */
             labels: (string | null)[];
             /** Sourcetotal */
@@ -5637,13 +5913,24 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** SourceRule */
+        /**
+         * SourceRule
+         * @description One target-owned candidate source rule.
+         *
+         *     ``labels=None`` keeps every label (including unlabelled), so policies
+         *     written before the field existed keep their behavior. An explicit list
+         *     narrows the rule to those exact labels; ``None`` elements mean unlabelled.
+         *     An empty list is rejected because it would match nothing and is never a
+         *     meaningful saved rule.
+         */
         SourceRule: {
             /**
              * Kind
              * @enum {string}
              */
             kind: "skill" | "agent";
+            /** Labels */
+            labels?: (string | null)[] | null;
             /** Name */
             name: string;
             /**
@@ -5659,6 +5946,7 @@ export interface components {
          * @description Attribution summary plus one row per included case.
          */
         StepAttributionPayload: {
+            review?: components["schemas"]["AttributionReview"] | null;
             /** Rows */
             rows: components["schemas"]["StepAttributionRow"][];
             summary: components["schemas"]["StepAttributionSummary"];
@@ -5684,8 +5972,26 @@ export interface components {
             confidence: number | null;
             /** Description */
             description: string;
+            /**
+             * Excluded
+             * @default false
+             */
+            excluded: boolean;
+            feedback?: components["schemas"]["ReportFeedback"] | null;
+            /** Memberid */
+            memberId?: string | null;
+            /** Membername */
+            memberName?: string | null;
+            /** Objectname */
+            objectName?: string | null;
+            /** Objectversion */
+            objectVersion?: string | null;
+            /** Reportrevision */
+            reportRevision?: string | null;
             /** Sessionid */
             sessionId: string;
+            /** Skillkey */
+            skillKey?: string | null;
             /**
              * Source
              * @enum {string}
@@ -5904,6 +6210,8 @@ export interface components {
              * @enum {string}
              */
             hitReason: "custom_source" | "self_report" | "after_object" | "both" | "policy_excluded" | "order_unknown";
+            /** Memberid */
+            memberId?: string | null;
             /** Objectname */
             objectName: string;
             /**
@@ -5942,6 +6250,8 @@ export interface components {
             attributionPackageId?: string | null;
             /** Cacheenabled */
             cacheEnabled: boolean;
+            /** Evolutionobjectid */
+            evolutionObjectId?: string | null;
             /** From */
             from?: string | null;
             /** Policy */
@@ -6003,6 +6313,8 @@ export interface components {
          * @description One member shown by the selection step.
          */
         StepRangeTarget: {
+            /** Memberid */
+            memberId?: string | null;
             /** Objectname */
             objectName: string;
             /**
@@ -6267,6 +6579,11 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+            /**
+             * Memberid
+             * @description The evolution object member that matched the case; legacy members are null.
+             */
+            memberId?: string | null;
             /** Objectname */
             objectName: string;
             /**
@@ -6288,6 +6605,11 @@ export interface components {
              * @enum {string}
              */
             state: "attributed" | "nonTarget" | "unanalyzed";
+            /**
+             * Targetid
+             * @description The evolution object id this case belongs to.
+             */
+            targetId?: string | null;
             /** Title */
             title: string;
         };
@@ -9971,6 +10293,68 @@ export interface operations {
             };
         };
     };
+    write_attribution_feedback_api_workspaces__wid__attribution_feedback_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackReceipt"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_attribution_skill_packages_api_workspaces__wid__attribution_skill_packages_get: {
         parameters: {
             query?: never;
@@ -10767,7 +11151,9 @@ export interface operations {
     };
     get_workspace_case_attribution_api_workspaces__wid__bad_cases__badCaseId__attributions__attributionId__get: {
         parameters: {
-            query?: never;
+            query?: {
+                revision?: string | null;
+            };
             header?: never;
             path: {
                 wid: string;
@@ -12567,6 +12953,78 @@ export interface operations {
             };
             /** @description Run is unknown, out of workspace, or step not reached */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_attribution_review_api_workspaces__wid__evolution_runs__run_id__attribution_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wid: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttributionReview"];
+                };
+            };
+            /** @description Authentication is required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Password change is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Run is unknown, out of workspace, or step not reached */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

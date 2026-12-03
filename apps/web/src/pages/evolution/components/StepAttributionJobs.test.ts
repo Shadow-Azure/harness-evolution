@@ -100,6 +100,35 @@ function failedJob() {
   };
 }
 
+function skippedJob() {
+  return {
+    ...failedJob(),
+    jobId: "job-skipped",
+    status: "completed",
+    error: null,
+    observation: {
+      ...failedJob().observation,
+      total: 4,
+      completed: 4,
+      created: 1,
+      failed: 0,
+      evidenceSkipped: 3,
+      evidenceSkipReasons: {
+        UPSTREAM_NOT_AVAILABLE: 2,
+        SESSION_TREE_UNAVAILABLE: 1,
+      },
+      evidenceSkips: [
+        {
+          badCaseId: "case-skip-1",
+          reason: "UPSTREAM_NOT_AVAILABLE",
+          detail: "trace expired",
+        },
+      ],
+      evidenceSkipsTruncated: 2,
+    },
+  };
+}
+
 describe("attribution job observability", () => {
   it("renders all category labels and keeps verdicts with no category distinct", async () => {
     server.use(http.get(endpoint, () => HttpResponse.json({ items: [] })));
@@ -117,6 +146,7 @@ describe("attribution job observability", () => {
       conclusion,
       category,
       attributionId: `report-${index}`,
+      excluded: false,
       badCaseId: `case-${index}`,
       sessionId: "session-1",
       description: "合成报告",
@@ -156,6 +186,7 @@ describe("attribution job observability", () => {
 
     expect(wrapper.get("[data-testid='attribution-job-runtime']").text()).toContain("P95 610ms");
     expect(wrapper.text()).toContain("证据覆盖 50%");
+    expect(wrapper.find("[data-testid='attribution-skip-banner']").exists()).toBe(false);
     for (const controlState of ["pause_requested", "paused"] as const) {
       await wrapper.setProps({ run: { ...run, controlState } });
       expect(wrapper.find("button.primary").exists()).toBe(false);
@@ -165,6 +196,29 @@ describe("attribution job observability", () => {
     await wrapper.get("button.primary").trigger("click");
     await flushPromises();
     expect(retries).toBe(1);
+    queryClient.clear();
+    wrapper.unmount();
+  });
+
+  it("shows skipped evidence counts and bounded reasons without faking a report", async () => {
+    server.use(http.get(endpoint, () => HttpResponse.json({ items: [skippedJob()] })));
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const wrapper = mount(StepAttribution, {
+      props: { wid: workspaceId, canWrite: true, step, run },
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+    });
+    await flushPromises();
+
+    expect(wrapper.get("[data-testid='attribution-skipped-count']").text()).toContain("3");
+    const banner = wrapper.get("[data-testid='attribution-skip-banner']").text();
+    expect(banner).toContain("本次跳过 3 个 bad case 的归因");
+    expect(banner).toContain("上游不可用 2");
+    expect(banner).toContain("Session 树缺失 1");
+    expect(banner).toContain("不会进入聚类");
+    expect(banner).not.toContain("attributed");
+
     queryClient.clear();
     wrapper.unmount();
   });

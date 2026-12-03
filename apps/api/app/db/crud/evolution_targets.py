@@ -120,7 +120,7 @@ class EvolutionTargetConflict(Exception):
 
 
 class EvolutionTargetMemberConflict(Exception):
-    """One member already belongs to another configuration in this workspace."""
+    """One member is duplicated inside one evolution object."""
 
 
 class EvolutionTargetInUse(Exception):
@@ -737,7 +737,7 @@ class EvolutionTargetRepository:
                     select(func.count())
                     .select_from(evolution_runs)
                     .where(
-                        evolution_runs.c.target_config_id == target_id,
+                        evolution_runs.c.evolution_object_id == target_id,
                         evolution_runs.c.status.in_(ACTIVE_RUN_STATUSES),
                     ),
                 )
@@ -762,7 +762,7 @@ class EvolutionTargetRepository:
                     select(func.count())
                     .select_from(evolution_runs)
                     .where(
-                        evolution_runs.c.target_config_id == target_id,
+                        evolution_runs.c.evolution_object_id == target_id,
                         evolution_runs.c.status.in_(ACTIVE_RUN_STATUSES),
                     ),
                 )

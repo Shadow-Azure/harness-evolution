@@ -59,6 +59,8 @@ CANDIDATE_COLUMNS = {
     "object_type",
     "object_name",
     "object_revision",
+    "evolution_object_id",
+    "member_id",
     "case_trigger_agent_id",
     "case_trigger_event_index",
     "case_anchor_kind",
@@ -250,7 +252,7 @@ async def test_attribution_migration_backfills_legacy_rows_and_evolves_schema(
                 .one()
             )
 
-        assert revision == "0041"
+        assert revision == "0043"
         assert dict(pending) == {
             "bad_case_id": PENDING_CASE_ID,
             "analysis_status": "unanalyzed",
@@ -314,6 +316,7 @@ async def test_attribution_migration_backfills_legacy_rows_and_evolves_schema(
             "ix_probe_reports_workspace_object",
             "ix_probe_reports_workspace_updated",
             "ix_probe_reports_conclusion",
+            "ix_probe_reports_evolution_object",
         } <= set(probe_schema["indexes"])
         assert probe_schema["indexes"]["uq_probe_reports_cache_key"]["unique"] == 1
         assert {
@@ -334,6 +337,7 @@ async def test_attribution_migration_backfills_legacy_rows_and_evolves_schema(
             "ix_evolution_run_candidates_case",
             "ix_evolution_run_candidates_probe",
             "ix_evolution_run_candidates_session",
+            "ix_evolution_run_candidates_evolution_object",
         } <= set(candidate_schema["indexes"])
         assert {
             "fk_evolution_run_candidates_run",
@@ -530,7 +534,7 @@ async def test_attribution_migration_downgrade_restores_v1_shape(tmp_path: Path)
                     await session.execute(text("SELECT version_num FROM alembic_version"))
                 ).scalar_one(),
             )
-        assert revision == "0041"
+        assert revision == "0043"
     finally:
         await database.dispose()
 

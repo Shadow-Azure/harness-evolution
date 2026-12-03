@@ -5,7 +5,7 @@ import logging
 import os
 import socket
 import traceback
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
@@ -44,6 +44,7 @@ _INTERRUPTIBLE_KINDS = frozenset(
     },
 )
 _ATTRIBUTION_KIND = "attribution_batch"
+_PAUSE_CANCELLABLE_KINDS = frozenset({*_INTERRUPTIBLE_KINDS, _ATTRIBUTION_KIND})
 _EVOLUTION_RECOVERABLE_KINDS = frozenset(_INTERRUPTIBLE_KINDS - {"sync"})
 _RECOVERABLE_INTERRUPTED_KINDS = (
     *sorted(_EVOLUTION_RECOVERABLE_KINDS),
@@ -112,6 +113,8 @@ class JobRunner:
         self._handlers: dict[str, JobHandler] = {}
         self._kind_lanes: dict[str, asyncio.Semaphore] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._task_meta: dict[str, tuple[str | None, str]] = {}
+        self._finalizing: set[str] = set()
         self._active_tasks: set[asyncio.Task[None]] = set()
         self._submit_lock = asyncio.Lock()
         self._worker_lock = asyncio.Lock()
@@ -129,6 +132,7 @@ class JobRunner:
     ) -> None:
         self._control = control
         self._runs = runs
+        control.set_pause_requester(self.request_pause)
 
     def register_handler(
         self,
@@ -380,7 +384,10 @@ class JobRunner:
         while True:
             task = self._tasks.get(job_id)
             if task is not None:
-                await asyncio.gather(task, return_exceptions=True)
+                # An attribution child is independently durable: cancelling the
+                # parent's join must not cancel the child through gather. A
+                # pause cancels the child explicitly from the pause transaction.
+                await asyncio.shield(asyncio.gather(task, return_exceptions=True))
             job = await self.get(job_id)
             if (
                 job.kind != "attribution_batch"
@@ -446,6 +453,43 @@ class JobRunner:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         return await self.get(job_id)
+
+    def request_pause(
+        self,
+        run_id: str,
+        job_ids: Sequence[str] = (),
+        /,
+    ) -> int:
+        """Cancel local stage and attribution work after a pause commit.
+
+        ``job_ids`` is the authoritative set selected by the pause transaction.
+        Callers that only know the run can omit it and rely on the local task
+        metadata. Cancellation is delivered on the event loop; the tasks map
+        their own cancellation to ``yielded`` and acknowledge the pause.
+        """
+        targets = set(job_ids)
+        if not targets:
+            targets = {
+                job_id
+                for job_id, (ref_id, kind) in self._task_meta.items()
+                if ref_id == run_id and kind in _PAUSE_CANCELLABLE_KINDS
+            }
+        cancelled = 0
+        for job_id in targets:
+            if job_id in self._finalizing:
+                # Let an in-flight terminal write finish so a real success or
+                # blocked outcome is not lost to a pause request.
+                continue
+            task = self._tasks.get(job_id)
+            if task is not None and not task.done():
+                task.cancel()
+                cancelled += 1
+        if cancelled:
+            logger.info(
+                "pause cancelled local evolution jobs",
+                extra={"run_id": run_id, "job_ids": sorted(targets), "count": cancelled},
+            )
+        return cancelled
 
     async def retry(
         self,
@@ -518,6 +562,7 @@ class JobRunner:
             )
             if job is None:
                 return
+            self._task_meta[job.id] = (job.ref_id, job.kind)
             handler = self._handlers.get(job.kind)
             current = asyncio.current_task()
             if current is not None:
@@ -532,19 +577,44 @@ class JobRunner:
                 if self._runs and job.ref_id and job.kind in _KIND_TO_STAGE:
                     await checkpoint(self._runs, job.ref_id)
                 result = await handler(job)
+                self._finalizing.add(job.id)
                 await self.repository.complete(job.id, result, owner=self._owner)
             except PauseAtCheckpoint:
+                self._finalizing.add(job.id)
                 await self.repository.complete(
                     job.id, {"runId": job.ref_id, "yielded": True}, owner=self._owner
                 )
             except asyncio.CancelledError:
+                snapshot = await self.repository.get(job.id)
+                paused_cancel = (
+                    snapshot is not None
+                    and snapshot.status == "running"
+                    and not snapshot.cancel_requested
+                    and await self._paused(snapshot)
+                )
+                if paused_cancel:
+                    try:
+                        await self.repository.complete(
+                            job.id,
+                            {"runId": job.ref_id, "yielded": True},
+                            owner=self._owner,
+                        )
+                    except asyncio.CancelledError:
+                        # A second cancellation (shutdown) must not turn a
+                        # requested pause into an interrupted job; startup
+                        # recovery acknowledges the still-pending request.
+                        logger.warning(
+                            "pause finalization cancelled; leaving acknowledgement to recovery",
+                            extra={"job_id": job.id, "kind": job.kind},
+                        )
+                    return
                 interrupted = await self.repository.interrupt(
                     job.id,
                     "job cancelled during shutdown",
                     owner=self._owner,
                 )
                 if not interrupted:
-                    raise
+                    return
                 try:
                     await self._record_interruption(
                         job,
@@ -557,6 +627,7 @@ class JobRunner:
                     )
                 raise
             except RunBlocked as exc:
+                self._finalizing.add(job.id)
                 error = sanitize_job_error(str(exc))
                 record_blocked = getattr(self._run_events, "record_blocked", None)
                 event_stage = _BLOCKED_STAGE_TO_EVENT_STAGE[exc.stage]
@@ -593,6 +664,7 @@ class JobRunner:
                     },
                 )
             except Exception as exc:
+                self._finalizing.add(job.id)
                 error = sanitize_job_error(str(exc))
                 record_failed = getattr(self._run_events, "record_failed", None)
                 stage = _failure_event_stage(job, exc)
@@ -630,14 +702,38 @@ class JobRunner:
                 heartbeat.cancel()
                 with suppress(asyncio.CancelledError):
                     await heartbeat
+                self._task_meta.pop(job.id, None)
                 if current is not None:
                     self._active_tasks.discard(current)
-                terminal = await self.repository.get(job.id)
-                if terminal and terminal.cancel_requested and terminal.status == "running":
-                    await self.repository.interrupt(job.id, "cancelled by user", owner=self._owner)
+                try:
                     terminal = await self.repository.get(job.id)
-                if terminal is not None:
-                    await self._notify_terminal(terminal)
+                    if terminal and terminal.cancel_requested and terminal.status == "running":
+                        await self.repository.interrupt(
+                            job.id, "cancelled by user", owner=self._owner
+                        )
+                        terminal = await self.repository.get(job.id)
+                    if terminal is not None:
+                        await self._notify_terminal(terminal)
+                finally:
+                    # Keep the pause cancel off a terminal job until its
+                    # acknowledgement and terminal hook have finished; a
+                    # shutdown cancel in this window falls back to startup
+                    # recovery instead of stranding ``pause_requested``.
+                    self._finalizing.discard(job.id)
+
+    async def _paused(self, job: JobRunRecord) -> bool:
+        """Report whether the owning run is paused or waiting for this cancel."""
+        if self._runs is None or not job.ref_id:
+            return False
+        try:
+            run = await self._runs.get_run(job.ref_id)
+        except Exception:
+            logger.exception(
+                "failed to read run control state after job cancellation",
+                extra={"job_id": job.id, "kind": job.kind, "run_id": job.ref_id},
+            )
+            return False
+        return run is not None and run.control_state in {"pause_requested", "paused"}
 
     async def _heartbeat(
         self,
@@ -708,13 +804,12 @@ class JobRunner:
 
     async def _notify_terminal(self, job: JobRunRecord) -> None:
         """Run terminal lifecycle handling without masking the job outcome."""
+        # The attribution child can outlive its cancelled prepare parent, so its
+        # terminal write may be the one that completes the pause acknowledgement.
         if (
             self._control
             and job.ref_id
-            and (
-                job.kind in _KIND_TO_STAGE
-                or (job.kind == _ATTRIBUTION_KIND and job.cancel_requested)
-            )
+            and (job.kind in _KIND_TO_STAGE or job.kind == _ATTRIBUTION_KIND)
         ):
             await self._control.acknowledge(job.ref_id)
         if self._on_terminal is None:
