@@ -31,8 +31,10 @@ from app.service.evolution.attribution import (
     AttributionRunSummary,
     AttributionTarget,
     BindingBatch,
-    _member_target as resolve_member_target,
     _target_for,
+)
+from app.service.evolution.attribution import (
+    _member_target as resolve_member_target,
 )
 from app.service.evolution.potential import PotentialCase
 from app.service.evolution.stages import (
