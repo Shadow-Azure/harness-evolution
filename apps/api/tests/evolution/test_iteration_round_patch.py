@@ -308,3 +308,46 @@ async def test_iteration_projects_persisted_diff_and_synthesizes_historical_bloc
     assert "未应用编辑" not in history_diff
 
     assert rounds[2]["patch"]["diff"] is None
+
+
+async def test_iteration_returns_patch_while_round_is_evaluating(
+    iteration_api: httpx.AsyncClient,
+) -> None:
+    """A round that is still evaluating already exposes its persisted patch."""
+    bundle = PatchBundle(
+        files=(
+            Patch(
+                file="SKILL.md",
+                lines=("@@ -1 +1 @@", "- 读取索引", "+ 读取快照字段"),
+            ),
+        ),
+        note="评测前即可审阅",
+    )
+    data = load_fixture("iteration")
+    data["run"]["progressUnit"] = 7
+    round_ = _round("round-evaluating", 1, _stored_patch(bundle))
+    round_["status"] = "evaluating"
+    round_["eval"] = {
+        "status": "evaluating",
+        "current": 84.0,
+        "candidate": None,
+        "nextPollAt": None,
+    }
+    data["rounds"] = [round_]
+    await seed_fixture(_database(iteration_api), data)
+
+    response = await iteration_api.get(
+        f"/api/workspaces/ws-default/evolution/runs/{data['run']['id']}/steps/iteration",
+    )
+
+    assert response.status_code == 200, response.text
+    item = response.json()["payload"]["rounds"][0]
+    assert item["status"] == "evaluating"
+    assert item["eval"]["status"] == "evaluating"
+    assert item["eval"]["candidate"] is None
+    assert item["patch"]["note"] == "评测前即可审阅"
+    assert item["patch"]["files"][0]["lines"] == [
+        "@@ -1 +1 @@",
+        "- 读取索引",
+        "+ 读取快照字段",
+    ]
