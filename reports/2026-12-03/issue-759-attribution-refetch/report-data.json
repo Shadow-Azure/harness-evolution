@@ -1,0 +1,102 @@
+{
+  "title": "Issue #759 · report_url 取证重拉集成冒烟",
+  "eyebrow": "HARNESS EVOLUTION · API SMOKE",
+  "summary": "后端接线修复，无 GUI 变更。用生产 create_app 组合 + 本地 report 服务验证：global 源缺失时，report_url locator 仍能完成 root 同步并重拉归因证据。",
+  "meta": "2026-12-03 · macOS · SQLite · PR #760 · commit 5f55b1e9",
+  "metrics": [
+    { "value": "5", "label": "Smoke scenarios" },
+    { "value": "2728", "label": "API tests passed" },
+    { "value": "74", "label": "Focused tests passed" },
+    { "value": "0", "label": "Defects found" }
+  ],
+  "facts": [
+    { "label": "PR", "value": "#760 fix(api): report_url 取证重拉按 snapshot 分发" },
+    { "label": "Commit", "value": "5f55b1e9" },
+    { "label": "Composition", "value": "create_app(SQLite, bad_case_sync_source=None)" },
+    { "label": "Global provider", "value": "unset (global source is None)" },
+    { "label": "Report client", "value": "HttpSessionSourceClient" },
+    { "label": "UI surface", "value": "none changed" }
+  ],
+  "matrix": {
+    "columns": ["#", "场景", "结果", "说明", "证据"],
+    "rows": [
+      {
+        "id": "01",
+        "name": "生产装配接线",
+        "status": { "kind": "pass", "label": "PASS" },
+        "detail": "create_app 注入 SnapshotSessionFetcher；report 为始终构造的 HttpSessionSourceClient，global_source 为 None。",
+        "evidence": ["smoke.py: wired_fetcher=SnapshotSessionFetcher", "smoke.py: global_source=null", "smoke.py: report_client=HttpSessionSourceClient"]
+      },
+      {
+        "id": "02",
+        "name": "report 源 root 同步（无 global 源）",
+        "status": { "kind": "pass", "label": "PASS" },
+        "detail": "bad_case 带有签名 sessionUrlTemplate；root sync job 完成，payload 行写入 report_url locator。",
+        "evidence": ["smoke.py: job_status=completed", "smoke.py: locator_kinds=[report_url]", "smoke.py: payload_agents=[smoke-root]"]
+      },
+      {
+        "id": "03",
+        "name": "report_url 证据重拉",
+        "status": { "kind": "pass", "label": "PASS" },
+        "detail": "app.state.payload_store.get_root 在 global 源为 None 时经 report 模板拉回 2 行轨迹，记录逐条匹配。",
+        "evidence": ["smoke.py: refetched_agents=[smoke-root]", "smoke.py: refetch_lines=[2]", "smoke.py: refetch_matches=true"]
+      },
+      {
+        "id": "04",
+        "name": "session_query 原有错误语义",
+        "status": { "kind": "pass", "label": "PASS" },
+        "detail": "global 源仍缺失时，session_query locator 继续抛 SESSION_QUERY_UNAVAILABLE / bad-case sync source is not configured，不被本次修复放宽。",
+        "evidence": ["test_session_query_locator_without_global_source_stays_unavailable", "test_global_snapshot_without_global_source_keeps_unavailable_code"]
+      },
+      {
+        "id": "05",
+        "name": "GUI 冒烟",
+        "status": { "kind": "info", "label": "N/A" },
+        "detail": "本 PR 无用户可见 UI 改动；不伪造 GUI 截图。生产组合的 API 冒烟是本次集成证据，原型对比不适用。",
+        "evidence": ["PR body: 无 UI 改动，原型对比不适用", "无截图：backend-only change"]
+      }
+    ]
+  },
+  "issues": [],
+  "screenshots": [],
+  "coverage": {
+    "columns": ["范围", "覆盖", "结论", "建议"],
+    "rows": [
+      {
+        "area": "report_url 重拉（生产组合）",
+        "coverage": "API smoke + UT",
+        "conclusion": "Covered：本地 report 服务 + create_app + get_root。",
+        "recommendation": "保留本冒烟为 PR 证据；CI 以单测/组合测试为门禁。"
+      },
+      {
+        "area": "session_query 不可用路径",
+        "coverage": "UT",
+        "conclusion": "Covered：错误码与文案保持。",
+        "recommendation": "无需额外 GUI 用例。"
+      },
+      {
+        "area": "root-sync report/global 选择",
+        "coverage": "UT",
+        "conclusion": "Covered：report 源 + source=None 同步成功。",
+        "recommendation": "无。"
+      },
+      {
+        "area": "GUI",
+        "coverage": "N/A",
+        "conclusion": "无 UI 改动。",
+        "recommendation": "部署后按运行详情页人工复验归因报告。"
+      }
+    ]
+  },
+  "conclusion": {
+    "kind": "pass",
+    "label": "Backend smoke passed",
+    "summary": "5 个场景中 4 个通过、1 个 N/A；未发现缺陷。修复在真实生产组合下恢复了 report_url 重拉。",
+    "points": [
+      "部署后重试 run 01M8WVAZ2NQ08FX77S6W0Q4VVM 的归因，确认两条 case 出报告。",
+      "report_url 签名 7 天后过期；过期重拉仍会 401，需要重新上报或后续方案 B。",
+      "无 GUI 变更，未生成/伪造界面截图。"
+    ]
+  },
+  "footer": "Generated with computer-use-smoke-reporting · evidence: reports/2026-12-03/issue-759-attribution-refetch/evidence/"
+}

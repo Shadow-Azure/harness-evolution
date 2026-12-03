@@ -1,0 +1,22 @@
+{
+  "template": "http://127.0.0.1:56558/sessions/{sessionId}?run=smoke&exp=1&sig=s",
+  "wired_fetcher": "SnapshotSessionFetcher",
+  "global_source": null,
+  "report_client": "HttpSessionSourceClient",
+  "trigger": "queued",
+  "job_id": "01M8WZP7K283CM05TBT19EKGE4",
+  "job_status": "completed",
+  "locator_kinds": [
+    "report_url"
+  ],
+  "payload_agents": [
+    "smoke-root-000000000000000000000000"
+  ],
+  "refetched_agents": [
+    "smoke-root-000000000000000000000000"
+  ],
+  "refetch_lines": [
+    2
+  ],
+  "refetch_matches": true
+}
