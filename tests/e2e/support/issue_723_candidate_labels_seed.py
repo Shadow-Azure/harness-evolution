@@ -45,7 +45,7 @@ LABELS: tuple[str | None, ...] = (
 )
 
 
-async def _seed(data_dir: Path) -> None:
+async def _seed(data_dir: Path, *, reports_only: bool = False) -> None:
     settings = Settings(
         data_dir=data_dir,
         db_dialect=DatabaseDialect.SQLITE,
@@ -60,7 +60,9 @@ async def _seed(data_dir: Path) -> None:
             base = (
                 (
                     await session.execute(
-                        select(bad_cases).where(bad_cases.c.bad_case_id == BASE_CASE_ID),
+                        select(bad_cases).where(
+                            bad_cases.c.bad_case_id == BASE_CASE_ID
+                        ),
                     )
                 )
                 .mappings()
@@ -69,26 +71,27 @@ async def _seed(data_dir: Path) -> None:
             base_row = dict(base)
             workspace_id = str(base_row["workspace_id"])
             now = datetime(2026, 11, 28, 10, 0, tzinfo=SHANGHAI)
-            await session.execute(
-                update(evolution_targets)
-                .where(evolution_targets.c.id == TARGET_ID)
-                .values(
-                    object_name=TARGET_NAME,
-                    sub_dir=f"skills/{TARGET_NAME}",
-                    candidate_policy={
-                        "mode": "combined",
-                        "rules": [
-                            {
-                                "kind": TARGET_KIND,
-                                "name": TARGET_NAME,
-                                "types": ["self", "discovery"],
-                                "relation": "any",
-                            },
-                        ],
-                    },
-                    updated_at=now,
-                ),
-            )
+            if not reports_only:
+                await session.execute(
+                    update(evolution_targets)
+                    .where(evolution_targets.c.id == TARGET_ID)
+                    .values(
+                        object_name=TARGET_NAME,
+                        sub_dir=f"skills/{TARGET_NAME}",
+                        candidate_policy={
+                            "mode": "combined",
+                            "rules": [
+                                {
+                                    "kind": TARGET_KIND,
+                                    "name": TARGET_NAME,
+                                    "types": ["self", "discovery"],
+                                    "relation": "any",
+                                },
+                            ],
+                        },
+                        updated_at=now,
+                    ),
+                )
             for index, label in enumerate(LABELS):
                 case_id = f"badcase-issue-723-{index:02d}"
                 exists = (
@@ -126,8 +129,13 @@ def main() -> None:
     """Parse the data directory and seed the scenario."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", required=True, type=Path)
+    parser.add_argument(
+        "--reports-only",
+        action="store_true",
+        help="Preserve the existing target and its rules.",
+    )
     arguments = parser.parse_args()
-    asyncio.run(_seed(arguments.data_dir))
+    asyncio.run(_seed(arguments.data_dir, reports_only=arguments.reports_only))
 
 
 if __name__ == "__main__":

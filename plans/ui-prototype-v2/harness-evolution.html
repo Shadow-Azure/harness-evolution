@@ -1713,6 +1713,27 @@
 
   /* ── 候选规则按对象标签筛选（原型对照） ── */
   .evo-app .cl-modal { width: min(1080px, calc(100vw - 36px)); height: min(788px, calc(100dvh - 36px)); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; margin: 0 auto; }
+  .evo-app .cl-workspace-modal { width: min(1460px, calc(100vw - 36px)); }
+  .evo-app .cl-workspace-modal .cl-body { grid-template-columns: minmax(310px, 28%) minmax(0, 1fr); }
+  .evo-app .cl-create-modal { position: relative; display: grid; grid-template-rows: 56px auto minmax(0, 1fr) auto; width: min(760px, 94vw); height: min(790px, 90dvh); }
+  .evo-app .cl-create-modal > .modal-head { box-sizing: border-box; min-height: 0; padding: 14px 24px; align-items: center; }
+  .evo-app .cl-steps { padding: 11px 24px; border-block: 1px solid var(--border); color: var(--text-dim); background: var(--bg-panel); }
+  .evo-app .cl-steps [aria-current] { color: var(--blue); font-weight: 650; }
+  .evo-app .cl-create-modal > .modal-body { overflow: auto; }
+  .evo-app .cl-preview-popup { position: absolute; inset: 5% 0; width: min(560px, 94%); margin: 0 auto; z-index: 35; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+  .evo-app .cl-source-picker { position: relative; min-width: 0; }
+  .evo-app .cl-source-picker summary { box-sizing: border-box; list-style: none; }
+  .evo-app .cl-source-picker summary::-webkit-details-marker { display: none; }
+  .evo-app .cl-source-menu { position: absolute; inset: calc(100% + 3px) 0 auto; z-index: 24; max-height: 200px; overflow: auto; padding: 4px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 7px; }
+  .evo-app .cl-source-line { display: grid; grid-template-columns: minmax(0, 1fr) 26px 53px; gap: 4px; align-items: center; width: 100%; padding: 6px 4px; text-align: right; font: inherit; font-size: 10px; font-variant-numeric: tabular-nums; }
+  .evo-app button.cl-source-line { border: 0; background: transparent; color: var(--text); cursor: pointer; }
+  .evo-app button.cl-source-line:hover, .evo-app button.cl-source-line[aria-pressed="true"] { background: var(--bg-panel); }
+  .evo-app .cl-source-line > :first-child { text-align: left; overflow-wrap: anywhere; }
+  .evo-app .cl-results { margin-top: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); overflow: hidden; }
+  .evo-app .cl-table-scroll { overflow-x: auto; }
+  .evo-app .cl-results .ov-table { min-width: 760px; }
+  .evo-app .cl-results .ov-pages { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 8px 10px; color: var(--text-dim); font-size: 10.5px; }
+  .evo-app .cl-workspace-modal .cl-reports header span { margin-left: auto; }
   .evo-app .cl-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 24px 14px; }
   .evo-app .cl-head small { display: block; color: var(--text-faint); font-size: 10.5px; }
   .evo-app .cl-head h2 { margin: 3px 0 4px; font-size: 17px; }
@@ -1794,7 +1815,8 @@
   .evo-app .cl-foot-error { color: var(--red); font-size: 10.5px; }
   @media (max-width: 1000px) {
     .evo-app .cl-modal { height: auto; max-height: calc(100dvh - 36px); }
-    .evo-app .cl-body { grid-template-columns: 1fr; }
+    .evo-app .cl-body, .evo-app .cl-workspace-modal .cl-body { grid-template-columns: 1fr; }
+    .evo-app .cl-create-modal { height: min(790px, 90dvh); }
     .evo-app .cl-reports { border-left: 0; border-top: 1px solid var(--border); }
   }
   @media (max-width: 720px) { .evo-app .preview-stats { grid-template-columns: 1fr 1fr; } }
@@ -2111,23 +2133,23 @@ const CASE_COPY = {
   "长文实体指代丢失": { detail: "跨段落合并时未保留实体别名，后文中的“该系统”无法确定指向哪个产品。", facts: [["段落","18"],["歧义实体","3"],["影响","结论不可复核"]] },
 };
 const CASE_SPECS = {
-  "cb819c5b-286f-4eab-a681-4ba5414b844d": [["重复加载","deep-research","self",32],["检索结果反序列化失败","deep-research","self",48],["输出缺少来源校验","deep-research","self",76]],
-  "2f5e7ae8-c04a-46d2-a17a-0b431ef17d44": [["会话快照读取越界","Explore","discovery",64],["执行时间过长","Explore","self",88]],
-  "050b81ba-9621-4992-84fe-106ae46eb36b": [["检索索引读取失败","deep-research","self",44],["子任务重复抓取","deep-research","discovery",72],["执行范围越界","Explore","discovery",96],["输出缺少来源校验","deep-research","self",118]],
-  "3f8ed3dd-ff2c-4510-b944-b3f3e2edf8f5": [["插件清单解析失败","plugin-loader","self",57],["执行范围越界","Explore","discovery",84],["子任务重复抓取","deep-research","discovery",109]],
-  "a7d3e0f2-91b4-4d6a-8e33-5c1f0b2d7a10": [["工具调用参数被截断","workflow","discovery",58],["输出缺少来源校验","deep-research","self",91]],
+  "cb819c5b-286f-4eab-a681-4ba5414b844d": [["重复加载","deep-research","self",32,"tool-use"],["检索结果反序列化失败","deep-research","self",48],["输出缺少来源校验","deep-research","self",76,"review"]],
+  "2f5e7ae8-c04a-46d2-a17a-0b431ef17d44": [["会话快照读取越界","Explore","discovery",64,"review"],["执行时间过长","Explore","self",88]],
+  "050b81ba-9621-4992-84fe-106ae46eb36b": [["检索索引读取失败","deep-research","self",44,"tool-use"],["子任务重复抓取","deep-research","discovery",72],["执行范围越界","Explore","discovery",96,"review"],["输出缺少来源校验","deep-research","self",118,"review"]],
+  "3f8ed3dd-ff2c-4510-b944-b3f3e2edf8f5": [["插件清单解析失败","plugin-loader","self",57],["执行范围越界","Explore","discovery",84,"review"],["子任务重复抓取","deep-research","discovery",109]],
+  "a7d3e0f2-91b4-4d6a-8e33-5c1f0b2d7a10": [["工具调用参数被截断","workflow","discovery",58,"tool-use"],["输出缺少来源校验","deep-research","self",91,"review"]],
   "b4c9f1a8-3e77-4c02-9d51-6a8b2e4f0c93": [["检索结果反序列化失败","deep-research","self",38],["执行时间过长","Explore","discovery",74],["上下文压缩丢失关键约束","deep-research","self",102]],
-  "c1e8a5d3-7f20-4b96-a3c4-8d9e2f6b1a57": [["代码审查漏报空指针","code-review","self",36],["证据链接 404","deep-research","discovery",68]],
+  "c1e8a5d3-7f20-4b96-a3c4-8d9e2f6b1a57": [["代码审查漏报空指针","code-review","self",36,"review"],["证据链接 404","deep-research","discovery",68]],
   "d2f6b8c1-5a09-4e73-b8c2-7f1a3d9e6b40": [["浏览器等待条件提前结束","browser-agent","self",41]],
   "e5a0c7d9-2b64-4f18-9a76-c3e1b5d8f024": [["报告导出结构损坏","code-review","self",52],["并发子任务互相覆盖","workflow","discovery",77]],
-  "f3b7d2e4-8c51-4a09-b6e7-1d4f9a0c3b82": [["会话快照读取越界","Explore","self",46],["检索索引读取失败","deep-research","self",72],["输出未按 schema 返回","code-review","self",108]],
+  "f3b7d2e4-8c51-4a09-b6e7-1d4f9a0c3b82": [["会话快照读取越界","Explore","self",46,"review"],["检索索引读取失败","deep-research","self",72,"tool-use"],["输出未按 schema 返回","code-review","self",108]],
   "a1c4e7f9-6b32-4d85-9e07-2f8a5c1d0b96": [["工单摘要遗漏处理结论","browser-agent","self",54],["多标签页上下文混乱","browser-agent","discovery",83]],
-  "b8d2f0a6-4e91-4c37-a5b8-9e6d1f3c7a24": [["工作流节点重试未退避","workflow","self",39],["工具调用参数被截断","workflow","discovery",66],["并发子任务互相覆盖","workflow","discovery",94]],
+  "b8d2f0a6-4e91-4c37-a5b8-9e6d1f3c7a24": [["工作流节点重试未退避","workflow","self",39],["工具调用参数被截断","workflow","discovery",66,"tool-use"],["并发子任务互相覆盖","workflow","discovery",94]],
   "c6e9b3d1-0a58-4f72-8d64-7b1e2c9a5f38": [["选择器回退到旧版本","browser-agent","discovery",63],["浏览器等待条件提前结束","browser-agent","self",88]],
   "d4a7c9e2-3f16-4b80-9c52-6e8d0a1f7b43": [["审查范围漏掉测试文件","code-review","self",47],["输出未按 schema 返回","code-review","discovery",79]],
   "e2b5d8f1-9c47-4a63-8b09-1f7e3a6d2c58": [["引用编号与正文不一致","deep-research","discovery",72],["执行时间过长","Explore","self",96]],
-  "f9c1e4a7-5d82-4b39-8a06-3e2f7b9d1c64": [["证据链接 404","deep-research","self",58],["长文实体指代丢失","deep-research","discovery",84],["检索索引读取失败","deep-research","self",121]],
-  "a3d6f9b2-8e14-4c57-b9a0-5d2e1f7c8b36": [["输出缺少来源校验","deep-research","self",61],["上下文压缩丢失关键约束","deep-research","discovery",92]],
+  "f9c1e4a7-5d82-4b39-8a06-3e2f7b9d1c64": [["证据链接 404","deep-research","self",58],["长文实体指代丢失","deep-research","discovery",84],["检索索引读取失败","deep-research","self",121,"tool-use"]],
+  "a3d6f9b2-8e14-4c57-b9a0-5d2e1f7c8b36": [["输出缺少来源校验","deep-research","self",61,"review"],["上下文压缩丢失关键约束","deep-research","discovery",92]],
   "b7e0a3c5-1f68-4d29-8c14-6a9b2e5f0d71": [["长文实体指代丢失","deep-research","self",57],["引用编号与正文不一致","deep-research","discovery",88]],
 };
 const AT_VERSIONS = {
@@ -2179,7 +2201,7 @@ const CASE_WS_MARK = { "ws-harness": "HC", "ws-agent": "AP", "ws-research": "DR"
 CASE_WS_ORDER.forEach(wsId => {
   SESSIONS.filter(x => x.workspace === wsId).forEach(sess => {
     (CASE_SPECS[sess.id] || []).forEach((spec, idx) => {
-      const [title, objectName, type, triggerLine] = spec;
+      const [title, objectName, type, triggerLine, label = null] = spec;
       const copy = CASE_COPY[title] || { detail: title, facts: [] };
       _caseSeq += 1;
       const offsetMin = 18 + idx * 47 + (v2Hash(title) % 29);
@@ -2190,7 +2212,7 @@ CASE_WS_ORDER.forEach(wsId => {
       BAD_CASES.push({
         id: `BC-${CASE_WS_MARK[wsId]}-${String(_caseSeq).padStart(3, "0")}`,
         no: idx + 1, sessionId: sess.id, sessionTitle: sess.title, workspace: wsId,
-        objectName, type, title, detail: copy.detail,
+        objectName, objectKind: objectName === "Explore" ? "agent" : "skill", type, label, title, detail: copy.detail,
         facts: (copy.facts || []).map(f => ({ k: f[0], v: f[1] })),
         createdAt: created, clock: v2Clock(created),
         triggerLine, target,
@@ -2203,7 +2225,7 @@ CASE_WS_ORDER.forEach(wsId => {
 BAD_CASES.push({
   id: "BC-HC-026", no: 1, sessionId: NO_TRACE_SID,
   sessionTitle: "SWE-bench astropy__astropy-12907 · 轨迹未就绪", workspace: "ws-harness",
-  objectName: "claude-code", type: "discovery",
+  objectName: "claude-code", objectKind: "agent", label: null, type: "discovery",
   title: "[SWE-bench] astropy__astropy-12907 · not_scored",
   detail: "评测执行失败（未进入评分）。上报已成功，但上游没有返回可下载的会话轨迹；root-sync 以 SESSION_QUERY_UNAVAILABLE 失败，因此暂时没有执行流可展示。",
   facts: [
@@ -2219,7 +2241,7 @@ BAD_CASES.push({
 BAD_CASES.push({
   id: "BC-HC-027", no: 1, sessionId: MARKDOWN_SID,
   sessionTitle: "SWE-bench astropy__astropy-13398 · unresolved", workspace: "ws-harness",
-  objectName: "claude-code", type: "discovery",
+  objectName: "claude-code", objectKind: "agent", label: null, type: "discovery",
   title: "[SWE-bench] astropy__astropy-13398 · unresolved",
   detail: [
     "**result_status** = `unresolved`",
@@ -5238,11 +5260,23 @@ function evSessionHasTarget(sess, target) {
   if (sess.skills && sess.skills.some(x => x === name || x.endsWith(':' + name))) return true;
   return (v2Hash(sess.id + name) % 3) === 0;
 }
-function evObjectLine(run, sess) { return 24 + (v2Hash(run.id + sess.id + run.target.name) % 58); }
+function evObjectLine(run, sess) {
+  const scope = run.candidatePolicy ? run.groupId || run.target.name : run.id;
+  return 24 + (v2Hash(scope + sess.id + run.target.name) % 58);
+}
 /* 多对象 run：run.targets 是成员快照，首个为主对象；历史 run 没有该字段时退化为单成员。 */
 function evRunMembers(run) { return run.targets || [run.target]; }
 function evIsMember(run, objectName) { return evRunMembers(run).some(m => m.name === objectName); }
-function evPolicyInclude(c, line, run) {
+function evPolicyInclude(c, line, run, targetLines) {
+  const policy = run.candidatePolicy;
+  if (policy) {
+    const own = evRunMembers(run).some(m => m.kind === c.objectKind && m.name === c.objectName);
+    const matchesDefault = (own && c.type === 'self') || (c.triggerLine != null && targetLines.some(n => n < c.triggerLine));
+    if (policy.mode !== 'custom' && matchesDefault) return true;
+    return policy.mode !== 'default' && policy.rules.some(r => r.kind === c.objectKind && r.name === c.objectName &&
+      r.types.includes(c.type) && (r.labels == null || r.labels.includes(c.label ?? null)) &&
+      (r.relation === 'any' || (c.triggerLine != null && targetLines.some(n => r.relation === 'before' ? n < c.triggerLine : n > c.triggerLine))));
+  }
   const p = run.policy;
   if (p === 'default') return (c.type === 'self' && evIsMember(run, c.objectName)) || c.triggerLine > line;
   const rules = run.policyRules || { includeSelf: true, includeAfter: true, sameObject: false };
@@ -5263,7 +5297,8 @@ function evRunModel(run) {
     const hitMembers = members.filter(m => evSessionHasTarget(sess, m));
     const appeared = hitMembers.length > 0;
     const sessCases = cases.filter(c => c.sessionId === sess.id);
-    const potential = appeared ? sessCases.filter(c => evPolicyInclude(c, line, run)) : [];
+    const targetLines = [line, ...sessCases.filter(c => c.type === 'self' && c.triggerLine != null && hitMembers.some(m => m.kind === c.objectKind && m.name === c.objectName)).map(c => c.triggerLine)];
+    const potential = appeared ? sessCases.filter(c => evPolicyInclude(c, line, run, targetLines)) : [];
     return { sess, sid: sess.id, line, appeared, hitMembers, cases: sessCases, potential };
   });
   const potentialRows = [];
@@ -5487,7 +5522,7 @@ function evMakeRun(cfg) {
   const run = {
     id: cfg.id, workspace: cfg.workspace, title: cfg.title,
     target: cfg.target, targets: cfg.targets || [{ kind: cfg.target.kind, name: cfg.target.name }], window: cfg.window, createdAt: cfg.createdAt || '2026-11-10 09:10',
-    policy: cfg.policy || 'default', policyRules: cfg.policyRules || null,
+    policy: cfg.policy || 'default', policyRules: cfg.policyRules || null, candidatePolicy: cfg.candidatePolicy,
     cache: cfg.cache !== false, progress: cfg.progress ?? 0,
     final: { ...EV_FINAL_TEMPLATE, bestVersion: cfg.target.version + '-best' },
     models: ['glm-5.3', 'glm-5.3-flash'],
@@ -5849,7 +5884,7 @@ function evInfoPanel(run) {
     <div class="f-inline policy-row">
       <span class="v2-badge ${run.policy === 'default' ? 'ok' : ''}">${run.policy === 'default' ? '默认策略 · 对象自身 self 上报 或 触发点在其后' : '自定义策略'}</span>
       <span class="v2-badge ${run.cache ? 'ok' : 'warn'}">${run.cache ? '复用缓存归因' : '不复用缓存'}</span>
-      ${run.policy !== 'default' ? `<span class="v2-note">${evEsc(JSON.stringify(run.policyRules || {}))}</span>` : ''}
+      ${run.policy !== 'default' ? `<span class="v2-note">${evEsc(JSON.stringify(run.candidatePolicy?.rules || run.policyRules || {}))}</span>` : ''}
     </div>
     ${evWorkspaceDetail(run)}
   </div>`;
@@ -5901,7 +5936,7 @@ function evStepScope(run) {
       ${memberRows}
       <tr><th>测试工程</th><td colspan="3" class="mono">验证集 ${evEsc((group || {}).validationProjectId || '—')} · 测试集 ${evEsc((group || {}).testProjectId || '—')} · 主指标 ${evEsc((group || {}).primaryMetricKey || '—')}<span class="v2-note" style="margin-left:8px">成员共用一套；一次评测提交全部成员资产</span></td></tr>
       <tr><th>bad case 时间段</th><td class="mono">${run.window[0]} ~ ${run.window[1]}</td><th>工作空间</th><td>${evEsc((WORKSPACES.find(w => w.id === run.workspace) || {}).name || run.workspace)}</td></tr>
-      <tr><th>潜在策略</th><td>${run.policy === 'default' ? '默认：任一成员自身 self 上报 或 触发点在对象之后' : '自定义：' + evEsc(JSON.stringify(run.policyRules || {}))}</td><th>缓存归因</th><td>${run.cache ? '复用最近一次成功归因' : '不复用，全部重新归因'}</td></tr>
+      <tr><th>潜在策略</th><td>${run.policy === 'default' ? '默认：任一成员自身 self 上报 或 触发点在对象之后' : '自定义：' + evEsc(JSON.stringify(run.candidatePolicy?.rules || run.policyRules || {}))}</td><th>缓存归因</th><td>${run.cache ? '复用最近一次成功归因' : '不复用，全部重新归因'}</td></tr>
       <tr><th>改动范围</th><td colspan="3" class="mono">${evEsc(allowed)}<span class="v2-note" style="margin-left:8px">agent-edit 只允许改这些目录；每个成员目录都会单独冻结定义并提交评测资产</span></td></tr>
     </tbody></table>
     <p class="v2-note" style="margin-top:10px">先找出时间段内当前空间上报过 bad case 的 Session，共 <b>${m.sessions.length}</b> 个；再判断 ${members.map(x => evEsc(x.name)).join('、')} 中任一对象是否出现在这些 Session 中（已关联 ${m.sessions.filter(a => a.appeared).length} 个）。</p>
@@ -6496,8 +6531,8 @@ function evWzRun() {
     id: EV_STATE.wz.id, workspace: evCurrentWs(), groupId: t.id,
     target: { kind: 'group', name: evGroupName(t), version: EV_STATE.wz.version },
     targets: evGroupMembers(t).map(m => ({ kind: m.kind, name: m.objectName })),
-    window: [EV_STATE.wz.from, EV_STATE.wz.to], policy: EV_STATE.wz.policy,
-    policyRules: { includeSelf: EV_STATE.wz.includeSelf, includeAfter: EV_STATE.wz.includeAfter, sameObject: EV_STATE.wz.sameObject },
+    window: [EV_STATE.wz.from, EV_STATE.wz.to], policy: v2CandidatePolicy(t).mode,
+    candidatePolicy: v2CandidatePolicy(t),
     cache: EV_STATE.wz.cache,
     attributionSkill: EV_STATE.wz.attributionSkill || t.attributionSkill || (t.attributionInline ? '历史内联提示词' : 'attribute-badcases'),
     progress: 5,
@@ -6638,7 +6673,7 @@ function evRenderWizard() {
     <span class="v2-badge">${evEsc((WORKSPACES.find(w => w.id === evCurrentWs()) || {}).name || '')}</span>
     <span class="chip kind">${evTargetLabel(run)}@${evEsc(wz.version)}</span>
     <span class="chip mono">${wz.from} ~ ${wz.to}</span>
-    <span class="v2-badge ${wz.policy === 'default' ? 'ok' : ''}">${wz.policy === 'default' ? '默认潜在策略' : '自定义潜在策略'}</span>
+    <span class="v2-badge">${v2Esc(v2CandidateLabel(t))}</span>
     ${wz.cache ? '<span class="v2-badge">复用缓存</span>' : '<span class="v2-badge warn">不复用缓存</span>'}
     <button class="btn sm" data-action="ev-wz-edit" style="margin-left:auto">← 修改条件</button>
   </div>`;
@@ -6686,19 +6721,8 @@ function evRenderWizard() {
         </div>
         <div class="wz-note">按 bad case 的 created_at 过滤；快捷项只填入日期，仍可手动微调。</div>
       </div>
-      <div class="f-row"><div class="f-label">潜在 bad case 策略</div>
-        <div class="policy ${wz.policy === 'default' ? 'selected' : ''}">
-          <label><input type="radio" name="ev-policy" ${wz.policy === 'default' ? 'checked' : ''} data-action="ev-wz-policy" data-v="default"> 默认策略</label>
-          <p>进化对象自身 <b>self</b> 上报的 bad case，或触发点在对象触发点之后的 bad case。</p>
-        </div>
-        <div class="policy ${wz.policy === 'custom' ? 'selected' : ''}">
-          <label><input type="radio" name="ev-policy" ${wz.policy === 'custom' ? 'checked' : ''} data-action="ev-wz-policy" data-v="custom"> 自定义策略</label>
-          ${wz.policy === 'custom' ? `<div class="f-inline" style="margin:8px 0 0 24px">
-            <label class="switch-row"><input type="checkbox" ${wz.includeSelf ? 'checked' : ''} data-action="ev-wz-rule" data-rule="includeSelf"> 包含对象自身 self 上报</label>
-            <label class="switch-row"><input type="checkbox" ${wz.includeAfter ? 'checked' : ''} data-action="ev-wz-rule" data-rule="includeAfter"> 包含触发点在对象之后</label>
-            <label class="switch-row"><input type="checkbox" ${wz.sameObject ? 'checked' : ''} data-action="ev-wz-rule" data-rule="sameObject"> 仅纳入同 object_name</label>
-          </div>` : '<p>勾选规则组合成策略；与默认策略不同时会在运行详情中记录策略快照。</p>'}
-        </div>
+      <div class="f-row"><div class="f-label">潜在 bad case 候选规则</div>
+        <div class="policy selected"><b>${v2Esc(v2CandidateLabel(t))}</b><p>${v2Esc(v2CandidateDesc(t))} 可在进化对象总览的对象卡片中调整。</p></div>
       </div>
       ${wz.focusCase ? `<div class="wz-demo"><b>从 bad case 启动</b> · ${evEsc(wz.focusCase)} 已锁定为关注对象；启动后可在归因列表中找到它。</div>` : ''}`;
   } else if (wz.step === 2) {
@@ -6745,7 +6769,7 @@ function evRenderWizard() {
         <span class="pager-info">第 <b>${page}</b> / ${pages} 页 · 共 <b>${m.potentialRows.length}</b> 个潜在 bad case</span>
         <button class="btn" data-action="ev-wz-page" data-target="case" data-delta="1" ${page >= pages ? 'disabled' : ''}>下一页 →</button>
       </div>
-      <div class="wz-note">默认策略 = 对象自身 self 上报 或 触发点在对象之后；自定义策略可回第 1 步调整。归因在下一步生成。</div>`;
+      <div class="wz-note">候选来自所选对象的来源规则。归因在下一步生成。</div>`;
   } else {
     const reports = m.potentialRows.filter(r => r.hasReport);
     const bySkill = {};
@@ -6883,8 +6907,6 @@ document.addEventListener('click', async e => {
     });
     evWzSyncRangePresetButtons();
   }
-  else if (a === 'ev-wz-policy') { evWzClearBusy(); evSyncWz(); EV_STATE.wz.policy = el.dataset.v; EV_STATE.wz.assocPage = 1; EV_STATE.wz.casePage = 1; evRenderWizard(); }
-  else if (a === 'ev-wz-rule') { evWzClearBusy(); evSyncWz(); EV_STATE.wz[el.dataset.rule] = !!el.checked; EV_STATE.wz.assocPage = 1; EV_STATE.wz.casePage = 1; evRenderWizard(); }
   else if (a === 'ev-wz-review') { EV_STATE.wz.reviewRequired = el.checked; }
   else if (a === 'ev-wz-cache') { evWzClearBusy(); evSyncWz(); EV_STATE.wz.cache = !!el.checked; evRenderWizard(); }
   else if (a === 'ev-wz-back') { evWzClearBusy(); evSyncWz(); EV_STATE.wz.versionOpen = false; EV_STATE.wz.step = Math.max(1, EV_STATE.wz.step - 1); evRenderWizard(); }
@@ -6913,8 +6935,8 @@ document.addEventListener('click', async e => {
       title: `${evGroupName(t)} ${EV_STATE.wz.version} 自进化`,
       target: { kind: 'group', name: evGroupName(t), version: EV_STATE.wz.version },
       targets: evGroupMembers(t).map(m => ({ kind: m.kind, name: m.objectName })),
-      window: [EV_STATE.wz.from, EV_STATE.wz.to], policy: EV_STATE.wz.policy,
-      policyRules: { includeSelf: EV_STATE.wz.includeSelf, includeAfter: EV_STATE.wz.includeAfter, sameObject: EV_STATE.wz.sameObject },
+      window: [EV_STATE.wz.from, EV_STATE.wz.to], policy: v2CandidatePolicy(t).mode,
+      candidatePolicy: structuredClone(v2CandidatePolicy(t)),
       cache: EV_STATE.wz.cache, attributionSkill: EV_STATE.wz.attributionSkill || t.attributionSkill || (t.attributionInline ? '历史内联提示词' : 'attribute-badcases'),
       createdAt: new Date().toISOString(), progress: EV_STATE.wz.reviewRequired ? 3 : 5,
     });
@@ -7401,7 +7423,7 @@ function v2TargetSet(t, from, to) {
     id: 'OV-' + t.id, workspace: V2.wsId,
     target: { kind: 'group', name: evGroupName(t), version },
     targets: members.map(m => ({ kind: m.kind, name: m.objectName })),
-    window: [from, to], policy: 'default', cache: true,
+    window: [from, to], groupId: t.id, policy: v2CandidatePolicy(t).mode, candidatePolicy: v2CandidatePolicy(t), cache: true,
   };
   let m;
   try { m = evRunModel(fake); } catch (e) { m = { sessions: [], potentialRows: [] }; }
@@ -7575,8 +7597,37 @@ function v2TargetDetailCard() {
   </div>`;
 }
 
-
-
+function v2BadCaseTable(rows, preview = false) {
+  const listRows = rows.map(c => {
+    const n = (window.attributionsFor ? window.attributionsFor(c) : []).length;
+    const trace = c.trace || { status: 'ready' };
+    const traceReady = trace.status === 'ready';
+    const traceLabel = trace.status === 'ready' ? '就绪' : trace.status === 'pending' ? '同步中' : trace.status === 'failed' ? '同步失败' : '无可用轨迹';
+    const idCell = traceReady
+      ? `<a class="idlink" href="${caseDeepLink(c.id, 'desc')}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="打开 Session 错误查看 · 错误详情">${c.id}</a>`
+      : `<span class="ov-id-disabled" title="轨迹未就绪；点击右侧「查看」打开状态面板">${c.id}</span>`;
+    const traceLink = preview
+      ? `<a class="ov-trace-link" href="${caseDeepLink(c.id, 'desc')}" target="_blank" rel="noopener">查看</a>`
+      : `<button class="ov-trace-link" onclick="v2OpenCase('${c.id}')">查看</button>`;
+    const traceCell = traceReady
+      ? '<span class="ov-trace ready">就绪</span>'
+      : `<span class="ov-trace warn">${traceLabel}</span>${traceLink}`;
+    return `<tr>
+      <td>${idCell}</td>
+      <td><span class="ov-case-title">${v2Esc(c.title)}</span></td>
+      <td><span class="chip kind">${v2Esc(c.objectName)}</span></td>
+      <td>${c.type === 'self' ? '<span class="v2-badge self">自身存在问题</span>' : '<span class="v2-badge discovery">发现前置步骤问题</span>'}</td>
+      <td><span class="ov-mono">${c.triggerLine == null ? '—' : 'L' + c.triggerLine}</span></td>
+      <td><span class="ov-mono">${c.clock}</span></td>
+      <td><span class="ov-mono" title="${c.sessionId}">${c.sessionId.slice(0, 13)}…</span></td>
+      <td>${traceCell}</td>
+      <td><span class="ov-attr-count"><b>${n}</b> 条</span></td>
+    </tr>`;
+  }).join('');
+  return `<table class="ov-table"><thead><tr><th>ID</th><th>bad case</th><th>bad case 上报来源</th><th>类型</th><th>触发点</th><th>上报时间</th><th>Session</th><th>轨迹</th><th>归因</th></tr></thead>
+      <tbody>${listRows || `<tr><td colspan="9"><div class="ov-empty"><b>没有符合筛选条件的 bad case</b>${preview ? '调整类型或标签可查看其他上报。' : '清空列表筛选条件或调整时间范围。'}</div></td></tr>`}</tbody>
+    </table>`;
+}
 function v2RenderOverview() {
   const host = document.getElementById('overviewApp');
   if (!host) return;
@@ -7615,29 +7666,7 @@ function v2RenderOverview() {
       <span class="ov-lbl">${showLabel ? b.label : ''}</span>
     </div>`;
   }).join('');
-  const listRows = rows.map(c => {
-    const n = (window.attributionsFor ? window.attributionsFor(c) : []).length;
-    const trace = c.trace || { status: 'ready' };
-    const traceReady = trace.status === 'ready';
-    const traceLabel = trace.status === 'ready' ? '就绪' : trace.status === 'pending' ? '同步中' : trace.status === 'failed' ? '同步失败' : '无可用轨迹';
-    const idCell = traceReady
-      ? `<a class="idlink" href="${caseDeepLink(c.id, 'desc')}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="打开 Session 错误查看 · 错误详情">${c.id}</a>`
-      : `<span class="ov-id-disabled" title="轨迹未就绪；点击右侧「查看」打开状态面板">${c.id}</span>`;
-    const traceCell = traceReady
-      ? `<span class="ov-trace ready">就绪</span>`
-      : `<span class="ov-trace warn">${traceLabel}</span><button class="ov-trace-link" onclick="v2OpenCase('${c.id}')">查看</button>`;
-    return `<tr>
-      <td>${idCell}</td>
-      <td><span class="ov-case-title">${v2Esc(c.title)}</span></td>
-      <td><span class="chip kind">${v2Esc(c.objectName)}</span></td>
-      <td>${c.type === 'self' ? '<span class="v2-badge self">自身存在问题</span>' : '<span class="v2-badge discovery">发现前置步骤问题</span>'}</td>
-      <td><span class="ov-mono">L${c.triggerLine}</span></td>
-      <td><span class="ov-mono">${c.clock}</span></td>
-      <td><span class="ov-mono" title="${c.sessionId}">${c.sessionId.slice(0, 13)}…</span></td>
-      <td>${traceCell}</td>
-      <td><span class="ov-attr-count"><b>${n}</b> 条</span></td>
-    </tr>`;
-  }).join('');
+
   host.innerHTML = `<div class="page-head-v2">
     <div>
       <h1>工作空间总览</h1>
@@ -7750,9 +7779,7 @@ function v2RenderOverview() {
         <button class="btn sm" data-v2-ov-reset>重置</button>
       </div>
     </div>
-    <table class="ov-table"><thead><tr><th>ID</th><th>bad case</th><th>bad case 上报来源</th><th>类型</th><th>触发点</th><th>上报时间</th><th>Session</th><th>轨迹</th><th>归因</th></tr></thead>
-      <tbody>${listRows || `<tr><td colspan="9"><div class="ov-empty"><b>没有符合筛选条件的 bad case</b>清空列表筛选条件或调整时间范围。</div></td></tr>`}</tbody>
-    </table>
+    ${v2BadCaseTable(rows)}
     <div class="v2-pager"><span class="info">共 ${list.arr.length} 条 · 第 ${list.page} / ${list.pages} 页</span><button data-v2-ov-page="${list.page - 1}" ${list.page <= 1 ? 'disabled' : ''}>← 上一页</button><button data-v2-ov-page="${list.page + 1}" ${list.page >= list.pages ? 'disabled' : ''}>下一页 →</button></div>
   </div>`;
 }
@@ -8363,20 +8390,21 @@ function v2TargetMemberRow(kind, name, subDir, matchByName) {
     <button type="button" class="x tgm-remove" data-v2-tg-member-remove title="移除这个成员" aria-label="移除这个成员">✕</button>
   </div>`;
 }
-function v2TargetModal(id) {
+function v2TargetModal(id, draft = null) {
   const list = EV_TARGETS[V2.wsId] || [];
-  const t = id ? list.find(x => x.id === id) : null;
+  const t = id ? list.find(x => x.id === id) : draft;
+  V2_CL.createDraft = draft;
   if (id && !t) return;
   const legacy = Boolean(t?.attributionInline && !t.attributionSkill);
   const members = t ? evGroupMembers(t) : [{ kind: 'skill', objectName: '', subDir: '' }];
-  v2Modal(`<div class="evov" data-v2-close-bg><div class="modal tg-modal">
-    <div class="modal-head"><h2>${t ? '编辑进化对象' : '新增进化对象'}</h2><button class="x" data-v2-close>✕</button></div>
+  v2Modal(`<div class="evov" data-v2-close-bg><div class="modal tg-modal ${id ? '' : 'cl-create-modal'}">
+    <div class="modal-head"><h2>${id ? '编辑进化对象' : '新增进化对象'}</h2><button class="x" data-v2-close>✕</button></div>
+    ${id ? '' : v2ClSteps(false)}
     <div class="modal-body">
       <div class="tg-shared">
         <div class="f-row"><div class="f-label">仓库地址 <span class="req">*</span></div><input class="inp" id="v2TgRepo" value="${t ? v2Esc(t.repoUrl || '') : ''}" placeholder="https://github.com/acme/agent-skills.git"></div>
         <div class="tg-shared-row">
           <div class="f-row"><div class="f-label">基线分支或标签 <span class="req">*</span></div><input class="inp" id="v2TgVersion" value="${t ? v2Esc(t.defaultRef || '') : ''}" placeholder="main / v2.4.0"></div>
-          <label class="f-row">归因 Skill <select class="inp" id="v2TgSkill">${legacy ? '<option value="__legacy__" selected>历史内联提示词（只读）</option>' : ''}${v2SkillOptions(legacy ? '__legacy__' : (t?.attributionSkill || 'attribute-badcases'))}</select></label>
         </div>
         <div class="tg-shared-row">
           <div class="f-row"><div class="f-label">验证集测试工程 ID <span class="req">*</span></div><input class="inp" id="v2TgVal" value="${t ? v2Esc(t.validationProjectId || '') : ''}" placeholder="如 val-skills-2026q4"></div>
@@ -8390,9 +8418,10 @@ function v2TargetModal(id) {
         <div class="tg-members" id="v2TgMembers">${members.map(m => v2TargetMemberRow(m.kind, m.objectName, m.subDir, m.matchByName)).join('')}</div>
         <button type="button" class="btn sm tg-member-add" data-v2-tg-member-add>+ 再加一个成员</button>
       </div>
+      <label class="f-row">归因 Skill <select class="inp" id="v2TgSkill">${legacy ? '<option value="__legacy__" selected>历史内联提示词（只读）</option>' : ''}${v2SkillOptions(legacy ? '__legacy__' : (t?.attributionSkill || 'attribute-badcases'))}</select></label>
       <div class="notice">保存后，后台会为<b>每个成员</b>关联当前已上报的 bad case；启动自进化时整个进化对象一起进化，评测把全部成员目录作为资产一次提交。</div>
     </div>
-    <div class="modal-foot"><button class="btn" data-v2-close>取消</button><button class="btn primary" data-v2-tg-save="${t ? t.id : ''}">${t ? '保存' : '新增进化对象'}</button></div>
+    <div class="modal-foot"><button class="btn" data-v2-close>取消</button><button class="btn primary" data-v2-tg-save="${id || ''}">${id ? '保存' : '下一步'}</button></div>
   </div></div>`);
 }
 function v2SaveTarget(id) {
@@ -8441,16 +8470,20 @@ function v2SaveTarget(id) {
     else { g.attributionSkill = skillValue; delete g.attributionInline; }
     v2Toast('进化对象已更新');
   } else {
-    const gid = 'g-' + Date.now().toString(36);
-    list.push({
+    const gid = V2_CL.createDraft?.id || 'g-' + Date.now().toString(36);
+    v2OpenCandidateEditor({ ...V2_CL.createDraft,
       id: gid, name, kind: 'group', objectName: name, ...base, members: rows,
       ...(keepLegacyInline ? { attributionInline: true } : { attributionSkill: skillValue }),
-    });
-    v2Toast(`已新增进化对象（${rows.length} 个成员）`);
+    }, true);
+    return;
   }
   v2CloseModal();
   V2.targetOv.page = 1;
-  v2RenderOverview();
+  v2RefreshTargetPage();
+}
+function v2RefreshTargetPage() {
+  if (V2.page === 'evo') evRoute();
+  else v2RenderOverview();
 }
 function v2EnableTarget(id) {
   const list = EV_TARGETS[V2.wsId] || [];
@@ -8472,49 +8505,9 @@ function v2RemoveTarget(id) {
   v2RenderOverview();
   v2Toast(`已移除 ${evGroupName(t)}`);
 }
-/* 候选规则弹窗：入口与模式是本次重设计的对象；来源明细编辑沿用既有实现，
-   原型只读展示已保存的来源，保存仅更新本页状态。 */
 function v2CandidateRuleModal(id) {
-  const t = (EV_TARGETS[V2.wsId] || []).find(x => x.id === id);
-  if (!t) return;
-  const p = v2CandidatePolicy(t);
-  const modes = Object.entries(V2_CANDIDATE_POLICY).map(([key, item]) => `
-    <label class="cr-mode ${p.mode === key ? 'on' : ''}">
-      <input type="radio" name="v2CrMode" value="${key}" ${p.mode === key ? 'checked' : ''}>
-      <span><b>${v2Esc(item.label)}</b><span>${v2Esc(item.desc)}</span></span>
-    </label>`).join('');
-  const relations = { any: '同 Session 内执行过目标', before: '目标在锚点之前', after: '目标在锚点之后' };
-  const ruleRows = (p.rules || []).map(r => `
-    <li><span class="chip kind">${v2Esc(r.kind)}</span><b>${v2Esc(r.name)}</b>
-      <span class="cr-rule-meta">${r.types.map(x => x === 'self' ? 'self 上报' : 'discovery 上报').join(' · ')} · ${v2Esc(relations[r.relation] || relations.any)}</span></li>`).join('');
-  v2Modal(`<div class="evov" data-v2-close-bg><div class="modal" style="width:560px">
-    <div class="modal-head"><h2>潜在 bad case 候选规则</h2><button class="x" data-v2-close>✕</button></div>
-    <div class="modal-body">
-      <p class="cr-scope">${v2Esc(evGroupName(t))} · @${v2Esc(v2TargetVersion(t))} · ${evGroupMembers(t).length} 个成员</p>
-      <div class="cr-modes">${modes}</div>
-      <div class="cr-current">
-        <div class="cr-current-title">当前来源 <span>${(p.rules || []).length} 条</span></div>
-        <ul>${ruleRows || '<li class="v2-note">默认规则不额外配置来源。</li>'}</ul>
-      </div>
-      <p class="v2-note" style="margin:10px 0 0">来源明细与逐来源上报查看沿用既有实现；本原型演示入口与模式切换，保存只更新当前页面。</p>
-    </div>
-    <div class="modal-foot"><button class="btn" data-v2-close>取消</button><button class="btn primary" data-v2-tg-rules-save="${t.id}">保存</button></div>
-  </div></div>`);
-}
-function v2SaveCandidateRule(id) {
-  const t = (EV_TARGETS[V2.wsId] || []).find(x => x.id === id);
-  if (!t) return;
-  const mode = document.querySelector('input[name="v2CrMode"]:checked')?.value || 'default';
-  const current = v2CandidatePolicy(t);
-  let rules = mode === 'default' ? [] : (current.rules || []);
-  if (mode !== 'default' && !rules.length) {
-    const member = evGroupMembers(t)[0] || { kind: 'skill', objectName: t.objectName };
-    rules = [{ kind: member.kind, name: member.objectName, types: ['self'], relation: 'any' }];
-  }
-  t.candidatePolicy = { mode, rules };
-  v2CloseModal();
-  v2RenderOverview();
-  v2Toast('候选规则已保存 · 原型会话');
+  const target = (EV_TARGETS[V2.wsId] || []).find(t => t.id === id);
+  if (target) v2OpenCandidateEditor(target);
 }
 
 function v2SaveWorkspace(id) {
@@ -8566,7 +8559,7 @@ function v2SetMemberRole(uid, role) {
 
 /* ── 事件 ── */
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-v2-login-user],[data-v2-switch-ws],[data-v2-manage-ws],[data-v2-preview-login],[data-v2-admin-entry],[data-v2-logout],[data-v2-ov-range],[data-v2-ov-grain],[data-v2-ov-clear],[data-v2-ov-remove],[data-v2-ov-page],[data-v2-ov-reset],[data-v2-ov-tab],[data-v2-tg-add],[data-v2-tg-enable],[data-v2-tg-edit],[data-v2-tg-remove],[data-v2-tg-rules],[data-v2-tg-rules-save],[data-v2-tg-metric],[data-v2-tg-clear],[data-v2-tg-page],[data-v2-tg-side-page],[data-v2-tg-reset],[data-v2-tg-save],[data-v2-tg-member-add],[data-v2-tg-member-remove],[data-v2-td-limit],[data-v2-td-config],[data-v2-overview-ingest],[data-v2-overview-evo],[data-v2-copy-endpoint],[data-v2-admin-tab],[data-v2-open-ws],[data-v2-members-ws],[data-v2-quota-ws],[data-v2-create-ws],[data-v2-add-member],[data-v2-self-admin],[data-v2-remove-member],[data-v2-copy],[data-v2-rotate-token],[data-v2-close],[data-v2-save-ws],[data-v2-save-member],[data-v2-label-add],[data-v2-label-remove],[data-v2-label-save]');
+  const el = e.target.closest('[data-v2-login-user],[data-v2-switch-ws],[data-v2-manage-ws],[data-v2-preview-login],[data-v2-admin-entry],[data-v2-logout],[data-v2-ov-range],[data-v2-ov-grain],[data-v2-ov-clear],[data-v2-ov-remove],[data-v2-ov-page],[data-v2-ov-reset],[data-v2-ov-tab],[data-v2-tg-add],[data-v2-tg-enable],[data-v2-tg-edit],[data-v2-tg-remove],[data-v2-tg-rules],[data-v2-tg-metric],[data-v2-tg-clear],[data-v2-tg-page],[data-v2-tg-side-page],[data-v2-tg-reset],[data-v2-tg-save],[data-v2-tg-member-add],[data-v2-tg-member-remove],[data-v2-td-limit],[data-v2-td-config],[data-v2-overview-ingest],[data-v2-overview-evo],[data-v2-copy-endpoint],[data-v2-admin-tab],[data-v2-open-ws],[data-v2-members-ws],[data-v2-quota-ws],[data-v2-create-ws],[data-v2-add-member],[data-v2-self-admin],[data-v2-remove-member],[data-v2-copy],[data-v2-rotate-token],[data-v2-close],[data-v2-save-ws],[data-v2-save-member],[data-v2-label-add],[data-v2-label-remove],[data-v2-label-save]');
   if (!el) return;
   const ds = el.dataset;
   if (ds.v2LoginUser) { V2.loginChoice = ds.v2LoginUser; v2RenderLogin(); return; }
@@ -8598,7 +8591,6 @@ document.addEventListener('click', e => {
   if (ds.v2TgEdit) { v2TargetModal(ds.v2TgEdit); return; }
   if (ds.v2TgRemove) { v2RemoveTarget(ds.v2TgRemove); return; }
   if (ds.v2TgRules) { v2CandidateRuleModal(ds.v2TgRules); return; }
-  if (ds.v2TgRulesSave) { v2SaveCandidateRule(ds.v2TgRulesSave); return; }
   if (ds.v2TgMetric) { const k = ds.v2TgMetric; if (V2.targetOv.metrics.has(k)) V2.targetOv.metrics.delete(k); else V2.targetOv.metrics.add(k); v2RenderOverview(); return; }
   if (ds.v2TgClear !== undefined) { V2.targetOv.targets.clear(); V2.targetOv.page = 1; v2RenderOverview(); return; }
   if (ds.v2TgPage) { V2.targetOv.page = Math.max(1, +ds.v2TgPage); v2RenderOverview(); return; }
@@ -8805,12 +8797,26 @@ const V2_CL = {
   labelQuery: '',
   error: '',
 };
-function v2ClSources(kind) { return V2_CL_DATA.sources.filter(s => s.kind === kind); }
-function v2ClSource(kind, name) { return V2_CL_DATA.sources.find(s => s.kind === kind && s.name === name) || null; }
+function v2ClSources(kind) {
+  if (!V2_CL.target) return V2_CL_DATA.sources.filter(item => item.kind === kind);
+  const sources = new Map();
+  const { from, to } = v2Range();
+  for (const row of casesForWorkspace(V2.wsId)) {
+    if (row.objectKind !== kind) continue;
+    const source = sources.get(row.objectName) || { kind, name: row.objectName, self: 0, discovery: 0 };
+    if (v2In(row.createdAt, from, to)) source[row.type]++;
+    sources.set(source.name, source);
+  }
+  return [...sources.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+function v2ClSource(kind, name) { return v2ClSources(kind).find(s => s.name === name); }
 function v2ClRule() { return V2_CL.rules[V2_CL.active] || null; }
 function v2ClBaseRows(rule) {
-  if (!rule || !rule.name) return [];
-  return V2_CL_DATA.reports.filter(r => r.kind === rule.kind && r.source === rule.name && rule.types.includes(r.type));
+  if (!V2_CL.target) return V2_CL_DATA.reports.filter(r => rule && r.kind === rule.kind && r.source === rule.name && rule.types.includes(r.type));
+  const rows = casesForWorkspace(V2.wsId);
+  if (!rule) return rows;
+  const { from, to } = v2Range();
+  return rows.filter(c => c.objectKind === rule.kind && c.objectName === rule.name && rule.types.includes(c.type) && v2In(c.createdAt, from, to));
 }
 function v2ClRows(rule) {
   let rows = v2ClBaseRows(rule);
@@ -8822,12 +8828,12 @@ function v2ClRows(rule) {
   if (V2_CL.reportType) rows = rows.filter(r => r.type === V2_CL.reportType);
   return rows;
 }
-function v2ClTagKey(label) { return label ?? '__none__'; }
-function v2ClTagLabel(key) { return key === '__none__' ? '无标签' : key; }
+function v2ClTagKey(label) { return label ?? ''; }
+function v2ClTagLabel(key) { return key || '无标签'; }
 function v2ClTagKeys(rows) {
   const keys = [];
   rows.forEach(r => { const key = v2ClTagKey(r.label); if (!keys.includes(key)) keys.push(key); });
-  keys.sort((a, b) => (a === '__none__' ? 1 : b === '__none__' ? -1 : a.localeCompare(b)));
+  keys.sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)));
   return keys;
 }
 function v2ClCount(rows, key) { return rows.filter(r => v2ClTagKey(r.label) === key).length; }
@@ -8843,6 +8849,7 @@ function v2ClFilterLabelOptions() {
   });
 }
 function v2ClInit(variant) {
+  Object.assign(V2_CL, { target: null, creating: false, previewPopup: false, page: 1 });
   V2_CL.variant = variant === 'before' ? 'before' : 'after';
   V2_CL.mode = 'custom';
   V2_CL.active = 0;
@@ -8858,6 +8865,26 @@ function v2ClInit(variant) {
     types: ['self', 'discovery'],
     relation: 'any',
   }];
+}
+function v2OpenCandidateEditor(target, creating = false) {
+  v2ClInit('after');
+  const policy = v2CandidatePolicy(target);
+  V2_CL.target = target;
+  V2_CL.creating = creating;
+  V2_CL.mode = policy.mode;
+  V2_CL.active = -1;
+  V2_CL.rules = policy.rules.map(r => ({ ...r, types: [...r.types], labels: r.labels?.map(v2ClTagKey) ?? null }));
+  v2ClRender();
+}
+function v2ClPolicy() {
+  const rules = new Map();
+  if (V2_CL.mode !== 'default') for (const source of V2_CL.rules) {
+    const rule = { ...source, types: ['self', 'discovery'].filter(type => source.types.includes(type)),
+      labels: source.labels?.map(label => label || null) ?? null };
+    const key = JSON.stringify([rule.kind, rule.name, rule.types, rule.relation, rule.labels?.slice().sort() ?? null]);
+    if (!rules.has(key)) rules.set(key, rule);
+  }
+  return { mode: V2_CL.mode, rules: [...rules.values()] };
 }
 function v2ClModeHtml() {
   const modes = [
@@ -8907,7 +8934,7 @@ function v2ClRuleHtml(rule, i) {
       ${keys.length && selected.length === 0 ? '<div class="cl-error">至少选择一个标签</div>' : ''}
     </div>` : '';
   return `<fieldset class="cl-rule ${active ? 'current' : ''}">
-    <legend>来源 ${i + 1}${V2_CL.variant === 'after' ? ` · ${selected.length} 个标签` : ''}</legend>
+    <legend>来源 ${i + 1}${V2_CL.variant === 'after' ? ` · ${labelTrigger}` : ''}</legend>
     <button type="button" class="cl-remove" data-cl-remove="${i}">移除</button>
     <div class="cl-fields">
       <label class="cl-field">来源类型
@@ -8918,10 +8945,10 @@ function v2ClRuleHtml(rule, i) {
       </label>
       <div class="cl-field">
         <span class="cl-field-label">来源名称</span>
-        <select class="inp" data-cl-name="${i}" aria-label="来源名称">
+        ${V2_CL.target ? v2ClSourcePicker(rule, i, sources) : `<select class="inp" data-cl-name="${i}" aria-label="来源名称">
           ${sources.map(s => `<option value="${v2Esc(s.name)}" ${rule.name === s.name ? 'selected' : ''}>${v2Esc(s.name)}</option>`).join('')}
         </select>
-        <div class="cl-hint" style="margin-top:4px">self ${source ? source.self : 0} · discovery ${source ? source.discovery : 0}</div>
+        <div class="cl-hint" style="margin-top:4px">self ${source ? source.self : 0} · discovery ${source ? source.discovery : 0}</div>`}
       </div>
     </div>
     ${labelField}
@@ -8943,11 +8970,12 @@ function v2ClRuleHtml(rule, i) {
 }
 function v2ClEditorHtml() {
   let html = v2ClModeHtml();
-  if (V2_CL.mode === 'default') {
+  if (!V2_CL.target && V2_CL.mode === 'default') {
     return `${html}<p class="cl-empty" style="margin-top:14px">默认规则不额外配置来源。</p>`;
   }
   html += `<div class="cl-rule-head"><h3>来源规则</h3><button type="button" class="btn sm" data-cl-add>＋ 添加来源</button></div>
     <small>${V2_CL.variant === 'after' ? '来源名称取自当前工作区已有上报的 Skill 或 Agent；选定来源后可按该对象的上报标签收窄候选。' : '来源名称取自当前工作区已有上报的 Skill 或 Agent。'}</small>`;
+  if (V2_CL.mode === 'default') return html + '<p class="cl-count">选择包含自定义来源的模式即可配置。</p>';
   html += V2_CL.rules.map((rule, i) => v2ClRuleHtml(rule, i)).join('');
   if (!V2_CL.rules.length) html += '<div class="cl-error" style="margin-top:8px">至少添加一条来源规则</div>';
   return html;
@@ -8965,7 +8993,59 @@ function v2ClTagFilterHtml(keys) {
     ${keys.map(key => `<button type="button" class="cl-chip" data-cl-tag="${v2Esc(key)}" aria-pressed="${V2_CL.tags !== null && V2_CL.tags.includes(key)}">${v2Esc(v2ClTagLabel(key))}</button>`).join('')}
   </div>`;
 }
+function v2ClWorkspaceReports(rule) {
+  const types = rule ? rule.types : ['self', 'discovery'];
+  const missing = rule && (!rule.name || !types.length || rule.labels?.length === 0);
+  const base = v2ClBaseRows(rule).filter(c => !rule || rule.labels === null || rule.labels.includes(v2ClTagKey(c.label)));
+  const typed = base.filter(c => !V2_CL.reportType || c.type === V2_CL.reportType);
+  const selected = V2_CL.tags || [];
+  const keys = [...new Set([...v2ClTagKeys(typed), ...selected])];
+  const rows = typed.filter(c => !selected.length || selected.includes(v2ClTagKey(c.label)))
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id));
+  const limit = 8;
+  const pages = Math.max(1, Math.ceil(rows.length / limit));
+  const page = Math.min(V2_CL.page, pages);
+  const chip = (attr, value, on, label) => `<button type="button" class="cl-chip" ${attr}="${v2Esc(value)}" aria-pressed="${on}">${v2Esc(label)}</button>`;
+  return `<section class="cl-reports" aria-label="已上报的 bad case">
+    <header><h3>已上报的 bad case</h3><span>${rule ? `${v2ClKindLabel(rule.kind)} · ${v2Esc(rule.name)}` : '全部来源'}</span>
+      ${rule ? '<button type="button" class="cl-link" data-cl-workspace>查看全部来源</button>' : ''}</header>
+    <div class="cl-filters" role="group" aria-label="类型">类型
+      ${['', ...types].map(type => chip('data-cl-type', type, type === V2_CL.reportType, type || '全部')).join('')}</div>
+    <div class="cl-filters" role="group" aria-label="标签">标签
+      ${chip('data-cl-tag-all', '', !selected.length, '全部')}
+      ${keys.map(key => chip('data-cl-tag', key, selected.includes(key), `${v2ClTagLabel(key)} ${v2ClCount(typed, key)}`)).join('')}</div>
+    ${missing ? '<p class="cl-count">请选择来源名称、上报类型及至少一个标签。</p>' : `<div class="cl-results">
+      <div class="cl-table-scroll">${v2BadCaseTable(rows.slice((page - 1) * limit, page * limit), true)}</div>
+      <div class="ov-pages">共 ${rows.length} 条 · 第 ${page} / ${pages} 页
+        <button type="button" class="btn sm" data-cl-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>← 上一页</button>
+        <button type="button" class="btn sm" data-cl-page="${page + 1}" ${page >= pages ? 'disabled' : ''}>下一页 →</button></div></div>`}
+  </section>`;
+}
+function v2ClResetPreview(index = -1) {
+  V2_CL.active = index;
+  V2_CL.reportType = '';
+  V2_CL.tags = null;
+  V2_CL.page = 1;
+}
+function v2ClRefreshRule(index) {
+  if (!V2_CL.target) V2_CL.active = index;
+  if (V2_CL.active !== index) return;
+  const rule = v2ClRule();
+  if (rule && !rule.types.includes(V2_CL.reportType)) V2_CL.reportType = '';
+  if (rule?.labels && V2_CL.tags) V2_CL.tags = V2_CL.tags.filter(key => rule.labels.includes(key));
+  V2_CL.page = 1;
+}
+function v2ClSourcePicker(rule, i, sources) {
+  return `<details class="cl-source-picker"><summary class="cl-label-trigger" aria-label="来源名称">${v2Esc(rule.name || '请选择已上报的对象')}<span class="caret">⌄</span></summary>
+    <div class="cl-source-menu"><div class="cl-source-line"><span>来源名称</span><span>self</span><span>discovery</span></div>
+    ${sources.map(s => `<button type="button" class="cl-source-line" data-cl-pick="${i}" data-name="${v2Esc(s.name)}" aria-pressed="${rule.name === s.name}">
+      <span>${v2Esc(s.name)}</span><span>${s.self}</span><span>${s.discovery}</span></button>`).join('') || '<small>没有已上报的对象</small>'}</div></details>`;
+}
+function v2ClSteps(second) {
+  return `<nav class="cl-steps" aria-label="新建步骤"><span ${second ? '' : 'aria-current="step"'}>① 对象信息</span> → <span ${second ? 'aria-current="step"' : ''}>② 候选规则</span></nav>`;
+}
 function v2ClReportsHtml() {
+  if (V2_CL.target && !V2_CL.creating) return v2ClWorkspaceReports(v2ClRule());
   if (V2_CL.mode === 'default') {
     return `<section class="cl-reports"><header><h3>来源已上报的 bad case</h3></header><div class="cl-empty">默认规则不额外配置来源。</div></section>`;
   }
@@ -8974,43 +9054,51 @@ function v2ClReportsHtml() {
   const base = v2ClBaseRows(rule);
   const rows = v2ClRows(rule);
   const keys = v2ClTagKeys(base);
-  const reportCards = rows.map(row => `<article class="cl-report">
-    <header><span>${v2Esc(row.id)}</span><time>${v2Esc(row.date)}</time></header>
+  const window = V2_CL.target ? v2Range() : V2_CL_DATA.window;
+  const pages = Math.max(1, Math.ceil(rows.length / 20));
+  const page = Math.min(V2_CL.page, pages);
+  const reportCards = rows.slice((page - 1) * 20, page * 20).map(row => `<article class="cl-report">
+    <header><span>${v2Esc(row.id)}</span><time>${v2Esc(row.date ?? row.createdAt?.slice(0, 10))}</time></header>
     <b>${v2Esc(row.title)}</b>
-    <small>${v2Esc(row.source)} · ${row.type} · ${v2Esc(row.label ?? '无标签')}</small>
+    <small>${v2Esc(row.source ?? row.objectName)} · ${row.type} · ${v2Esc(row.label ?? '无标签')}</small>
   </article>`).join('');
   return `<section class="cl-reports">
     <header><h3>来源已上报的 bad case</h3><span>${v2ClKindLabel(rule.kind)} · ${v2Esc(rule.name)}</span></header>
-    <small>${v2Esc(V2_CL_DATA.window.from)} 至 ${v2Esc(V2_CL_DATA.window.to)}</small>
+    <small>${v2Esc(window.from)} 至 ${v2Esc(window.to)}</small>
     <div class="cl-filters">类型
       <button type="button" class="cl-chip" data-cl-type="" aria-pressed="${!V2_CL.reportType}">全部</button>
-      <button type="button" class="cl-chip" data-cl-type="self" aria-pressed="${V2_CL.reportType === 'self'}">self</button>
-      <button type="button" class="cl-chip" data-cl-type="discovery" aria-pressed="${V2_CL.reportType === 'discovery'}">discovery</button>
+      ${rule.types.map(type => `<button type="button" class="cl-chip" data-cl-type="${type}" aria-pressed="${V2_CL.reportType === type}">${type}</button>`).join('')}
     </div>
     ${V2_CL.variant === 'before' ? v2ClTagFilterHtml(keys) : v2ClTagSummary(rule)}
     <p class="cl-count">显示 ${rows.length} / ${base.length} 条上报</p>
     ${reportCards || '<div class="cl-empty">当前来源和筛选条件下没有上报记录。</div>'}
+    ${pages > 1 ? `<div class="ov-pages">第 ${page} / ${pages} 页 <button class="btn sm" data-cl-page="${page - 1}" ${page === 1 ? 'disabled' : ''}>上一页</button> <button class="btn sm" data-cl-page="${page + 1}" ${page === pages ? 'disabled' : ''}>下一页</button></div>` : ''}
   </section>`;
 }
 function v2ClRender() {
-  const invalid = V2_CL.mode !== 'default' && (!V2_CL.rules.length || V2_CL.rules.some(rule => !rule.name || !rule.types.length || (V2_CL.variant === 'after' && rule.labels !== null && !rule.labels.length)));
-  const saveDisabled = invalid;
-  v2Modal(`<div class="evov" data-v2-close-bg><div class="modal cl-modal">
-    <div class="modal-head cl-head">
-      <div><small>进化对象总览 / agent · Explore Agent</small><h2>潜在 bad case 候选规则</h2><p>选择来源，并查看该来源已经上报的问题。</p></div>
-      <button type="button" class="x" data-cl-close aria-label="关闭">✕</button>
-    </div>
-    <div class="cl-body">
-      <section class="cl-editor">${v2ClEditorHtml()}</section>
-      ${v2ClReportsHtml()}
-    </div>
+  const { target, creating } = V2_CL;
+  const editable = !target || v2CanManage(V2.wsId);
+  const title = target ? evGroupName(target) : 'agent · Explore Agent';
+  const editor = `<section class="cl-editor">${v2ClEditorHtml()}</section>`;
+  const scroll = document.querySelector('.cl-editor')?.scrollTop || 0;
+  const reportScroll = document.querySelector('.cl-reports')?.scrollTop || 0;
+  v2Modal(`<div class="evov" data-v2-close-bg><div class="modal cl-modal ${creating ? 'cl-create-modal' : target ? 'cl-workspace-modal' : ''}">
+    <div class="modal-head cl-head">${creating ? '<h2>新增进化对象</h2>' : `<div><small>进化对象总览 / ${v2Esc(title)}</small><h2>潜在 bad case 候选规则</h2></div>`}
+      <button type="button" class="x" data-cl-close aria-label="关闭">✕</button></div>
+    ${creating ? v2ClSteps(true) + editor : `<div class="cl-body">${editor}${v2ClReportsHtml()}</div>`}
     <div class="modal-foot cl-foot">
-      <span class="cl-scope"><b>应用范围</b> 自动归因 · 进化对象总览 · 自进化向导</span>
-      ${V2_CL.error ? `<span class="cl-foot-error">${v2Esc(V2_CL.error)}</span>` : ''}
-      <button type="button" class="btn" data-cl-close>取消</button>
-      <button type="button" class="btn primary" data-cl-save ${saveDisabled ? 'disabled' : ''}>保存候选规则</button>
-    </div>
+      ${creating ? '<button type="button" class="btn" data-cl-back>上一步</button>' : '<span class="cl-scope"><b>应用范围</b> 自动归因 · 进化对象总览 · 自进化向导</span>'}
+      ${V2_CL.error ? `<span class="cl-foot-error" role="alert">${v2Esc(V2_CL.error)}</span>` : ''}
+      <button type="button" class="btn" data-cl-close>${editable ? '取消' : '关闭'}</button>
+      ${editable ? `<button type="button" class="btn primary" data-cl-save>${creating ? '新增进化对象' : '保存候选规则'}</button>` : ''}</div>
+    ${creating && V2_CL.previewPopup ? `<div class="cl-preview-popup"><div class="modal-head"><h2>查看 badcase</h2><button class="x" type="button" data-cl-preview-close aria-label="关闭预览">✕</button></div>${v2ClReportsHtml()}</div>` : ''}
   </div></div>`);
+  document.querySelector('.cl-editor').scrollTop = scroll;
+  if (document.querySelector('.cl-reports')) document.querySelector('.cl-reports').scrollTop = reportScroll;
+  if (!editable) document.querySelectorAll('.cl-editor input, .cl-editor select, .cl-editor button:not([data-cl-view]), .cl-editor summary').forEach(el => {
+    if (el.tagName === 'SUMMARY') el.closest('details').inert = true;
+    else el.disabled = true;
+  });
 }
 function v2ClToggleRuleTag(index, key) {
   const rule = V2_CL.rules[index];
@@ -9025,12 +9113,19 @@ function v2ClToggleRuleTag(index, key) {
     else rule.labels.push(key);
     if (rule.labels.length === keys.length) rule.labels = null;
   }
-  V2_CL.active = index;
+  v2ClRefreshRule(index);
   V2_CL.error = '';
   v2ClRender();
 }
 function v2ClTogglePreviewTag(key) {
   const rule = v2ClRule();
+  if (V2_CL.target) {
+    const selected = V2_CL.tags || [];
+    V2_CL.tags = selected.includes(key) ? selected.filter(item => item !== key) : [...selected, key];
+    V2_CL.page = 1;
+    v2ClRender();
+    return;
+  }
   if (!rule) return;
   const keys = v2ClTagKeys(v2ClBaseRows(rule));
   if (!keys.includes(key)) return;
@@ -9045,6 +9140,15 @@ function v2ClTogglePreviewTag(key) {
   v2ClRender();
 }
 function v2ClSave() {
+  if (V2_CL.target && !v2CanManage(V2.wsId)) return;
+  if (V2_CL.target && (V2_CL.mode === 'default' || (V2_CL.rules.length && V2_CL.rules.every(r => r.name && r.types.length && r.labels?.length !== 0)))) {
+    V2_CL.target.candidatePolicy = v2ClPolicy();
+    if (V2_CL.creating) (EV_TARGETS[V2.wsId] ||= []).push(V2_CL.target);
+    v2CloseModal();
+    v2RefreshTargetPage();
+    v2Toast(V2_CL.creating ? '已新增进化对象' : '候选规则已保存');
+    return;
+  }
   if (V2_CL.mode === 'default') {
     v2CloseModal();
     v2Toast('候选规则已保存：默认规则（原型演示）');
@@ -9069,6 +9173,8 @@ document.addEventListener('change', e => {
   if (!target || !target.dataset) return;
   if (target.dataset.clMode !== undefined) {
     V2_CL.mode = target.value;
+    if (V2_CL.target) v2ClResetPreview();
+    V2_CL.labelsOpen = null;
     V2_CL.error = '';
     v2ClRender();
     return;
@@ -9077,10 +9183,9 @@ document.addEventListener('change', e => {
     const rule = V2_CL.rules[Number(target.dataset.clKind)];
     if (!rule) return;
     rule.kind = target.value;
-    rule.name = v2ClSources(rule.kind)[0]?.name || '';
+    rule.name = V2_CL.target ? '' : v2ClSources(rule.kind)[0]?.name || '';
     rule.labels = null;
-    V2_CL.active = Number(target.dataset.clKind);
-    V2_CL.tags = null;
+    if (!V2_CL.target || V2_CL.active === Number(target.dataset.clKind)) v2ClResetPreview(Number(target.dataset.clKind));
     V2_CL.labelsOpen = null;
     V2_CL.labelQuery = '';
     V2_CL.error = '';
@@ -9092,8 +9197,7 @@ document.addEventListener('change', e => {
     if (!rule) return;
     rule.name = target.value;
     rule.labels = null;
-    V2_CL.active = Number(target.dataset.clName);
-    V2_CL.tags = null;
+    if (!V2_CL.target || V2_CL.active === Number(target.dataset.clName)) v2ClResetPreview(Number(target.dataset.clName));
     V2_CL.labelsOpen = null;
     V2_CL.labelQuery = '';
     V2_CL.error = '';
@@ -9110,6 +9214,7 @@ document.addEventListener('change', e => {
     const type = target.value;
     rule.types = target.checked ? [...new Set([...rule.types, type])] : rule.types.filter(item => item !== type);
     rule.labels = null;
+    v2ClRefreshRule(Number(target.dataset.clTypecheck));
     V2_CL.labelsOpen = null;
     V2_CL.labelQuery = '';
     V2_CL.error = '';
@@ -9129,12 +9234,30 @@ document.addEventListener('input', e => {
   }
 });
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-cl-close],[data-cl-add],[data-cl-remove],[data-cl-label-menu],[data-cl-label-all],[data-cl-label-none],[data-cl-view],[data-cl-tag-all],[data-cl-tag-none],[data-cl-tag],[data-cl-type],[data-cl-save]');
+  const el = e.target.closest('[data-cl-page],[data-cl-workspace],[data-cl-pick],[data-cl-back],[data-cl-preview-close],[data-cl-close],[data-cl-add],[data-cl-remove],[data-cl-label-menu],[data-cl-label-all],[data-cl-label-none],[data-cl-view],[data-cl-tag-all],[data-cl-tag-none],[data-cl-tag],[data-cl-type],[data-cl-save]');
   if (!el) return;
   if (el.dataset.clClose !== undefined) { v2CloseModal(); return; }
+  if (el.dataset.clPick !== undefined) {
+    const index = Number(el.dataset.clPick);
+    const rule = V2_CL.rules[index];
+    rule.name = el.dataset.name;
+    rule.labels = null;
+    if (V2_CL.active === index) v2ClResetPreview(index);
+    V2_CL.error = '';
+    v2ClRender();
+    return;
+  }
+  if (el.dataset.clBack !== undefined) {
+    V2_CL.target.candidatePolicy = { mode: V2_CL.mode, rules: structuredClone(V2_CL.rules) };
+    v2TargetModal(null, V2_CL.target);
+    return;
+  }
+  if (el.dataset.clPreviewClose !== undefined) { V2_CL.previewPopup = false; v2ClRender(); return; }
+  if (el.dataset.clWorkspace !== undefined) { v2ClResetPreview(); v2ClRender(); return; }
+  if (el.dataset.clPage !== undefined) { V2_CL.page = Number(el.dataset.clPage); v2ClRender(); return; }
   if (el.dataset.clLabelMenu !== undefined) {
     const index = Number(el.dataset.clLabelMenu);
-    V2_CL.active = index;
+    if (!V2_CL.target) V2_CL.active = index;
     V2_CL.labelsOpen = V2_CL.labelsOpen === index ? null : index;
     V2_CL.labelQuery = '';
     V2_CL.error = '';
@@ -9145,10 +9268,10 @@ document.addEventListener('click', e => {
     return;
   }
   if (el.dataset.clAdd !== undefined) {
-    const kind = 'agent';
-    V2_CL.rules.push({ kind, name: v2ClSources(kind)[0]?.name || '', labels: null, types: ['self', 'discovery'], relation: 'any' });
-    V2_CL.active = V2_CL.rules.length - 1;
-    V2_CL.tags = null;
+    if (V2_CL.mode === 'default') V2_CL.mode = 'combined';
+    const kind = V2_CL.target ? 'skill' : 'agent';
+    V2_CL.rules.push({ kind, name: V2_CL.target ? '' : v2ClSources(kind)[0]?.name || '', labels: null, types: ['self', 'discovery'], relation: 'any' });
+    if (!V2_CL.target) v2ClResetPreview(V2_CL.rules.length - 1);
     V2_CL.labelsOpen = null;
     V2_CL.labelQuery = '';
     V2_CL.error = '';
@@ -9156,9 +9279,10 @@ document.addEventListener('click', e => {
     return;
   }
   if (el.dataset.clRemove !== undefined) {
-    V2_CL.rules.splice(Number(el.dataset.clRemove), 1);
-    V2_CL.active = Math.max(0, Math.min(V2_CL.active, V2_CL.rules.length - 1));
-    V2_CL.tags = null;
+    const index = Number(el.dataset.clRemove);
+    V2_CL.rules.splice(index, 1);
+    if (index === V2_CL.active) v2ClResetPreview(V2_CL.target ? -1 : 0);
+    else if (index < V2_CL.active) V2_CL.active--;
     V2_CL.labelsOpen = null;
     V2_CL.labelQuery = '';
     V2_CL.error = '';
@@ -9169,7 +9293,7 @@ document.addEventListener('click', e => {
     const rule = V2_CL.rules[Number(el.dataset.clLabelAll)];
     if (!rule) return;
     rule.labels = null;
-    V2_CL.active = Number(el.dataset.clLabelAll);
+    v2ClRefreshRule(Number(el.dataset.clLabelAll));
     V2_CL.error = '';
     v2ClRender();
     return;
@@ -9178,24 +9302,24 @@ document.addEventListener('click', e => {
     const rule = V2_CL.rules[Number(el.dataset.clLabelNone)];
     if (!rule) return;
     rule.labels = [];
-    V2_CL.active = Number(el.dataset.clLabelNone);
+    v2ClRefreshRule(Number(el.dataset.clLabelNone));
     V2_CL.error = '';
     v2ClRender();
     return;
   }
   if (el.dataset.clView !== undefined) {
-    V2_CL.active = Number(el.dataset.clView);
-    V2_CL.tags = null;
+    v2ClResetPreview(Number(el.dataset.clView));
+    if (V2_CL.creating) V2_CL.previewPopup = true;
     V2_CL.labelsOpen = null;
     V2_CL.labelQuery = '';
     V2_CL.error = '';
     v2ClRender();
     return;
   }
-  if (el.dataset.clTagAll !== undefined) { V2_CL.tags = null; v2ClRender(); return; }
+  if (el.dataset.clTagAll !== undefined) { V2_CL.tags = null; V2_CL.page = 1; v2ClRender(); return; }
   if (el.dataset.clTagNone !== undefined) { V2_CL.tags = []; v2ClRender(); return; }
   if (el.dataset.clTag !== undefined) { v2ClTogglePreviewTag(el.dataset.clTag); return; }
-  if (el.dataset.clType !== undefined) { V2_CL.reportType = el.dataset.clType; v2ClRender(); return; }
+  if (el.dataset.clType !== undefined) { V2_CL.reportType = el.dataset.clType; V2_CL.page = 1; v2ClRender(); return; }
   if (el.dataset.clSave !== undefined) { v2ClSave(); return; }
 });
 document.addEventListener('click', e => {
@@ -9585,6 +9709,10 @@ function v2Boot() {
       setTimeout(() => { V2.admin.tab = 'members'; v2SetPage('admin'); v2MemberModal(); }, 300);
     } else if (demo === 'run') {
       setTimeout(() => { location.hash = '#/run/EV-20261109-01'; }, 300);
+    } else if (demo === 'candidate-rules') {
+      V2.overview.tab = 'targets';
+      v2SetPage('overview');
+      if (v2Targets().length) v2CandidateRuleModal(v2Targets()[0].id);
     } else if (demo === 'candidate-labels') {
       setTimeout(() => v2CandidateLabelDemo(q.get('variant') === 'before' ? 'before' : 'after'), 300);
     } else if (demo === 'clustering') {

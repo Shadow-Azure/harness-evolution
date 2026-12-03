@@ -7,9 +7,11 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import cast
 
+from app.db.crud.candidate_sources import ReportSourceFilter
 from app.db.crud.overview import BadCasePageRow, BadCaseTypeFilter, OverviewRepository
 from app.errors import AppError, ErrorCode
 from app.service.bad_cases.session_status import classify_trace_status
+from app.service.evolution.candidate_policy import SourceLabelCount
 from app.service.overview.schemas import (
     BadCaseListItem,
     BadCaseType,
@@ -75,6 +77,8 @@ class BadCaseListQuery:
     page: int = 1
     page_size: int = 8
     all_time: bool = False
+    source: ReportSourceFilter | None = None
+    include_labels: bool = False
 
 
 def parse_object_filter(values: Sequence[str] | None) -> tuple[str, ...]:
@@ -271,6 +275,7 @@ class OverviewService:
             end=end,
             objects=query.window.objects,
             bad_case_type=query.bad_case_type,
+            source=query.source,
         )
         rows = await self._repository.page_cases(
             workspace_id=workspace_id,
@@ -278,15 +283,29 @@ class OverviewService:
             end=end,
             objects=query.window.objects,
             bad_case_type=query.bad_case_type,
+            source=query.source,
             page=query.page,
             page_size=query.page_size,
         )
         source_available = (
             await self._source_available() if self._source_available is not None else True
         )
-        return OverviewBadCaseListResponse(
+        result = OverviewBadCaseListResponse(
             items=[_item(row, source_available=source_available) for row in rows],
             total=total,
             page=query.page,
             page_size=query.page_size,
         )
+        if query.include_labels:
+            labels = await self._repository.case_labels(
+                workspace_id=workspace_id,
+                start=start,
+                end=end,
+                objects=query.window.objects,
+                bad_case_type=query.bad_case_type,
+                source=query.source,
+            )
+            result.label_counts = [
+                SourceLabelCount(label=label, count=count) for label, count in labels
+            ]
+        return result

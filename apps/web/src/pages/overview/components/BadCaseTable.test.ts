@@ -94,7 +94,7 @@ describe("overview bad-case table", () => {
       .toContain("L58");
   });
 
-  it("keeps a non-ready case out of the deep link and shows its trace state", () => {
+  it("keeps a non-ready case out of the deep link and shows its trace state", async () => {
     const wrapper = mountTable({
       items: [
         row(3, { syncStatus: "pending", sessionReady: false, retryable: true }),
@@ -123,6 +123,11 @@ describe("overview bad-case table", () => {
     expect(
       wrapper.get("[data-testid='ov-case-view-BC-HC-003']").text(),
     ).toBe("查看");
+    const statusLink = wrapper.get("[data-testid='ov-case-view-BC-HC-003']");
+    expect(statusLink.attributes("target")).toBeUndefined();
+    await wrapper.setProps({ openTraceInNewTab: true });
+    expect(statusLink.attributes("target")).toBe("_blank");
+    expect(statusLink.attributes("rel")).toBe("noopener");
   });
 
   it("paginates at the page size and disables boundary buttons", async () => {

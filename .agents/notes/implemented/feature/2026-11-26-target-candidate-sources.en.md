@@ -14,7 +14,9 @@ Confirm source rules during target creation and manage them separately on the ta
 
 An existence check on workspace_bad_cases scopes the canonical reports and counts each case once across repeated assignments. Source names are case-sensitive. Historical reports determine the available names and the selected time window determines the self and discovery counts. The catalog label takes precedence, with metaData.label available for direct reports. Reports without anchors remain visible. Repeated source invocations without an identifiable report anchor can satisfy only the same-Session condition.
 
-Rule identity combines source kind, name, the set of report types and execution order. Keeping the first occurrence of each rule gives a stable card order and count when the editor reopens.
+Rule identity combines source kind, name, report types, label selection and execution order. Keeping the first occurrence of each rule gives a stable card order and count when the editor reopens.
+
+The rule editor embeds the workspace overview list so users can check trigger lines, trace state and existing attributions. It opens on all visible reports. Inspecting a source applies the card’s reporting identity, period, types and labels before database pagination so totals, pages and detail links describe the same records. One preview type and a union of preview labels narrow the displayed rows. Label counts use the current type across all pages. Returning to all sources preserves the policy draft.
 
 ## Alternatives considered
 

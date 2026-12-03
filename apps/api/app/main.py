@@ -83,7 +83,11 @@ from app.service.acquisition.bad_case_sync_coordinator import (
 from app.service.acquisition.bad_case_sync_coordinator import (
     BadCaseRootSyncCoordinator,
 )
-from app.service.acquisition.payload_store import UpstreamPayloadStore
+from app.service.acquisition.payload_store import (
+    UpstreamPayloadStore,
+    backfill_source_locators,
+    http_origin,
+)
 from app.service.acquisition.replay_waiver import ReplayWaiverService
 from app.service.acquisition.sync import SyncCoordinator
 from app.service.acquisition.upstream_pull import UpstreamPullService
@@ -193,6 +197,42 @@ async def _record_ai_agent_health(provider: AIAgentProvider) -> None:
             "auth": health.auth,
             "detail": health.detail,
             "latency_ms": health.latency_ms,
+        },
+    )
+
+
+async def _backfill_legacy_locators(database: Database, settings: Settings) -> None:
+    """Heal legacy payload rows whose locator predates the query origin.
+
+    Deployments that reached 0041 without the administrator backfill keep NULL
+    locators and lose attribution forever; a startup pass with a derivable
+    ``HE_SESSION_QUERY_BASE_URL`` origin reuses the idempotent backfill so no
+    operator step is required. Failures degrade to a warning: startup must not
+    depend on healing legacy rows.
+    """
+    if http_origin(settings.session_query_base_url or "") is None:
+        return
+    try:
+        result = await backfill_source_locators(
+            database,
+            session_query_base_url=settings.session_query_base_url,
+        )
+    except Exception as exc:
+        logger.warning(
+            "payload locator backfill failed at startup",
+            extra={
+                "event": "locator.backfill_failed",
+                "error_type": type(exc).__name__,
+            },
+        )
+        return
+    logger.info(
+        "payload locator backfill finished",
+        extra={
+            "event": "locator.backfill",
+            "updated": result.updated,
+            "unresolved": result.unresolved,
+            "skipped": result.skipped,
         },
     )
 
@@ -672,6 +712,8 @@ def create_app(
                 resolved_database,
                 bootstrap_external_tables=False,
             )
+            phase = "locator-backfill"
+            await _backfill_legacy_locators(resolved_database, resolved_settings)
             phase = "identity-seed"
             await identity.seed_admin_if_empty()
             phase = "git-cache-sweep"
