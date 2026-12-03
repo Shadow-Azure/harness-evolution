@@ -531,7 +531,7 @@ async def test_login_is_limited_to_ten_attempts_per_ip_per_minute(tmp_path: Path
     assert [response.status_code for response in responses[:10]] == [422] * 10
     assert responses[10].status_code == 429
     assert responses[10].json()["error"]["code"] == ErrorCode.RATE_LIMITED
-    assert responses[10].headers["Retry-After"] == "60"
+    assert 1 <= int(responses[10].headers["Retry-After"]) <= 60
 
 
 async def test_login_limit_window_resets(tmp_path: Path) -> None:
@@ -550,11 +550,16 @@ async def test_login_limit_window_resets(tmp_path: Path) -> None:
     ):
         first = await client.post("/api/auth/login", json={})
         blocked = await client.post("/api/auth/login", json={})
-        now[0] = 161.0
+        now[0] = 101.5
+        still_blocked = await client.post("/api/auth/login", json={})
+        now[0] = 160.0
         allowed_again = await client.post("/api/auth/login", json={})
 
     assert first.status_code == 422
     assert blocked.status_code == 429
+    assert blocked.headers["Retry-After"] == "60"
+    assert still_blocked.status_code == 429
+    assert still_blocked.headers["Retry-After"] == "59"
     assert allowed_again.status_code == 422
 
 
