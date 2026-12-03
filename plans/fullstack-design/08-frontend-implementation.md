@@ -820,7 +820,7 @@ RunDetail.vue
 | 首屏加载 | 先并行 `GET /runs/{rid}` + `/steps/{currentKey}` + 结论字段所需的 `/steps/range` / `/steps/attribution`（步骤未到达或正在看执行日志时不请求）+ `/events?afterSeq=0`（分页拉完）渲染初版；`preparing/running` 才建立 SSE，`blocked` 用轮询/重试，终态不建 |
 | 执行日志 | 独立 tab「执行日志」：`useRunEventLog(rid)` 分页拉库（REST 是事实源）；默认 100 条，滚动到底加载下一页；`level=error` 过滤 |
 | 异常展示 | `run.error` 存在时详情顶部显示错误横幅（stage/message/at），按钮跳日志并展开 `error.detail` |
-| 实时追加 | SSE `run.event` → 把事件 append 到列表并更新 `loadedSeq`；`run.blocked/failed/interrupted` → 失效 run + events |
+| 实时追加 | SSE `run.event` → 把事件 append 到列表并更新 `loadedSeq`；第 6 步是当前可点击步骤时，`patch_generated`/`candidate_committed`/`push_*`/`eval_*`/`cluster_accepted|rejected` 只失效 `steps/iteration`，不在第 6 步时只标 stale；`run.blocked/failed/interrupted` → 失效 run + events |
 | 中断/阻塞恢复 | 刷新后先拉 `run` 与 `events`；`blocked` 显示“可重试”，`interrupted` 显示“任务被中断，可查看最后事件” |
 | 点击 stepper | 只允许 `clickable === true` 的节点；点击 → `?step={key}` + 拉 `useRunStep` |
 | 簇深链 | `?step=clusters&cluster={clusterId}`：切到聚类步并滚动到该簇卡、加高亮（commit message 的「问题簇」链接落点）；簇不存在时忽略参数并提示“簇已不存在” |
@@ -828,7 +828,7 @@ RunDetail.vue
 | Step 5 聚类展开 | 本地 `expandedClusters: Set<string>`；默认展开当前进行中的轮次 |
 | 自动推进 | 生产 UI 无「推进一轮」；后台逐轮自动执行，页面只通过 SSE/轮询更新 |
 | 评测状态 | `evalStatus`：pending/evaluating/completed/failed/timeout；`evaluating` 显示“评测中，下一次轮询 …”；failed/timeout 进入 blocked |
-| 进度实时更新 | 仅 `preparing/running` 时 `useRunEvents` 订阅 `run:{rid}`；`run.progress`/`run.blocked` → 失效当前 run 前缀；`run.completed` → 额外失效 `["ws", wid, "evolution", "runs"]` 并关闭 |
+| 进度实时更新 | 仅 `preparing/running` 时 `useRunEvents` 订阅 `run:{rid}`；`run.progress`/`run.blocked` → 失效当前 run 前缀（含 iteration step，作为轮次事件的兜底）；第 6 步打开时轮次事件另外精确失效 `steps/iteration`；`run.completed` → 额外失效 `["ws", wid, "evolution", "runs"]` 并关闭 |
 | 未到达的 step | 后端返回 404 `STEP_NOT_READY`；前端不请求（`enabled: step.clickable`） |
 
 ### 10.3 Step6 迭代卡
@@ -836,7 +836,9 @@ RunDetail.vue
 - 卡片头：排名、`category` chip、来源 bad case 数、状态 badge（待执行 / 生成 patch 中 / 推送中 / 评测中 / 决策中 / 已接纳 Δ / 未接纳 Δ / 阻塞）。
 - 展开内容顺序：簇内来源 bad case 列表 → patch diff → candidate ref/commit → 推送状态 → 评测对比 → 最终 commit / 拒绝说明。
 - 展开内容第一段的来源 bad case 表与第 5 步共用 `StepCaseTable`；第一列 ID 可深链错误详情（新窗口打开 `/workspaces/{wid}/sessions/{sid}/errors?case={badCaseId}&tab=attr`），Session 映射由页面读取 `steps/attribution` 的 `badCaseId → sessionId` 得到（[§11](#11-仅聚类页pagesevolutionclusterpreviewvue)）。
-- 生成 patch 中：展示“正在生成/应用 patch、commit candidate”，不显示 candidate ref。
+- 生成 patch 中：patch 落库后立即展示「生成的 patch（current → candidate）」；不必等 candidate、push 或评测。落库前显示“正在生成/应用 patch、commit candidate”，不显示 candidate ref。
+- 轮次实时刷新：第 6 步打开时，`patch_generated`、candidate、push、eval 与接纳/拒绝事件失效 `steps/iteration`，整张轮次卡按 REST 事实更新；不新增定时轮询。
+- 展开状态：首次加载展开活动轮次或第一条；活动轮次 id 变化时自动展开新轮次；用户手动折叠的轮次不被后续刷新强制重开。
 - 评测中：展示 **candidate ref + commit**（如 `.../candidate/r2`），表示已 push、等待评测；显示 `evalStatus` 与下一次轮询时间。
 - 本地模式：`HE_GIT_PUSH=false` 时 candidate 只存在本地；卡片显示“本地候选（未推送）”，candidate 标签显示“已生成 · 未推送”，推送状态显示“已跳过（本地模式）”，不进入评测。
 - 已接纳：展示 **amend 后的 commit**（保留追溯信息并追加 current/candidate/delta/verdict），以及 `Harness-Evaluated-Commit`（评测时的 commit）。commit 区块默认只显示 12 位 hash 与首行 subject；完整 `finalCommit.message`（Markdown）通过「查看完整 commit message」展开，复用 `renderMarkdown()` 渲染标题、列表、链接与 trailer，不得按纯文本插值；仅单行 message 不显示展开入口。

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { EvolutionStepIteration, StepRound } from "@harness/contracts";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 
 import { renderMarkdown } from "../../../utils/markdown";
 import DiffView from "./DiffView.vue";
@@ -16,6 +16,8 @@ const props = defineProps<{
 
 const rounds = computed(() => props.step.payload.rounds);
 const expanded = ref<Set<string>>(initialExpanded(rounds.value));
+/** Rounds the user explicitly collapsed; refreshes never force them open. */
+const collapsedByUser = ref<Set<string>>(new Set());
 const commitOpen = ref<Set<string>>(new Set());
 
 function initialExpanded(items: StepRound[]): Set<string> {
@@ -33,11 +35,35 @@ function isTerminal(round: StepRound): boolean {
   );
 }
 
+const activeRoundId = computed(
+  () => rounds.value.find((round) => !isTerminal(round))?.roundId ?? null,
+);
+
+// A patch refresh can put a new round into execution; expand it so the patch
+// is visible immediately, while leaving manually collapsed rounds closed.
+watch(activeRoundId, (next) => {
+  if (
+    next === null ||
+    expanded.value.has(next) ||
+    collapsedByUser.value.has(next)
+  ) {
+    return;
+  }
+  expanded.value = new Set([...expanded.value, next]);
+});
+
 function toggle(roundId: string): void {
   const next = new Set(expanded.value);
-  if (next.has(roundId)) next.delete(roundId);
-  else next.add(roundId);
+  const collapsed = new Set(collapsedByUser.value);
+  if (next.has(roundId)) {
+    next.delete(roundId);
+    collapsed.add(roundId);
+  } else {
+    next.add(roundId);
+    collapsed.delete(roundId);
+  }
   expanded.value = next;
+  collapsedByUser.value = collapsed;
 }
 
 function typeLabel(type: StepRound["category"]): string {
