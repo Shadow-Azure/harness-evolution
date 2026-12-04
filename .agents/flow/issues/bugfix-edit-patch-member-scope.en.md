@@ -77,25 +77,37 @@ The prototype uses the existing demo run `EV-20261109-01` in `plans/ui-prototype
 
 **Step 4 · object attribution: one case can have several member reports**
 
-| Before (`da6396ea`) | After (`245c4f30`) |
-|---|---|
-| <img src="https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/before-step4-attribution.png" alt="attribution before" width="880"> | <img src="https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/after-step4-attribution.png" alt="attribution after" width="880"> |
+**Before (`da6396ea`)**
+
+![attribution before](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/before-step4-attribution.png)
+
+**After (`245c4f30`)**
+
+![attribution after](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/after-step4-attribution.png)
 
 Before: 10 potential cases and 10 reports, one report per row (`deep-research` 4, `code-review` 3, object-level 3). After: 10 potential cases and 11 reports; `BC-HC-016` produces both a `deep-research` and a `code-review` report, merged with rowspan and labelled “2 份成员报告”; the summary counts per member.
 
 **Step 5 · clustering: different members do not merge**
 
-| Before (`da6396ea`) | After (`245c4f30`) |
-|---|---|
-| <img src="https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/before-step5-clusters.png" alt="clusters before" width="880"> | <img src="https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/after-step5-clusters.png" alt="clusters after" width="880"> |
+**Before (`da6396ea`)**
+
+![clusters before](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/before-step5-clusters.png)
+
+**After (`245c4f30`)**
+
+![clusters after](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/after-step5-clusters.png)
 
 Before: `C1` contains four source reports from both `deep-research` and `code-review`, and the cluster header shows two member chips side by side. After: clusters are grouped by member, with 3 clusters for `deep-research` and 3 for `code-review`; every cluster header has one member chip, the summary shows “0 跨成员簇”, and case `BC-HC-016` appears once in each member's clusters.
 
 **Step 6 · edit patch: only the cluster member changes**
 
-| Before (`da6396ea`) | After (`245c4f30`) |
-|---|---|
-| <img src="https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/before-step6-iteration.png" alt="iteration before" width="880"> | <img src="https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/after-step6-iteration.png" alt="iteration after" width="880"> |
+**Before (`da6396ea`)**
+
+![iteration before](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/before-step6-iteration.png)
+
+**After (`245c4f30`)**
+
+![iteration after](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/after-step6-iteration.png)
 
 Before: mixed cluster `C1` has source reports from two members, yet the patch only lands in `skills/deep-research/SKILL.md` while the commit subject says `evolve(deep-research、code-review@v2.4.0)` and no change scope is shown. After: the cluster belongs to `deep-research`, the patch only lands in `skills/deep-research/SKILL.md`, the page shows “改动范围：skills/deep-research/**（仅 deep-research）”, and the commit is `evolve(deep-research@v2.4.0)`.
 

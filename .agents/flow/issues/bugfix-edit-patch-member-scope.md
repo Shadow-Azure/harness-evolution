@@ -77,25 +77,37 @@ run 当前在评测阶段超时被 blocked（`stage=eval`，`asset_source_valida
 
 **第 4 步 · 对象归因：一个 case 可以有多份成员报告**
 
-| Before（`da6396ea`） | After（`245c4f30`） |
-|---|---|
-| <img src="https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/before-step4-attribution.png" alt="归因 before" width="880"> | <img src="https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/after-step4-attribution.png" alt="归因 after" width="880"> |
+**Before（`da6396ea`）**
+
+![第 4 步归因 before](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/before-step4-attribution.png)
+
+**After（`245c4f30`）**
+
+![第 4 步归因 after](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/after-step4-attribution.png)
 
 Before：10 条潜在 case、10 条报告，每行只有一份报告（`deep-research` 4、`code-review` 3、对象级 3）。After：10 条潜在 case、11 条报告；`BC-HC-016` 同时产出 `deep-research` 与 `code-review` 两份报告，行首用 rowspan 合并，并标“2 份成员报告”；汇总按成员分别计数。
 
 **第 5 步 · 聚类：不同成员不合并**
 
-| Before（`da6396ea`） | After（`245c4f30`） |
-|---|---|
-| <img src="https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/before-step5-clusters.png" alt="聚类 before" width="880"> | <img src="https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/after-step5-clusters.png" alt="聚类 after" width="880"> |
+**Before（`da6396ea`）**
+
+![第 5 步聚类 before](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/before-step5-clusters.png)
+
+**After（`245c4f30`）**
+
+![第 5 步聚类 after](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/after-step5-clusters.png)
 
 Before：`C1` 同时含 `deep-research` 与 `code-review` 的 4 份来源报告，簇头并列两个成员 chip。After：按成员分组，`deep-research` 3 个簇、`code-review` 3 个簇；每个簇头只有一个成员 chip，统计显示“0 跨成员簇”；同一个 case `BC-HC-016` 分别在两个成员的簇中各出现一次。
 
 **第 6 步 · edit patch：只改簇成员**
 
-| Before（`da6396ea`） | After（`245c4f30`） |
-|---|---|
-| <img src="https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/before-step6-iteration.png" alt="迭代 before" width="880"> | <img src="https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/after-step6-iteration.png" alt="迭代 after" width="880"> |
+**Before（`da6396ea`）**
+
+![第 6 步迭代 before](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/before-step6-iteration.png)
+
+**After（`245c4f30`）**
+
+![第 6 步迭代 after](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/245c4f309ab51368e7ce7dd04b08f8e33b2bfa0c/plans/ui-prototype-v2/evidence/member-scope/after-step6-iteration.png)
 
 Before：混合簇 `C1` 的来源报告跨两个成员，但 patch 只落 `skills/deep-research/SKILL.md`，commit 主题却写 `evolve(deep-research、code-review@v2.4.0)`，没有改动范围。After：簇属于 `deep-research`，patch 只落 `skills/deep-research/SKILL.md`，显示“改动范围：skills/deep-research/**（仅 deep-research）”，commit 为 `evolve(deep-research@v2.4.0)`。
 
