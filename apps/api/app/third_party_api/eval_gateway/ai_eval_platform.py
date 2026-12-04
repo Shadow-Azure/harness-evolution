@@ -152,8 +152,10 @@ class AiEvalPlatformGateway(BaseEvalGateway):
         )
         phase = _launch_phase(payload)
         if phase == "failed":
-            message, code, _retryable = _launch_error_parts(payload)
+            message, code, retryable = _launch_error_parts(payload)
             suffix = f" [{code}]" if code is not None else ""
+            if retryable:
+                suffix += " (retryable)"
             return EvalStatus(status="failed", message=f"{message}{suffix}")
         if phase == "unknown":
             raise EvalGatewayError(
