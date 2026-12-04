@@ -4,7 +4,7 @@
 
 ```yaml flow
 kind: issue
-id: bugfix-106
+id: bugfix-107
 milestone: bugfix
 depends:
   - bugfix-103
