@@ -69,12 +69,13 @@ github:
 ## 独立验证
 
 ```sh
-cd apps/api && uv run pytest tests/m12-03-real-patch-eval/test_http_eval_gateway.py tests/bugfix-63-real-eval/test_submission_attempts.py -q
+cd apps/api && uv run pytest tests/m12-03-real-patch-eval/test_http_eval_gateway.py tests/m12-03-real-patch-eval/test_real_loop_evidence.py tests/bugfix-63-real-eval/test_submission_attempts.py -q
 cd ../.. && pnpm lint:api && pnpm typecheck:api && pnpm verify:flow
 ```
 
 - 网关测试覆盖：launch 请求带 `Prefer: respond-async`；异步句柄返回 `launch:<id>`；`get_status` 把准备阶段映射为 `queued`、把 `done` 解析为 run id 并带 `resolved_eval_id`、把 `failed` 映射为平台错误码；`get_result` 先解析 launch 再读 run results；旧同步响应仍成功。
 - `test_submission_attempts` 证明提交失败仍按既有 blocked/手动重试语义处理，不会自动重提。
+- `test_real_loop_evidence.py` 的异步模式用真实 HTTP stub 跑通候选→终评：提交存 launch 句柄、poller 解析并提升为 run id、终评完成。
 - lint/typecheck/flow 门禁全绿。
 
 ## 验收标准

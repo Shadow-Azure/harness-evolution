@@ -69,12 +69,13 @@ This issue adds the async consumption path so launch asset resolution is no long
 ## Verification
 
 ```sh
-cd apps/api && uv run pytest tests/m12-03-real-patch-eval/test_http_eval_gateway.py tests/bugfix-63-real-eval/test_submission_attempts.py -q
+cd apps/api && uv run pytest tests/m12-03-real-patch-eval/test_http_eval_gateway.py tests/m12-03-real-patch-eval/test_real_loop_evidence.py tests/bugfix-63-real-eval/test_submission_attempts.py -q
 cd ../.. && pnpm lint:api && pnpm typecheck:api && pnpm verify:flow
 ```
 
 - Gateway tests cover: launch carries `Prefer: respond-async`; an async accept returns a `launch:<id>` handle; `get_status` maps preparation to `queued`, resolves `done` to the run id with `resolved_eval_id`, and maps `failed` to the platform code; `get_result` resolves the launch before reading run results; a legacy synchronous response still succeeds.
 - `test_submission_attempts` proves submission failures keep the existing blocked/manual-retry semantics and are not retried automatically.
+- The async mode in `test_real_loop_evidence.py` drives candidate→final through a real HTTP stub: submit stores the launch handle, the poller resolves and promotes it to the run id, and finalization completes.
 - lint/typecheck/flow gates are green.
 
 ## Acceptance

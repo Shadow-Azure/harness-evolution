@@ -303,10 +303,12 @@ async def _drive_accept_loop(
     tmp_path: Path,
     loop_state: tuple[Any, ...],
     evidence_out: str | None = None,
+    *,
+    async_mode: bool = False,
 ) -> dict[str, Any]:
     """Run the whole accept loop end to end and collect traceable evidence."""
     _database, repository, probes, bare, _seed, base_commit = loop_state
-    platform = StubEvalPlatform()
+    platform = StubEvalPlatform(async_mode=async_mode)
     server, stub_url = platform.build()
     env = {API_KEY_REF: "stub-secret-value"}
     eval_config = {
@@ -349,12 +351,16 @@ async def _drive_accept_loop(
         candidate_commit = round_.candidate_commit
         assert candidate_ref and candidate_commit
         assert round_.push_status == "succeeded"
-        candidate_launch = next(
+        candidate_run_id = next(
             run_id
             for run_id, launch in platform.launches.items()
             if launch["lineage"].get("evolutionRoundId") == ROUND_ID
         )
-        assert round_.eval_external_id == candidate_launch
+        candidate_launch = platform.launches[candidate_run_id]["launch_id"]
+        if async_mode:
+            assert round_.eval_external_id == f"launch:{candidate_launch}"
+        else:
+            assert round_.eval_external_id == candidate_run_id
 
         # The candidate tag really exists on the bare remote at this commit.
         assert git(bare, "rev-parse", f"refs/tags/{candidate_ref}") == candidate_commit
@@ -406,6 +412,7 @@ async def _drive_accept_loop(
         assert round_ is not None
         assert round_.eval_status == "completed"
         assert round_.eval_result is not None
+        assert round_.eval_external_id == candidate_run_id
         assert any(kind == "evolution_apply" for kind, _payload in jobs)
 
         apply_service = EvolutionApplyService(repository, candidates, probes)
@@ -466,6 +473,7 @@ async def _drive_accept_loop(
             "evalReceivedBodies": platform.received_bodies,
             "evalReceivedIdempotency": platform.received_idempotency,
             "evalReceivedAuth": platform.received_auth,
+            "evalReceivedPrefer": platform.received_prefer,
         }
         _evidence(evidence_out, evidence)
         return evidence
@@ -500,6 +508,19 @@ async def test_real_loop_accept_path_is_fully_traceable(
     candidate_body = evidence["evalReceivedBodies"][candidate_index]
     assert candidate_body["asset_override"]["commit"] == evidence["candidateCommit"]
     assert candidate_body["asset_override"]["ref"] == evidence["candidateRef"]
+
+
+async def test_real_loop_async_launch_is_promoted_end_to_end(
+    tmp_path: Path,
+    loop_state: tuple[Any, ...],
+) -> None:
+    """The async launch handle is resolved and promoted through the full loop."""
+    evidence = await _drive_accept_loop(tmp_path, loop_state, async_mode=True)
+
+    assert evidence["finalVerdict"] is True
+    assert evidence["evalExternalId"].startswith("eval-e2e-")
+    assert "launch:" not in evidence["evalExternalId"]
+    assert set(evidence["evalReceivedPrefer"]) == {"respond-async"}
 
 
 async def test_real_loop_reject_path_keeps_run_branch_untouched(
