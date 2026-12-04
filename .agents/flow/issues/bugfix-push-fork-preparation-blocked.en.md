@@ -18,6 +18,7 @@ scope:
   - tests/**
   - docs/**
   - plans/**
+  - reports/**
   - .agents/**
 adr: []
 github:
