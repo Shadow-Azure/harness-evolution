@@ -332,6 +332,56 @@ async def test_retryable_deferral_keeps_the_due_timer_durable(
     assert run is not None and run.status == "running"
 
 
+async def test_launch_handle_is_promoted_to_the_run_id_durably(
+    poll_state: tuple[Database, EvolutionRepository],
+) -> None:
+    """An async launch handle is replaced by the run id exactly once."""
+    database, repository = poll_state
+    async with database.transaction() as session:
+        await session.execute(
+            update(evolution_rounds)
+            .where(evolution_rounds.c.id == "round-transient")
+            .values(eval_external_id="launch:launch-1"),
+        )
+    gateway = _LaunchResolvingGateway()
+    events = _RecordingEvents()
+    poller = _poller(repository, gateway, events=events)
+
+    assert await poller.run_once() == 1
+
+    promoted = await repository.get_round("round-transient")
+    assert promoted is not None
+    assert promoted.eval_external_id == "run-real"
+    assert promoted.eval_status == "evaluating"
+    assert gateway.seen == ["launch:launch-1"]
+    polled = [payload for event_type, payload in events.events if event_type == "eval_polled"]
+    assert len(polled) == 1
+    assert polled[0]["payload"]["externalId"] == "run-real"
+
+    later = _poller(repository, gateway, now=lambda: NOW + timedelta(minutes=6))
+    assert await later.run_once() == 1
+    assert gateway.seen[-1] == "run-real"
+
+
+class _LaunchResolvingGateway:
+    """Gateway seam that resolves one async launch handle to a run id."""
+
+    config = EvalGatewayConfig.from_mapping({"mode": "http"})
+
+    def __init__(self) -> None:
+        self.seen: list[str] = []
+
+    async def get_status(self, eval_id: str) -> EvalStatus:
+        self.seen.append(eval_id)
+        if eval_id == "launch:launch-1":
+            return EvalStatus(status="running", resolved_eval_id="run-real")
+        return EvalStatus(status="running")
+
+    async def get_result(self, eval_id: str) -> EvalMeasurement:
+        del eval_id
+        raise AssertionError("a running evaluation must not request its result yet")
+
+
 class _NoJobs:
     """Job seam that absorbs follow-up submissions without scheduling."""
 

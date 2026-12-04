@@ -1480,6 +1480,32 @@ class EvolutionRepository:
             )
         return await self._required_round(round_id)
 
+    async def promote_round_eval_external_id(
+        self,
+        round_id: str,
+        *,
+        launch_id: str,
+        run_id: str,
+    ) -> EvolutionRoundRecord:
+        """Replace one async launch handle with the resolved platform run id.
+
+        The conditional update is idempotent and keeps a concurrent poll from
+        overwriting a newer id; the launch handle itself is never exposed to
+        the platform status/result calls after this succeeds.
+        """
+        if not launch_id.strip() or not run_id.strip():
+            raise ValueError("evaluation ids must not be blank")
+        async with self._database.transaction() as session:
+            await session.execute(
+                update(evolution_rounds)
+                .where(
+                    evolution_rounds.c.id == round_id,
+                    evolution_rounds.c.eval_external_id == launch_id,
+                )
+                .values(eval_external_id=run_id),
+            )
+        return await self._required_round(round_id)
+
     async def list_eval_due(
         self,
         now: datetime,
@@ -1826,6 +1852,27 @@ class EvolutionRepository:
                 .all()
             )
         return tuple(record_from_evolution_evaluation(cast(Mapping[str, Any], row)) for row in rows)
+
+    async def promote_run_eval_external_id(
+        self,
+        evaluation_id: str,
+        *,
+        launch_id: str,
+        run_id: str,
+    ) -> EvolutionEvaluationRecord:
+        """Replace one async launch handle with the resolved platform run id."""
+        if not launch_id.strip() or not run_id.strip():
+            raise ValueError("evaluation ids must not be blank")
+        async with self._database.transaction() as session:
+            await session.execute(
+                update(evolution_evaluations)
+                .where(
+                    evolution_evaluations.c.id == evaluation_id,
+                    evolution_evaluations.c.eval_external_id == launch_id,
+                )
+                .values(eval_external_id=run_id),
+            )
+        return await self._required_run_evaluation(evaluation_id)
 
     async def list_failed_run_evaluations(
         self,

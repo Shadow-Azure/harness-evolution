@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, cast
@@ -24,6 +25,21 @@ from app.service.evolution.engine.contracts import (
 from app.third_party_api.eval_gateway.base import BaseEvalGateway, EvalGatewayError
 
 PARTIAL_MIN_COMPLETION_PERCENT = 50
+
+# Async launch handles are stored in the durable eval external id so the
+# eval_poller, not the finalize job, waits for asset preparation. The prefix
+# distinguishes a launch handle from a legacy run id after a restart.
+_LAUNCH_ID_PREFIX = "launch:"
+_LAUNCH_PHASES = frozenset(
+    {
+        "accepted",
+        "resolving_assets",
+        "checking_images",
+        "creating_run",
+        "done",
+        "failed",
+    },
+)
 
 _STATUS_MAP: dict[str, EvalStatusValue] = {
     "preparing": "queued",
@@ -75,29 +91,88 @@ class AiEvalPlatformGateway(BaseEvalGateway):
             f"/api/v1/eval-templates/{quote(template_id, safe='')}/launch",
             context="submission",
             json_body=body,
-            extra_headers={"Idempotency-Key": request.idempotency_key},
+            extra_headers={
+                "Idempotency-Key": request.idempotency_key,
+                "Prefer": "respond-async",
+            },
         )
+        launch_id = _optional_text(payload.get("launch_id"))
+        if launch_id is not None:
+            phase = _launch_phase(payload)
+            if phase == "failed":
+                raise _launch_failure(payload, launch_id)
+            if phase == "unknown":
+                raise EvalGatewayError(
+                    f"evaluation platform launch {launch_id} returned an unknown phase",
+                )
+            # A replayed idempotency key can already carry the terminal view.
+            # Use its run id directly; otherwise return the durable handle and
+            # let eval_poller wait with the normal poll cadence instead of
+            # holding the finalize job.
+            run_id = _optional_text(payload.get("run_id"))
+            if phase == "done":
+                if run_id is None:
+                    raise EvalGatewayError(
+                        f"evaluation platform launch {launch_id} finished without a run_id",
+                    )
+                _check_resolved_commit(payload, request.commit)
+                return EvalSubmission(
+                    eval_id=run_id,
+                    warnings=_warnings(payload),
+                    launch_id=launch_id,
+                )
+            return EvalSubmission(
+                eval_id=f"{_LAUNCH_ID_PREFIX}{launch_id}",
+                warnings=_warnings(payload),
+                launch_id=launch_id,
+            )
         eval_id = payload.get("run_id") or payload.get("runId")
         if not isinstance(eval_id, str) or not eval_id.strip():
             raise EvalGatewayError(
                 "evaluation submission payload has no run_id",
             )
-        asset = payload.get("asset")
-        resolved = asset.get("resolved_commit") if isinstance(asset, Mapping) else None
-        if isinstance(resolved, str) and resolved.strip() != request.commit:
-            raise EvalGatewayError(
-                "evaluation platform resolved a different candidate commit",
-            )
-        raw_warnings = payload.get("warnings")
-        warnings = (
-            tuple(str(item) for item in raw_warnings if str(item).strip())
-            if isinstance(raw_warnings, list)
-            else ()
+        _check_resolved_commit(payload, request.commit)
+        return EvalSubmission(
+            eval_id=eval_id.strip(),
+            warnings=_warnings(payload),
         )
-        return EvalSubmission(eval_id=eval_id.strip(), warnings=warnings)
 
     async def get_status(self, eval_id: str) -> EvalStatus:
-        """Map the platform's 11 states onto HE's five-state seam."""
+        """Resolve an async launch handle or map the platform's run state."""
+        if eval_id.startswith(_LAUNCH_ID_PREFIX):
+            return await self._launch_status(eval_id.removeprefix(_LAUNCH_ID_PREFIX))
+        return await self._run_status(eval_id)
+
+    async def _launch_status(self, launch_id: str) -> EvalStatus:
+        """Map one async launch phase onto the run-level status seam."""
+        payload = await self._request_json(
+            "GET",
+            f"/api/v1/eval-launches/{quote(launch_id, safe='')}",
+            context="launch",
+        )
+        phase = _launch_phase(payload)
+        if phase == "failed":
+            message, code, _retryable = _launch_error_parts(payload)
+            suffix = f" [{code}]" if code is not None else ""
+            return EvalStatus(status="failed", message=f"{message}{suffix}")
+        if phase == "unknown":
+            raise EvalGatewayError(
+                f"evaluation platform launch {launch_id} returned an unknown phase",
+            )
+        if phase != "done":
+            # accepted/resolving_assets/checking_images/creating_run are the
+            # platform's preparation phases; the existing queue budget caps it.
+            return EvalStatus(status="queued")
+        run_id = _optional_text(payload.get("run_id"))
+        if run_id is None:
+            raise EvalGatewayError(
+                f"evaluation platform launch {launch_id} is done without a run_id",
+            )
+        status = await self._run_status(run_id)
+        return dataclasses.replace(status, resolved_eval_id=run_id)
+
+    async def _run_status(self, eval_id: str) -> EvalStatus:
+        """Map the platform's 11 run states onto HE's five-state seam."""
         payload = await self._request_json(
             "GET",
             f"/api/v1/eval-runs/{quote(eval_id, safe='')}/status",
@@ -148,6 +223,29 @@ class AiEvalPlatformGateway(BaseEvalGateway):
         )
 
     async def get_result(self, eval_id: str) -> EvalMeasurement:
+        """Resolve an async launch handle and read the primary metric."""
+        if eval_id.startswith(_LAUNCH_ID_PREFIX):
+            launch_id = eval_id.removeprefix(_LAUNCH_ID_PREFIX)
+            payload = await self._request_json(
+                "GET",
+                f"/api/v1/eval-launches/{quote(launch_id, safe='')}",
+                context="launch",
+            )
+            phase = _launch_phase(payload)
+            if phase != "done":
+                raise EvalGatewayError(
+                    f"evaluation platform launch {launch_id} is not complete",
+                    retryable=True,
+                )
+            run_id = _optional_text(payload.get("run_id"))
+            if run_id is None:
+                raise EvalGatewayError(
+                    f"evaluation platform launch {launch_id} is done without a run_id",
+                )
+            eval_id = run_id
+        return await self._run_result(eval_id)
+
+    async def _run_result(self, eval_id: str) -> EvalMeasurement:
         """Read measurement items and extract the configured primary metric."""
         payload = await self._request_json(
             "GET",
@@ -218,6 +316,55 @@ class AiEvalPlatformGateway(BaseEvalGateway):
         if request.parent_commit:
             lineage["parentCommit"] = request.parent_commit
         return lineage
+
+
+def _optional_text(value: Any) -> str | None:
+    """Return one non-empty trimmed string without coercing other values."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    return text or None
+
+
+def _launch_phase(payload: Mapping[str, Any]) -> str:
+    """Read a known async launch phase, tolerating the legacy status field."""
+    raw = _optional_text(payload.get("phase")) or _optional_text(payload.get("status"))
+    return raw if raw in _LAUNCH_PHASES else "unknown"
+
+
+def _warnings(payload: Mapping[str, Any]) -> tuple[str, ...]:
+    """Read the platform's optional non-fatal warning strings."""
+    raw = payload.get("warnings")
+    return tuple(str(item) for item in raw if str(item).strip()) if isinstance(raw, list) else ()
+
+
+def _launch_error_parts(payload: Mapping[str, Any]) -> tuple[str, str | None, bool]:
+    """Read the failed launch message, code and retryability without the body."""
+    error = payload.get("error")
+    if not isinstance(error, Mapping):
+        return "evaluation platform launch failed", None, False
+    message = _optional_text(error.get("message")) or "evaluation platform launch failed"
+    return message, _optional_text(error.get("code")), bool(error.get("retryable"))
+
+
+def _launch_failure(payload: Mapping[str, Any], launch_id: str) -> EvalGatewayError:
+    """Raise one terminal async launch failure with its platform code."""
+    message, code, retryable = _launch_error_parts(payload)
+    return EvalGatewayError(
+        f"evaluation platform launch {launch_id} failed: {message}",
+        retryable=retryable,
+        platform_code=code,
+    )
+
+
+def _check_resolved_commit(payload: Mapping[str, Any], commit: str) -> None:
+    """Fail closed when the platform echoes a different resolved commit."""
+    asset = payload.get("asset")
+    resolved = asset.get("resolved_commit") if isinstance(asset, Mapping) else None
+    if isinstance(resolved, str) and resolved.strip() != commit:
+        raise EvalGatewayError(
+            "evaluation platform resolved a different candidate commit",
+        )
 
 
 def _platform_asset_path(sub_dir: str, target_type: str) -> tuple[str, str]:

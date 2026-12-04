@@ -205,10 +205,16 @@ class EvalRequest:
 
 @dataclass(frozen=True, slots=True)
 class EvalSubmission:
-    """External evaluation identifier and non-fatal platform warnings."""
+    """External evaluation identifier and non-fatal platform warnings.
+
+    ``launch_id`` is the platform's asynchronous launch handle. When present,
+    ``eval_id`` may be ``launch:<uuid>`` until eval_poller promotes the durable
+    external id to the platform run id; callers treat it as opaque.
+    """
 
     eval_id: str
     warnings: tuple[str, ...] = ()
+    launch_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,12 +224,15 @@ class EvalStatus:
     ``started_at`` is the platform's execution start when it reports one; a
     ``None`` value means the caller must fall back to HE's submission time.
     ``progress_percent`` is observation-only and never changes the verdict.
+    ``resolved_eval_id`` is set when an async launch handle resolved to the
+    platform run id; the poller promotes the durable external id exactly once.
     """
 
     status: EvalStatusValue
     message: str | None = None
     started_at: datetime | None = None
     progress_percent: float | None = None
+    resolved_eval_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
