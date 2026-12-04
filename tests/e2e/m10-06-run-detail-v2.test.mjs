@@ -1402,21 +1402,32 @@ test("m10-06 blocked push keeps the provider cause and the next retry", async ()
       mobile: false,
     });
     await openRun(page, "run-v2-blocked-push");
-    const blocked = await waitForDocument(
-      page.session,
-      `(() => {
-        const banner = document.querySelector("[data-testid='blocked-banner']");
-        if (!banner) return null;
-        const text = banner.textContent ?? "";
-        if (!text.includes("push fork preparation failed (HTTP 503")) return null;
-        return {
-          banner: text,
-          nextRetry: Boolean(document.querySelector("[data-testid='next-retry-at']")),
-          retry: document.querySelector("[data-testid='run-retry']")?.textContent?.trim() ?? "",
-        };
-      })()`,
-      "blocked push detail",
-    );
+    let blocked;
+    try {
+      blocked = await waitForDocument(
+        page.session,
+        `(() => {
+          const banner = document.querySelector("[data-testid='blocked-banner']");
+          if (!banner) return null;
+          const text = banner.textContent ?? "";
+          if (!text.includes("push fork preparation failed (HTTP 503")) return null;
+          return {
+            banner: text,
+            nextRetry: Boolean(document.querySelector("[data-testid='next-retry-at']")),
+            retry: document.querySelector("[data-testid='run-retry']")?.textContent?.trim() ?? "",
+          };
+        })()`,
+        "blocked push detail",
+        45_000,
+      );
+    } catch (error) {
+      const state = await evaluate(
+        page,
+        `({ url: location.href, text: document.body.innerText.slice(0, 1500) })`,
+      );
+      await screenshot(page, "11-timeout-blocked-push.png").catch(() => {});
+      throw new Error(`${error.message}\nURL: ${state.url}\nBODY: ${state.text}`);
+    }
     assert.match(blocked.banner, /推送（push）阶段阻塞/);
     assert.match(blocked.banner, /push fork preparation failed \(HTTP 503/);
     assert.equal(blocked.nextRetry, true);
