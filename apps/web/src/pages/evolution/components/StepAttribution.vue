@@ -161,7 +161,9 @@ const evidenceSkipReasons = computed(
   () => latestJob.value?.observation.evidenceSkipReasons ?? {},
 );
 const objectLevelSkipped = computed(
-  () => evidenceSkipReasons.value.OBJECT_LEVEL_UNATTRIBUTED ?? 0,
+  () =>
+    (evidenceSkipReasons.value.OBJECT_LEVEL_UNATTRIBUTED ?? 0) +
+    (evidenceSkipReasons.value.OBJECT_LEVEL_ATTRIBUTION_FAILED ?? 0),
 );
 const evidenceUnavailableSkipped = computed(() =>
   Math.max(0, evidenceSkipped.value - objectLevelSkipped.value),
@@ -188,6 +190,7 @@ function evidenceSkipReasonLabel(reason: string): string {
     SESSION_SOURCE_REQUEST_FAILED: "上游请求失败",
     SESSION_SOURCE_TIMEOUT: "上游超时",
     OBJECT_LEVEL_UNATTRIBUTED: "对象级未归因",
+    OBJECT_LEVEL_ATTRIBUTION_FAILED: "对象级报告失败",
   };
   return labels[reason] ?? "取证不可用";
 }
