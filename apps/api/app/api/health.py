@@ -76,7 +76,7 @@ async def health(request: Request, response: Response) -> HealthResponse:
             ok=False,
             dialect=database_health.dialect,
             latency_ms=database_health.latency_ms,
-            error="DatabaseInitializationError: startup or migration failed",
+            error=f"DatabaseInitializationError: {request.app.state.database_start_error}",
         )
     ok = database_health.ok and data_directory.ok
     if not ok:

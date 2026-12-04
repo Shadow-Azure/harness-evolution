@@ -8,6 +8,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
+from app.db.mysql import ensure_supported_mysql_version_connection
 
 config = context.config
 if config.config_file_name is not None and config.attributes.get("configure_logger", True):
@@ -32,6 +33,7 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection: Connection) -> None:
     """Run migrations on an established synchronous-style connection."""
+    ensure_supported_mysql_version_connection(connection)
     context.configure(
         connection=connection,
         target_metadata=target_metadata,

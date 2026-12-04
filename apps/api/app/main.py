@@ -61,6 +61,7 @@ from app.db.external_contract import ExternalContractMonitor
 from app.db.factory import create_database
 from app.db.migrate import upgrade_database
 from app.db.models.jobs import JobRunRecord
+from app.db.mysql import UnsupportedDatabaseVersionError, ensure_supported_mysql_version
 from app.errors import register_exception_handlers
 from app.logging import configure_logging
 from app.middleware.auth import AuthMiddleware
@@ -714,6 +715,9 @@ def create_app(
         proxy_controller.start()
         try:
             await resolved_database.start()
+            phase = "database-version"
+            if resolved_database.dialect == "mysql":
+                await ensure_supported_mysql_version(resolved_database)
             phase = "migration"
             await upgrade_database(
                 resolved_database,
@@ -765,9 +769,14 @@ def create_app(
                     "dialect": resolved_settings.db_dialect.value,
                     "phase": phase,
                     "error_type": type(exc).__name__,
+                    "error_code": getattr(exc, "code", None),
                 },
             )
-            lifespan_app.state.database_start_error = "startup or migration failed"
+            lifespan_app.state.database_start_error = (
+                str(exc)
+                if isinstance(exc, UnsupportedDatabaseVersionError)
+                else "startup or migration failed"
+            )
         try:
             yield
         finally:

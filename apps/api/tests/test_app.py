@@ -14,6 +14,7 @@ import app.main as main_module
 from app.config import DatabaseDialect, ServicePhase, Settings
 from app.db.base import Database, DBHealth
 from app.db.factory import create_database
+from app.db.mysql import UnsupportedDatabaseVersionError
 from app.errors import AppError, ErrorCode
 from app.main import create_app
 
@@ -349,6 +350,46 @@ async def test_startup_failure_logs_without_exposing_driver_context(
     assert getattr(startup_record, "dialect", None) == "sqlite"
     assert getattr(startup_record, "error_type", None) == "RuntimeError"
     assert startup_record.exc_info is None
+
+
+async def test_version_guard_marks_health_unavailable_with_minimum(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A rejected MySQL version is visible in health without leaking credentials."""
+    message = "MySQL 5.7.44 is not supported; MySQL 8.0.17 or newer is required"
+
+    async def reject(_database: Database) -> None:
+        raise UnsupportedDatabaseVersionError(message)
+
+    monkeypatch.setattr(main_module, "ensure_supported_mysql_version", reject)
+    database = HealthyDatabase()
+    database.dialect = "mysql"
+    app = create_app(
+        Settings(db_dialect=DatabaseDialect.MYSQL),
+        database=as_database(database),
+    )
+    transport = httpx.ASGITransport(app=app)
+
+    with caplog.at_level(logging.ERROR, logger="app.main"):
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=transport,
+                base_url="http://testserver",
+            ) as test_client,
+        ):
+            response = await test_client.get("/api/health")
+
+    assert response.status_code == 503
+    assert response.json()["db"]["error"] == f"DatabaseInitializationError: {message}"
+    assert "8.0.17" in response.text
+    version_record = next(record for record in caplog.records if record.name == "app.main")
+    assert getattr(version_record, "phase", None) == "database-version"
+    assert getattr(version_record, "dialect", None) == "mysql"
+    assert getattr(version_record, "error_type", None) == "UnsupportedDatabaseVersionError"
+    assert getattr(version_record, "error_code", None) == "DATABASE_VERSION_UNSUPPORTED"
+    assert version_record.exc_info is None
 
 
 async def test_protected_api_path_returns_auth_required_before_routing(

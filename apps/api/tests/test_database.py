@@ -97,7 +97,7 @@ from app.db.models.jobs import job_runs
 from app.db.models.run_events import evolution_run_events
 from app.db.models.users import users
 from app.db.models.workspace import workspaces
-from app.db.mysql import MySqlDatabase
+from app.db.mysql import MySqlDatabase, ensure_supported_mysql_version
 from app.db.sqlite import SqliteDatabase
 from app.service.acquisition.replay import replay_pending_payloads
 from app.service.bad_cases.service import BadCaseService
@@ -3648,5 +3648,21 @@ async def test_mysql_attribution_runner_writes_cache_and_run_candidates() -> Non
         assert (await reviews.personal("mysql-reviewer", [snapshot["revision"]]))[
             snapshot["revision"]
         ].vote == "down"
+    finally:
+        await database.dispose()
+
+
+@pytest.mark.mysql
+async def test_mysql_server_meets_minimum_version() -> None:
+    """The configured MySQL integration server satisfies the app minimum (#801)."""
+    url = os.environ.get("HE_DB_URL", "")
+    if not url.startswith("mysql+asyncmy://"):
+        if os.environ.get("HE_REQUIRE_MYSQL") == "1":
+            pytest.fail("HE_DB_URL must point to MySQL when HE_REQUIRE_MYSQL=1")
+        pytest.skip("MySQL integration requires HE_DB_URL")
+    database = MySqlDatabase(Settings(db_dialect=DatabaseDialect.MYSQL, db_url=url))
+    await database.start()
+    try:
+        await ensure_supported_mysql_version(database)
     finally:
         await database.dispose()
