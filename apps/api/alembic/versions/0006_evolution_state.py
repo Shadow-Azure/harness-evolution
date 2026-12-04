@@ -153,6 +153,26 @@ def upgrade() -> None:
         ["run_id", "rank"],
     )
 
+    probe_cluster_probe_foreign_keys = [
+        sa.ForeignKeyConstraint(
+            ["probe_cluster_id"],
+            ["probe_clusters.probe_cluster_id"],
+            name="fk_probe_cluster_probes_cluster",
+            ondelete="CASCADE",
+        ),
+    ]
+    # probe_reports is externally owned and may be absent when the runtime
+    # upgrade runs with bootstrap_external_tables=False. Keep the membership
+    # table usable in that state; revision 0020 uses the same has_table guard
+    # for its cross-metadata probe foreign key.
+    if sa.inspect(op.get_bind()).has_table("probe_reports"):
+        probe_cluster_probe_foreign_keys.append(
+            sa.ForeignKeyConstraint(
+                ["probe_id"],
+                ["probe_reports.probe_id"],
+                name="fk_probe_cluster_probes_probe",
+            ),
+        )
     op.create_table(
         "probe_cluster_probes",
         sa.Column(
@@ -163,17 +183,7 @@ def upgrade() -> None:
         ),
         sa.Column("probe_cluster_id", sa.String(length=64), nullable=False),
         sa.Column("probe_id", sa.String(length=64), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["probe_cluster_id"],
-            ["probe_clusters.probe_cluster_id"],
-            name="fk_probe_cluster_probes_cluster",
-            ondelete="CASCADE",
-        ),
-        sa.ForeignKeyConstraint(
-            ["probe_id"],
-            ["probe_reports.probe_id"],
-            name="fk_probe_cluster_probes_probe",
-        ),
+        *probe_cluster_probe_foreign_keys,
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint(
             "probe_cluster_id",
