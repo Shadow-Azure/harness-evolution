@@ -2,14 +2,14 @@
 
 [English](deployment.en.md) | 中文
 
-阿里云单机部署 nginx、uvicorn（127.0.0.1:8787）和 MySQL 8。nginx 托管前端并反代 `/api`。设计依据见 [plans/fullstack-design/01-architecture.md §6](../plans/fullstack-design/01-architecture.md)。
+阿里云单机部署 nginx、uvicorn（127.0.0.1:8787）和 MySQL 5.7+。nginx 托管前端并反代 `/api`。设计依据见 [plans/fullstack-design/01-architecture.md §6](../plans/fullstack-design/01-architecture.md)。
 
 ## 云资源
 
 | 资源 | 配置 |
 |---|---|
 | ECS | 单实例，Ubuntu 22.04/24.04，2核4G（2核2G 需 swap），带宽 ≥3Mbps |
-| MySQL 8 | 与服务同机（apt 安装），库 `harness_evolution`，账号 `harness@127.0.0.1` |
+| MySQL 5.7+ | 与服务同机（apt 安装），库 `harness_evolution`，账号 `harness@127.0.0.1` |
 | 安全组 | 放行 22/80/443；8787 不公网开放 |
 | 域名 | 可选；先用 IP + HTTP，绑域名后补 HTTPS 与 ICP 备案 |
 
