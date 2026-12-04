@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-attribution-timeout-skip-copy.md
-bugfix-attribution-timeout-skip-copy.md: a07c8b0faa469f716f224951edd8e2e20ba8199f
-bugfix-attribution-timeout-skip-copy.en.md: a40428691afebb59f064a13a5a19b0900c897719
+bugfix-attribution-timeout-skip-copy.md: c8531f9b770e43f2ef341c57775be669edd255cb
+bugfix-attribution-timeout-skip-copy.en.md: 5bc74f7b8adb1f546d299fbafce4563881719b58
