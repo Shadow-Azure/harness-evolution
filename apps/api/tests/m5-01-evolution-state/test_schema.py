@@ -274,6 +274,34 @@ async def test_evolution_schema_is_complete_and_indexed(
     )
 
 
+async def test_evolution_schema_without_external_tables_skips_probe_foreign_key(
+    tmp_path: Path,
+) -> None:
+    """Runtime migration keeps the membership table when probe_reports is absent."""
+    database = create_database(
+        Settings(db_dialect=DatabaseDialect.SQLITE, data_dir=tmp_path),
+    )
+    await database.start()
+    try:
+        await upgrade_database(database, bootstrap_external_tables=False)
+        reflected = await reflected_schema(database)
+    finally:
+        await database.dispose()
+
+    assert "probe_cluster_probes" in reflected
+    assert (
+        ("probe_cluster_id",),
+        "probe_clusters",
+        ("probe_cluster_id",),
+    ) in reflected["probe_cluster_probes"]["foreign_keys"]
+    assert (
+        ("probe_id",),
+        "probe_reports",
+        ("probe_id",),
+    ) not in reflected["probe_cluster_probes"]["foreign_keys"]
+    assert "ix_probe_cluster_probes_probe" in reflected["probe_cluster_probes"]["indexes"]
+
+
 def test_record_helpers_copy_json_and_normalize_timestamps() -> None:
     """Mutable JSON rows become immutable-ish copies with Shanghai timestamps."""
     from app.db.models.evolution import (

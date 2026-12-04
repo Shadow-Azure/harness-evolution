@@ -1,20 +1,26 @@
 """Database lifecycle, migration, and cross-dialect repository contracts."""
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
 import os
 import re
+import subprocess
+import sys
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import Any, TypedDict, cast
+from uuid import uuid4
 
+import asyncmy
 import pytest
 import pytest_asyncio
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import (
     Column,
     Integer,
@@ -29,6 +35,7 @@ from sqlalchemy import (
     select,
     text,
 )
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.pool import QueuePool
@@ -3650,3 +3657,140 @@ async def test_mysql_attribution_runner_writes_cache_and_run_candidates() -> Non
         ].vote == "down"
     finally:
         await database.dispose()
+
+
+def _migration_head() -> str:
+    """Return the current Alembic head for fresh-database assertions."""
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    head = ScriptDirectory.from_config(config).get_current_head()
+    assert head is not None
+    return head
+
+
+ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
+
+
+def _run_alembic_upgrade(url: str, bootstrap: bool) -> None:
+    """Run the real migration chain in a fresh process with the requested bootstrap flag."""
+    script = (
+        "import os\n"
+        "from alembic.config import Config\n"
+        "from alembic import command\n"
+        f"config = Config({str(ALEMBIC_INI)!r})\n"
+        "config.set_main_option(\n"
+        "    'sqlalchemy.url',\n"
+        "    os.environ['HE_MIGRATION_TEST_URL'].replace('%', '%%'),\n"
+        ")\n"
+        "config.attributes['configure_logger'] = False\n"
+        "config.attributes['bootstrap_external_tables'] = (\n"
+        "    os.environ['HE_MIGRATION_TEST_BOOTSTRAP'] == '1'\n"
+        ")\n"
+        "command.upgrade(config, 'head')\n"
+    )
+    env = {
+        **os.environ,
+        "HE_MIGRATION_TEST_URL": url,
+        "HE_MIGRATION_TEST_BOOTSTRAP": "1" if bootstrap else "0",
+    }
+    completed = subprocess.run(  # noqa: S603 - fixed script, env-provided URL
+        [sys.executable, "-c", script],
+        cwd=str(ALEMBIC_INI.parent),
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        raise AssertionError(completed.stderr or completed.stdout)
+
+
+@pytest.mark.mysql
+async def test_mysql_empty_database_migration_tolerates_missing_external_tables() -> None:
+    """A fresh MySQL database upgrades with and without the externally owned tables."""
+    url = os.environ.get("HE_DB_URL", "")
+    if not url.startswith("mysql+asyncmy://"):
+        if os.environ.get("HE_REQUIRE_MYSQL") == "1":
+            pytest.fail("HE_DB_URL must point to MySQL when HE_REQUIRE_MYSQL=1")
+        pytest.skip("MySQL integration requires HE_DB_URL")
+
+    parsed = make_url(url)
+
+    async def connect(database: str | None = None) -> Any:
+        """Open one direct asyncmy connection to the configured MySQL server."""
+        return await asyncmy.connect(
+            host=parsed.host or "127.0.0.1",
+            port=parsed.port or 3306,
+            user=parsed.username or "",
+            password=parsed.password or "",
+            database=database,
+            charset="utf8mb4",
+        )
+
+    async def execute(statement: str) -> None:
+        """Run one database-management statement on the configured server."""
+        connection = await connect()
+        try:
+            async with connection.cursor() as cursor:
+                await cursor.execute(statement)
+        finally:
+            connection.close()
+
+    async def fetch(statement: str, database: str, parameters: tuple[Any, ...]) -> list[Any]:
+        """Return every row of one query against a temporary database."""
+        connection = await connect(database)
+        try:
+            async with connection.cursor() as cursor:
+                await cursor.execute(statement, parameters)
+                return list(await cursor.fetchall())
+        finally:
+            connection.close()
+
+    created: list[str] = []
+    try:
+        for bootstrap, expect_external in ((False, False), (True, True)):
+            name = f"he_migration_{uuid4().hex}"
+            try:
+                await execute(
+                    f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+                )
+            except asyncmy.errors.OperationalError as exc:
+                if os.environ.get("HE_REQUIRE_MYSQL") == "1":
+                    raise
+                pytest.skip(f"MySQL user cannot create a temporary database: {exc}")
+            created.append(name)
+            database_url = parsed.set(database=name).render_as_string(
+                hide_password=False,
+            )
+            await asyncio.to_thread(_run_alembic_upgrade, database_url, bootstrap)
+
+            tables = {str(row[0]) for row in await fetch("SHOW TABLES", name, ())}
+            revision_rows = await fetch(
+                "SELECT version_num FROM alembic_version",
+                name,
+                (),
+            )
+            probe_foreign_key_rows = await fetch(
+                "SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE "
+                "WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s "
+                "AND REFERENCED_TABLE_NAME = %s",
+                name,
+                (name, "probe_cluster_probes", "probe_reports"),
+            )
+            bad_case_foreign_key_rows = await fetch(
+                "SELECT COUNT(*) FROM information_schema.KEY_COLUMN_USAGE "
+                "WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s "
+                "AND REFERENCED_TABLE_NAME = %s",
+                name,
+                (name, "workspace_bad_cases", "bad_cases"),
+            )
+
+            assert str(revision_rows[0][0]) == _migration_head()
+            assert "probe_cluster_probes" in tables
+            assert "workspace_bad_cases" in tables
+            assert ("probe_reports" in tables) == expect_external
+            expected_foreign_key = 1 if expect_external else 0
+            assert int(probe_foreign_key_rows[0][0]) == expected_foreign_key
+            assert int(bad_case_foreign_key_rows[0][0]) == expected_foreign_key
+    finally:
+        for name in created:
+            with contextlib.suppress(asyncmy.errors.OperationalError):
+                await execute(f"DROP DATABASE IF EXISTS `{name}`")
