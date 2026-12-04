@@ -4,19 +4,20 @@
 
 ```yaml flow
 kind: issue
-id: bugfix-108
+id: bugfix-109
 milestone: bugfix
 depends:
   - bugfix-09
   - bugfix-11
 priority: P2
-status: ready
+status: in-progress
 scope:
   - apps/api/**
   - apps/web/**
   - packages/contracts/**
   - tests/**
   - docs/**
+  - plans/**
   - .agents/**
 adr: []
 github:
