@@ -14,6 +14,7 @@ scope:
   - tests/**
   - scripts/**
   - docs/**
+  - plans/**
   - deploy/**
   - .agents/**
 adr: []
