@@ -3,6 +3,7 @@ import type { EvolutionRunCard } from "@harness/contracts";
 import { computed, ref } from "vue";
 
 import { workspacePath } from "../../../router/workspace";
+import { runTargets } from "../runDetail";
 import RunControl from "./RunControl.vue";
 
 const props = defineProps<{
@@ -79,9 +80,7 @@ const cacheLabel = computed(() =>
   props.run.cacheEnabled ? "复用缓存" : "不复用缓存",
 );
 
-const targetLabel = computed(() =>
-  `${props.run.target.type}:${props.run.target.name}@${props.run.target.version}`,
-);
+const targets = computed(() => runTargets(props.run));
 
 const detailPath = computed(() =>
   workspacePath(
@@ -192,7 +191,12 @@ function closeError(): void {
     </div>
 
     <div class="run-meta">
-      <span class="chip kind">{{ targetLabel }}</span>
+      <span
+        v-for="target in targets"
+        :key="`${target.type}:${target.name}@${target.version}`"
+        class="chip kind"
+        :data-target="`${target.type}:${target.name}`"
+      >{{ target.type }}:{{ target.name }}@{{ target.version }}</span>
       <span class="window mono">{{ windowLabel }}</span>
       <span
         v-if="workspaceName"

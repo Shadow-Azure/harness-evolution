@@ -155,7 +155,7 @@ const attributionStep = {
   status: "done",
   clickable: true,
   payload: {
-    summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 1, objectLevel: 0 },
+    summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 1, objectLevel: 0, objectLevelAttributed: 0, objectLevelSkipped: 0 },
     rows: [
       {
         badCaseId: "case-1",
@@ -986,6 +986,8 @@ describe("evolution step content", () => {
           fresh: 1,
           nonTarget: 1,
           objectLevel: 1,
+          objectLevelAttributed: 0,
+          objectLevelSkipped: 1,
         },
         rows: [
           {
@@ -1053,7 +1055,68 @@ describe("evolution step content", () => {
     expect(objectRow.find("button.restore").exists()).toBe(false);
     expect(
       wrapper.get("[data-testid='attribution-object-level-note']").text(),
-    ).toBe("对象级 case 按进化对象关联，不借用成员定义，也不回退首成员；它们不会进入聚类。");
+    ).toBe("对象级 case 按进化对象关联，输入包含全部成员定义，不借用单一成员，也不回退首成员；有报告的 case 按分类决定是否进入聚类。");
+  });
+
+  it("renders an object-level report with its category and cluster membership", () => {
+    const multiRun = {
+      ...run,
+      targets: [
+        { ...run.target },
+        {
+          ...run.target,
+          name: "code-review",
+          subDir: "skills/code-review",
+        },
+      ],
+    };
+    const multiStep = {
+      ...attributionStep,
+      payload: {
+        summary: {
+          potential: 1,
+          reused: 0,
+          fresh: 1,
+          nonTarget: 0,
+          objectLevel: 1,
+          objectLevelAttributed: 1,
+          objectLevelSkipped: 0,
+        },
+        rows: [
+          {
+            badCaseId: "case-object",
+            sessionId: "session-object",
+            attributionId: "attr-object",
+            reportRevision: "rev-object",
+            excluded: false,
+            category: "prompt" as const,
+            conclusion: "attributed" as const,
+            memberId: null,
+            memberName: null,
+            objectLevel: true,
+            description: "对象级归因结论",
+            source: "fresh" as const,
+            confidence: 0.8,
+          },
+        ],
+      },
+    } satisfies EvolutionStepAttribution;
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { initialData: { items: [] }, staleTime: Infinity } },
+    });
+    const wrapper = mount(StepAttribution, {
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+      props: { wid: "ws-test", step: multiStep, run: multiRun },
+    });
+
+    const row = wrapper.get("tbody tr");
+    expect(row.get("td.evo-member").text()).toContain("对象级 · 已归因");
+    expect(row.get(".type-chip").text()).toBe("对象级 · 提示词问题");
+    expect(row.get("td.membership").text()).toBe("参与");
+    expect(row.get("td.report-id a").text()).toBe("attr-object");
+    const summary = wrapper.get("[data-testid='attribution-member-summary']");
+    expect(summary.get("[data-member='__object__']").text()).toContain("1");
+    expect(summary.get("[data-member='__object__']").text()).toContain("条报告");
   });
 
   it("renders an empty case table for clusters without source cases", () => {

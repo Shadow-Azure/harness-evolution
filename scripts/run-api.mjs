@@ -256,6 +256,11 @@ async function main() {
   }
 
   let commandLine = [...COMMANDS[command]];
+  if (command === "attribution:repair") {
+    // pnpm forwards a literal `--`; argparse treats it as end-of-options.
+    forwarded = forwarded.filter((argument) => argument !== "--");
+    commandLine = [...commandLine, ...forwarded];
+  }
   if (command === "test" || command === "test:serial") {
     const serial = command === "test:serial" || forwarded.includes("--serial");
     const passthrough = forwarded.filter((argument) => argument !== "--serial");
@@ -303,6 +308,7 @@ const COMMANDS = {
   start: ["-m", "app"],
   test: TEST_ARGS,
   "test:serial": TEST_ARGS,
+  "attribution:repair": ["scripts/repair_attribution.py"],
   typecheck: ["-m", "mypy", "app", "tests"],
 };
 

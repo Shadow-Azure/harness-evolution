@@ -149,7 +149,7 @@ before(async () => {
 
 after(cleanup);
 
-test("issue #772: two-member run shows object-level case and does not fall back to the first member", async () => {
+test("issue #772: two-member run attributes the object-level case without the first member", async () => {
   const page = await createBrowserPage();
   const violations = browserViolations(page.session);
   try {
@@ -180,14 +180,15 @@ test("issue #772: two-member run shows object-level case and does not fall back 
     await evaluate(page, `document.querySelector("[data-step-key='attribution']").click()`);
     await waitForDocument(
       page.session,
-      `document.querySelector("[data-testid='evolution-run-detail']")?.innerText.includes("对象级 · 未归因")`,
-      "step 4 object-level row",
+      `document.querySelector("[data-testid='evolution-run-detail']")?.innerText.includes("对象级 · 已归因")`,
+      "step 4 object-level report",
     );
     const attribution = await evaluate(page, `document.querySelector("[data-testid='evolution-run-detail']").innerText`);
     assert.match(attribution, /code-generator/);
     assert.match(attribution, /codespec-subagent-driven-development/);
-    assert.match(attribution, /对象级 · 未归因/);
-    assert.match(attribution, /1 条报告/);
+    assert.match(attribution, /对象级 · 已归因/);
+    assert.match(attribution, /提示词问题/);
+    assert.match(attribution, /2 条报告/);
     assert.equal(violations.length, 0, violations.join("\n"));
   } finally {
     await page.close?.();

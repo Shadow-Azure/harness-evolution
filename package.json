@@ -21,6 +21,7 @@
     "test:e2e": "node scripts/run-e2e.mjs",
     "performance:report": "node scripts/performance-report.mjs",
     "attribution:evaluate": "node scripts/attribution-eval.mjs",
+    "attribution:repair": "node scripts/run-api.mjs attribution:repair",
     "fixtures:seed": "node scripts/fixtures-seed.mjs",
     "fixtures:check": "node scripts/fixtures-check.mjs",
     "data:import:sessions": "node scripts/local-sessions.mjs import",
