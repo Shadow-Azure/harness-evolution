@@ -123,7 +123,7 @@ alembic/                     # 迁移（项目根，与 app 平级）
 
 ### 4.1 目标与边界
 
-- **MySQL 8 是生产主库**；SQLite 只用于测试与本地开发（快跑、免装库）。
+- **MySQL 8.0.17+ 是生产主库**；SQLite 只用于测试与本地开发（快跑、免装库）。
 - 切换时**只改配置**：业务代码、CRUD、API 契约、前端、迁移版本都不变。
 - 抽象只做两层：`Database`（连接、方言、事务、健康检查）与 `CRUD`（查询）。**不**为 SQLite/MySQL 各写一套 CRUD——那会把同一份业务逻辑复制两遍，必然漂移。
 
@@ -183,7 +183,7 @@ def create_database(settings: Settings) -> Database:
 ### 4.4 切换步骤（调试 → 上线）
 
 ```text
-本地 SQLite（测试）──► MySQL 8（生产主库）──► HE_DB_DIALECT=mysql + URL
+本地 SQLite（测试）──► MySQL 8.0.17+（生产主库）──► HE_DB_DIALECT=mysql + URL
         ──► 启动 alembic upgrade head
         ──► POST /api/acquisition/sync 重跑归一化（payload 表仍是真相）
         ──► pytest -m mysql 跑同一套 CRUD 测试
@@ -354,7 +354,7 @@ evolution_advance ───► EventBus（内存 pub/sub，每 topic 一个 Queu
 |---|---|---|
 | 身份 | 自建账号 + JWT；全局 admin/member；空间角色在成员表 | 接 Cookie/SSO：实现 `AuthProvider` + 会话桥 + callback（[07 §8.2.1](07-backend-implementation.md)），principal 来源换成 claims；业务代码不变 |
 | 空间 | 多工作空间（bad case 归属 + 成员权限） | 空间删除/归档、跨空间汇总为 V2 非目标 |
-| 存储 | MySQL 8 主库；SQLite 仅测试 | 读写分离在 `Database` 适配器层加 read replica 路由；表结构不变 |
+| 存储 | MySQL 8.0.17+ 主库；SQLite 仅测试 | 读写分离在 `Database` 适配器层加 read replica 路由；表结构不变 |
 | 任务 | `job_runs` + 进程内 worker（同步域串行 + 有界车道） | worker 独立部署（同一 `job_runs` 表 `SKIP LOCKED` 抢占），或接 CI 平台：新增 executor 实现 |
 | SSE | 内存事件总线 | 换 Redis pub/sub：`EventBus` 接口已抽象，业务无感 |
 | 静态资源 | FastAPI `StaticFiles` | 换 nginx / CDN，无需改前端 |

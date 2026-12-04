@@ -8,18 +8,17 @@ id: bugfix-112
 milestone: bugfix
 depends: []
 priority: P2
-status: ready
+status: in-progress
 scope:
-  - apps/api/app/db/**
-  - apps/api/tests/**
-  - apps/api/alembic/**
+  - apps/api/**
   - .github/workflows/**
   - deploy/**
   - docs/**
   - .agents/**
   - plans/**
+  - scripts/**
   - tests/**
-adr: []
+adr: [../../notes/implemented/bug-fix/2026-12-04-mysql-minimum-version.md]
 github:
   number: 801
   url: https://github.com/Shadow-Azure/harness-evolution/issues/801
@@ -94,6 +93,8 @@ The root cause is not a single miswritten statement; it is that the code uses 8.
 
 ## Implementation
 
+This implementation chooses Option B from the design docs: 01 §6, 04 §4.1 and 06 §1 make MySQL 8 the only production primary, so 5.7 is outside the support matrix. No 5.7 resource is purchased and the 8.0-only SQL stays; Option A remains a reference if 5.7 becomes an explicit requirement.
+
 ### Option A: support MySQL 5.7 (recommended when 5.7 is a required target)
 
 1. **Rewrite `JobRepository.latest_interrupted` (`apps/api/app/db/crud/jobs.py:438`)**
@@ -161,7 +162,7 @@ HE_REQUIRE_MYSQL=1 \
 pnpm test:db:mysql
 
 # B: version-guard tests (5.7/8.0.16 must fail startup, 8.0.17 passes)
-cd apps/api && uv run pytest tests/test_database.py -q
+cd apps/api && uv run pytest tests/bugfix-112-mysql57/test_mysql_version.py tests/test_database.py -q
 
 # General regression
 pnpm test:api

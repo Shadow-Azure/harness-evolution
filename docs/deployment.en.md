@@ -2,14 +2,14 @@
 
 English | [中文](deployment.md)
 
-Alibaba Cloud hosts nginx, uvicorn (127.0.0.1:8787) and MySQL 8 on one instance. Nginx serves the built frontend and proxies `/api`. The design authority is [plans/fullstack-design/01-architecture.md §6](../plans/fullstack-design/01-architecture.md).
+Alibaba Cloud hosts nginx, uvicorn (127.0.0.1:8787) and MySQL 8.0.17+ on one instance. Nginx serves the built frontend and proxies `/api`. The design authority is [plans/fullstack-design/01-architecture.md §6](../plans/fullstack-design/01-architecture.md).
 
 ## Cloud resources
 
 | Resource | Configuration |
 |---|---|
 | ECS | Single instance, Ubuntu 22.04/24.04, 2 vCPU/4 GiB (2 GiB needs swap), bandwidth ≥3 Mbps |
-| MySQL 8 | Same host (apt install), database `harness_evolution`, user `harness@127.0.0.1` |
+| MySQL 8.0.17+ (5.7 unsupported) | Same host (apt install), database `harness_evolution`, user `harness@127.0.0.1` |
 | Security group | Open 22/80/443; 8787 never public |
 | Domain | Optional; IP + HTTP first, then HTTPS and ICP filing |
 
@@ -102,7 +102,7 @@ With `HE_UPSTREAM_BASE_URL` / `HE_UPSTREAM_TOKEN` configured, pulls emit `upstre
 
 ## Troubleshooting
 
-- A bad-case detail response of 409 `BAD_CASE_SESSION_PENDING` or 503 `BAD_CASE_SESSION_UNAVAILABLE` means the case was reported but its trace is not ready; it is not data loss. Check the trace-query configuration, or ask the reporter to supply `sessionSource`.
+- A MySQL server below 8.0.17 (including 5.7) makes `/api/health` return 503 with the minimum version in the error; upgrade the database first. A bad-case detail 409/503 means the trace is not ready, not data loss; check the trace-query configuration or ask the reporter to supply `sessionSource`.
 
 ## External-table read privileges and contract logs
 

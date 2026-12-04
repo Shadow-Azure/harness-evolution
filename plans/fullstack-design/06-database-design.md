@@ -7,7 +7,7 @@
 
 ## 1. 存储策略与跨库约定
 
-- **默认 MySQL 8（utf8mb4）主库**；SQLite 仅用于测试与本地开发便利。连接差异由 `Database` 接口的两个适配器吸收（[04 §4](04-backend-architecture.md)），Repository 与表结构不区分方言。
+- **默认 MySQL 8.0.17+（utf8mb4）主库**；SQLite 仅用于测试与本地开发便利。连接差异由 `Database` 接口的两个适配器吸收（[04 §4](04-backend-architecture.md)），Repository 与表结构不区分方言。
 - **三类表的写入方要分清**：
 
 | 类别 | 表 | 写入方 | 我们的权限 |
@@ -38,7 +38,7 @@ V2 的**写入方变化**：`bad_cases` 的主通道改为空间上报接口（�
 
 下文表格的"类型"列是**逻辑类型**；落地迁移按本表映射。
 
-| 逻辑类型 | 用途 | SQLite | MySQL 8 |
+| 逻辑类型 | 用途 | SQLite | MySQL 8.0.17+ |
 |---|---|---|---|
 | ID | 主键 / 外键 | `VARCHAR(36)` / `VARCHAR(64)` | 同左 |
 | 短文本 | 名称、状态、枚举、哈希、版本 | `VARCHAR(n)` | `VARCHAR(n)` |
@@ -61,7 +61,7 @@ V2 的**写入方变化**：`bad_cases` 的主通道改为空间上报接口（�
 ### 1.2 切换与数据迁移
 
 ```text
-本地 SQLite（测试）──► MySQL 8（生产主库）──► HE_DB_DIALECT=mysql + URL
+本地 SQLite（测试）──► MySQL 8.0.17+（生产主库）──► HE_DB_DIALECT=mysql + URL
         ──► 启动自动 alembic upgrade head
         ──► POST /api/acquisition/sync 重跑归一化
         ──► pytest -m mysql 验证

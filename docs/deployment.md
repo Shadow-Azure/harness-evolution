@@ -2,14 +2,14 @@
 
 [English](deployment.en.md) | 中文
 
-阿里云单机部署 nginx、uvicorn（127.0.0.1:8787）和 MySQL 8。nginx 托管前端并反代 `/api`。设计依据见 [plans/fullstack-design/01-architecture.md §6](../plans/fullstack-design/01-architecture.md)。
+阿里云单机部署 nginx、uvicorn（127.0.0.1:8787）和 MySQL 8.0.17+。nginx 托管前端并反代 `/api`。设计依据见 [plans/fullstack-design/01-architecture.md §6](../plans/fullstack-design/01-architecture.md)。
 
 ## 云资源
 
 | 资源 | 配置 |
 |---|---|
 | ECS | 单实例，Ubuntu 22.04/24.04，2核4G（2核2G 需 swap），带宽 ≥3Mbps |
-| MySQL 8 | 与服务同机（apt 安装），库 `harness_evolution`，账号 `harness@127.0.0.1` |
+| MySQL 8.0.17+（5.7 不支持） | 与服务同机（apt 安装），库 `harness_evolution`，账号 `harness@127.0.0.1` |
 | 安全组 | 放行 22/80/443；8787 不公网开放 |
 | 域名 | 可选；先用 IP + HTTP，绑域名后补 HTTPS 与 ICP 备案 |
 
@@ -102,7 +102,7 @@ run 工作区按目标 ref 建缓存并克隆，推送目标由 provider 自动 
 
 ## 故障排查
 
-- bad case 详情 409/503 表示轨迹未就绪，不是数据丢失；检查轨迹查询配置或补 `sessionSource`。
+- MySQL 低于 8.0.17（含 5.7）时 `/api/health` 返回 503 且错误含最低版本，需先升级数据库；bad case 详情 409/503 表示轨迹未就绪，不是数据丢失，检查轨迹查询配置或补 `sessionSource`。
 
 ## 外部表只读权限与契约日志
 

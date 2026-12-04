@@ -8,18 +8,17 @@ id: bugfix-112
 milestone: bugfix
 depends: []
 priority: P2
-status: ready
+status: in-progress
 scope:
-  - apps/api/app/db/**
-  - apps/api/tests/**
-  - apps/api/alembic/**
+  - apps/api/**
   - .github/workflows/**
   - deploy/**
   - docs/**
   - .agents/**
   - plans/**
+  - scripts/**
   - tests/**
-adr: []
+adr: [../../notes/implemented/bug-fix/2026-12-04-mysql-minimum-version.md]
 github:
   number: 801
   url: https://github.com/Shadow-Azure/harness-evolution/issues/801
@@ -94,6 +93,8 @@ github:
 
 ## 实现内容
 
+本次实现按设计文档选择方案 B：`01 §6`、`04 §4.1` 与 `06 §1` 都把 MySQL 8 定为唯一生产主库，5.7 不在支持矩阵内；因此不采购 5.7 资源，也不改写 8.0-only SQL。方案 A 保留为将来明确要求 5.7 时的参考。
+
 ### 方案 A：支持 MySQL 5.7（推荐，如果 5.7 是必须支持的目标环境）
 
 1. **改写 `JobRepository.latest_interrupted`（`apps/api/app/db/crud/jobs.py:438`）**
@@ -161,7 +162,7 @@ HE_REQUIRE_MYSQL=1 \
 pnpm test:db:mysql
 
 # B: version-guard tests (5.7/8.0.16 must fail startup, 8.0.17 passes)
-cd apps/api && uv run pytest tests/test_database.py -q
+cd apps/api && uv run pytest tests/bugfix-112-mysql57/test_mysql_version.py tests/test_database.py -q
 
 # General regression
 pnpm test:api

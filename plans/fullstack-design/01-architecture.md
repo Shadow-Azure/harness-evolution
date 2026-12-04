@@ -48,7 +48,7 @@ Harness Evolution 是一个 **SaaS 形态的组织内部服务**，不是装在�
 └──────────────────────────────┼───────────────────────────────┘
                                ▼
                  ┌──────────────────────────────┐
-                 │ MySQL 8（主库）              │
+                 │ MySQL 8.0.17+（主库）        │
                  │ 业务表 + payload 表 + users  │
                  └──────────────────────────────┘
 
@@ -407,7 +407,7 @@ pnpm --filter web build                            # 前端构建产物由 FastA
 |---|---|---|
 | 用户 | 自建账号 + JWT；全局角色 admin/member；空间角色在成员表 | 需要 SSO 时实现 `AuthProvider` + 会话桥 + callback（[07 §8.2.1](07-backend-implementation.md)），业务代码不变 |
 | 空间 | 多工作空间（bad case 归属 + 成员权限）；轨迹归一化全局共享 | 空间删除/归档与跨空间汇总为 V2 非目标 |
-| 数据库 | MySQL 8 主库；SQLite 仅测试/本地开发 | 读写分离/分库暂无需求 |
+| 数据库 | MySQL 8.0.17+ 主库；SQLite 仅测试/本地开发 | 读写分离/分库暂无需求 |
 | 任务 | `job_runs` 表 + 进程内串行 worker | 多实例时 worker 独立部署（同一 `job_runs` 表，`SELECT … FOR UPDATE SKIP LOCKED` 抢占） |
 | SSE | 内存事件总线（单实例） | 多实例时换 Redis pub/sub（EventBus 已是接口） |
 | 进化产物 | 远端 `evo/{YYYYMMDD}-{run_id}` 分支 + 每轮临时 `.../candidate/r{n}` ref | 接纳后 fast-forward run 分支；拒绝删除 candidate；后续开 PR / 打 tag |
