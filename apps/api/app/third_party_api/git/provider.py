@@ -144,6 +144,7 @@ class GitPushProvider(ABC):
         token: SecretStr | None = None,
         client: httpx.AsyncClient | None = None,
         timeout_seconds: float = 30.0,
+        proxy_url: str | None = None,
         askpass_path: str | None = None,
         fork_poll_attempts: int = _FORK_POLL_ATTEMPTS,
         fork_poll_interval_seconds: float = _FORK_POLL_INTERVAL_SECONDS,
@@ -153,6 +154,7 @@ class GitPushProvider(ABC):
         self._token = token
         self._client = client
         self._timeout_seconds = timeout_seconds
+        self._proxy_url = (proxy_url or "").strip() or None
         self._askpass_path = askpass_path or os.environ.get("GIT_ASKPASS") or GIT_ASKPASS_PATH
         self._fork_poll_attempts = max(1, fork_poll_attempts)
         self._fork_poll_interval_seconds = max(0.0, fork_poll_interval_seconds)
@@ -252,9 +254,15 @@ class GitPushProvider(ABC):
         json: Mapping[str, object] | None = None,
         params: Mapping[str, str] | None = None,
     ) -> httpx.Response:
-        """Send one API request and translate transport failures safely."""
-        try:
-            if self._client is not None:
+        """Send one API request and translate transport failures safely.
+
+        The provider API uses the same egress proxy as git when one is
+        configured. A proxy-layer transport failure retries once directly so a
+        dead local proxy cannot block fork preparation; a real HTTP status is
+        returned unchanged for the caller to classify.
+        """
+        if self._client is not None:
+            try:
                 return await self._client.request(
                     method,
                     path,
@@ -262,19 +270,55 @@ class GitPushProvider(ABC):
                     json=json,
                     params=params,
                 )
-            async with httpx.AsyncClient(
-                timeout=self._timeout_seconds,
-                follow_redirects=False,
-            ) as client:
-                return await client.request(
+            except httpx.HTTPError:
+                raise GitPushProviderError("git host API request failed") from None
+        try:
+            return await self._send(
+                method,
+                path,
+                headers=headers,
+                json=json,
+                params=params,
+                proxy=self._proxy_url,
+            )
+        except httpx.HTTPError:
+            if self._proxy_url is None:
+                raise GitPushProviderError("git host API request failed") from None
+            try:
+                return await self._send(
                     method,
                     path,
                     headers=headers,
                     json=json,
                     params=params,
+                    proxy=None,
                 )
-        except httpx.HTTPError:
-            raise GitPushProviderError("git host API request failed") from None
+            except httpx.HTTPError:
+                raise GitPushProviderError("git host API request failed") from None
+
+    async def _send(
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: Mapping[str, str],
+        json: Mapping[str, object] | None,
+        params: Mapping[str, str] | None,
+        proxy: str | None,
+    ) -> httpx.Response:
+        """Issue one HTTP request through the selected egress path."""
+        async with httpx.AsyncClient(
+            timeout=self._timeout_seconds,
+            follow_redirects=False,
+            proxy=proxy,
+        ) as client:
+            return await client.request(
+                method,
+                path,
+                headers=headers,
+                json=json,
+                params=params,
+            )
 
     async def _json_object(self, response: httpx.Response, failure: str) -> dict[str, object]:
         """Require a JSON object response without echoing its body."""
@@ -550,7 +594,11 @@ class GitPushProviderFactory:
             raise ValueError(
                 "HE_GIT_PUSH_PROVIDER must be one of: " + ", ".join(sorted(cls._registry)),
             )
-        return implementation(token=settings.git_push_token, client=client)
+        return implementation(
+            token=settings.git_push_token,
+            client=client,
+            proxy_url=settings.git_proxy,
+        )
 
     @classmethod
     def register(
