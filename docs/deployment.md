@@ -106,4 +106,14 @@ run 工作区按目标 ref 建缓存并克隆，推送目标由 provider 自动 
 
 ## 外部表只读权限与契约日志
 
-读路径只需 `bad_cases`、`bad_case_analysis`、`probe_reports` 的 SELECT；写入需 INSERT/UPDATE（不删外部行）。启动后每 5 分钟巡检列/类型契约，输出 `external.contract_check` / `contract_drift` / `row_drift`。读失败返回稳定 503（`EXTERNAL_SCHEMA_DRIFT` / `EXTERNAL_READ_FORBIDDEN` / `EXTERNAL_READ_FAILED`）；`external.read_failed` 只含表名、方言与错误类，不含 SQL/参数。运行期迁移在外部表缺失时跳过 0006/0034 的外键；恢复见 [Agent Note](../.agents/notes/implemented/bug-fix/2026-12-04-external-tables-runtime-migrations.md)。
+读路径只需 `bad_cases`、`bad_case_analysis`、`probe_reports` 的 SELECT；上报、目录同步与归因写入还需要 INSERT/UPDATE（不删除外部行）。启动后默认每 5 分钟巡检列与类型契约（`HE_EXTERNAL_CONTRACT_CHECK_INTERVAL_SECONDS` 可调），输出 `external.contract_check`、`external.contract_drift`、`external.row_drift`。读失败返回稳定 503（`EXTERNAL_SCHEMA_DRIFT` / `EXTERNAL_READ_FORBIDDEN` / `EXTERNAL_READ_FAILED`）；`external.read_failed` 只含表名、方言、错误类、驱动码与稳定码，不含 SQL 与参数。
+
+### 外部表迁移入口与恢复
+
+迁移有两个入口：应用启动与 fixture bootstrap 以 `bootstrap_external_tables=False` 运行，[deploy/release.sh](../deploy/release.sh) 用裸 Alembic 的默认 True。0006 与 0034 只在 `bad_cases` / `probe_reports` 缺失时跳过跨外部表外键，迁移链仍到 head；跳过的外键之后不会补建，引用完整性由外部表 owner 负责。
+
+MySQL 在 0006 中途失败时：
+
+- 新环境重建数据库后重跑 `alembic upgrade head`。
+- 需保留数据时，先按 revision 0004 的历史 schema 建好 `bad_cases`、`probe_reports`、`bad_case_analysis`，再删除失败前已建的部分表（如 `probe_clusters`、`evolution_runs`，以及不完整的 `workspace_bad_case_labels` / `workspace_bad_cases`），然后重跑 `alembic upgrade head`。
+- 迁移链到 head 前不要用当前 ORM 的 `create_all` 引导外部表。

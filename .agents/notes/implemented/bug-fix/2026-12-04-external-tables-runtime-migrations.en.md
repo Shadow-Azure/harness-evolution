@@ -18,7 +18,8 @@ Creating the three external tables automatically at runtime: this violates exter
 
 ## Consequences
 
-- When the external tables are absent, `probe_cluster_probes` and `workspace_bad_cases` carry no corresponding foreign keys; the external table owner becomes responsible for referential integrity once data is connected, and external reads already degrade on contract drift.
+- When the external tables are absent, `probe_cluster_probes` and `workspace_bad_cases` carry no corresponding foreign keys, and those foreign keys are never added later; the external table owner becomes responsible for referential integrity once data is connected, and external reads already degrade on contract drift.
 - Behavior is unchanged when the external tables exist and existing databases need no backfill; only fresh databases that have not yet applied these revisions are affected.
 - Any migration that references an external table unconditionally again is stopped by the `test:db:mysql` empty-database gate.
 - The release script still creates the three external tables; whether the release path should also pass False is a separate decision outside this note.
+- Migration entry points (application startup/fixture False and the release script's default True) and recovery after a MySQL failure halfway through 0006 are in [Deployment · external-table migration entry points and recovery](../../../../docs/deployment.en.md#external-table-migration-entry-points-and-recovery).

@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- docs/deployment.md
-deployment.md: e6fc6c5666312c08deb147d09f10370029d20b73
-deployment.en.md: 96082c419d1ae8e86e1b450736bdaa5d40d9229f
+deployment.md: 50348d934ce476eebb334e727acff5daab689330
+deployment.en.md: 19124ae998f398c9ec123b36a883107125a6aefc

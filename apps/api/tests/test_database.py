@@ -3670,35 +3670,63 @@ def _migration_head() -> str:
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
 
-def _run_alembic_upgrade(url: str, bootstrap: bool) -> None:
-    """Run the real migration chain in a fresh process with the requested bootstrap flag."""
-    script = (
-        "import os\n"
-        "from alembic.config import Config\n"
-        "from alembic import command\n"
-        f"config = Config({str(ALEMBIC_INI)!r})\n"
-        "config.set_main_option(\n"
-        "    'sqlalchemy.url',\n"
-        "    os.environ['HE_MIGRATION_TEST_URL'].replace('%', '%%'),\n"
-        ")\n"
-        "config.attributes['configure_logger'] = False\n"
-        "config.attributes['bootstrap_external_tables'] = (\n"
-        "    os.environ['HE_MIGRATION_TEST_BOOTSTRAP'] == '1'\n"
-        ")\n"
-        "command.upgrade(config, 'head')\n"
-    )
-    env = {
-        **os.environ,
-        "HE_MIGRATION_TEST_URL": url,
-        "HE_MIGRATION_TEST_BOOTSTRAP": "1" if bootstrap else "0",
-    }
-    completed = subprocess.run(  # noqa: S603 - fixed script, env-provided URL
-        [sys.executable, "-c", script],
-        cwd=str(ALEMBIC_INI.parent),
-        env=env,
-        capture_output=True,
-        text=True,
-    )
+def _run_migration(url: str, bootstrap: bool | None) -> None:
+    """Run the real migration entry point in a fresh process.
+
+    ``False`` exercises the application-startup wrapper with external-table
+    bootstrap disabled. ``None`` runs the bare Alembic CLI without setting the
+    bootstrap attribute, matching ``deploy/release.sh`` and revision 0004's
+    default.
+    """
+    if bootstrap is False:
+        script = (
+            "import asyncio\n"
+            "import os\n"
+            "from app.config import DatabaseDialect, Settings\n"
+            "from app.db.factory import create_database\n"
+            "from app.db.migrate import upgrade_database\n"
+            "\n"
+            "async def main():\n"
+            "    database = create_database(Settings(\n"
+            "        db_dialect=DatabaseDialect.MYSQL,\n"
+            "        db_url=os.environ['HE_MIGRATION_TEST_URL'],\n"
+            "    ))\n"
+            "    await database.start()\n"
+            "    try:\n"
+            "        await upgrade_database(\n"
+            "            database,\n"
+            "            bootstrap_external_tables=False,\n"
+            "        )\n"
+            "    finally:\n"
+            "        await database.dispose()\n"
+            "\n"
+            "asyncio.run(main())\n"
+        )
+    else:
+        script = (
+            "import os\n"
+            "from alembic.config import Config\n"
+            "from alembic import command\n"
+            f"config = Config({str(ALEMBIC_INI)!r})\n"
+            "config.set_main_option(\n"
+            "    'sqlalchemy.url',\n"
+            "    os.environ['HE_MIGRATION_TEST_URL'].replace('%', '%%'),\n"
+            ")\n"
+            "config.attributes['configure_logger'] = False\n"
+            "command.upgrade(config, 'head')\n"
+        )
+    env = {**os.environ, "HE_MIGRATION_TEST_URL": url}
+    try:
+        completed = subprocess.run(  # noqa: S603 - fixed script, env-provided URL
+            [sys.executable, "-c", script],
+            cwd=str(ALEMBIC_INI.parent),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise AssertionError(f"migration subprocess timed out: {exc}") from exc
     if completed.returncode != 0:
         raise AssertionError(completed.stderr or completed.stdout)
 
@@ -3746,7 +3774,7 @@ async def test_mysql_empty_database_migration_tolerates_missing_external_tables(
 
     created: list[str] = []
     try:
-        for bootstrap, expect_external in ((False, False), (True, True)):
+        for bootstrap, expect_external in ((False, False), (None, True)):
             name = f"he_migration_{uuid4().hex}"
             try:
                 await execute(
@@ -3760,7 +3788,7 @@ async def test_mysql_empty_database_migration_tolerates_missing_external_tables(
             database_url = parsed.set(database=name).render_as_string(
                 hide_password=False,
             )
-            await asyncio.to_thread(_run_alembic_upgrade, database_url, bootstrap)
+            await asyncio.to_thread(_run_migration, database_url, bootstrap)
 
             tables = {str(row[0]) for row in await fetch("SHOW TABLES", name, ())}
             revision_rows = await fetch(
@@ -3783,14 +3811,15 @@ async def test_mysql_empty_database_migration_tolerates_missing_external_tables(
                 (name, "workspace_bad_cases", "bad_cases"),
             )
 
+            external_tables = {"bad_cases", "probe_reports", "bad_case_analysis"}
             assert str(revision_rows[0][0]) == _migration_head()
             assert "probe_cluster_probes" in tables
             assert "workspace_bad_cases" in tables
-            assert ("probe_reports" in tables) == expect_external
+            assert (external_tables <= tables) == expect_external
             expected_foreign_key = 1 if expect_external else 0
             assert int(probe_foreign_key_rows[0][0]) == expected_foreign_key
             assert int(bad_case_foreign_key_rows[0][0]) == expected_foreign_key
     finally:
         for name in created:
-            with contextlib.suppress(asyncmy.errors.OperationalError):
+            with contextlib.suppress(Exception):
                 await execute(f"DROP DATABASE IF EXISTS `{name}`")

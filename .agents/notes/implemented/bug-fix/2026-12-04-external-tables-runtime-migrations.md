@@ -18,7 +18,8 @@ Status: implemented
 
 ## Consequences
 
-- 外部表缺失时 `probe_cluster_probes` 与 `workspace_bad_cases` 不带对应外键；引用完整性由外部表 owner 在接入数据后负责，服务读取外部表时已有契约漂移降级。
+- 外部表缺失时 `probe_cluster_probes` 与 `workspace_bad_cases` 不带对应外键，之后也不会补建；引用完整性由外部表 owner 在接入数据后负责，服务读取外部表时已有契约漂移降级。
 - 外部表存在时行为不变，已有库无需回填；修改只影响尚未执行这些 revision 的空库路径。
 - 任何再次无条件引用外部表的迁移都会被 `test:db:mysql` 的空库门禁拦下。
 - 发布脚本仍会创建外部三表；是否让发布路径也传 False 是独立决策，不在本 Note 的范围。
+- 迁移入口（应用启动/fixture False 与发布脚本默认 True）及 MySQL 在 0006 中途失败后的恢复步骤见[部署 · 外部表迁移入口与恢复](../../../../docs/deployment.md#外部表迁移入口与恢复)。
