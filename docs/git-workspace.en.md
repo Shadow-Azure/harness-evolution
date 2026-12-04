@@ -16,7 +16,8 @@ During prepare, an evolution run builds a local bare cache for the target ref an
 ## Push
 
 - `HE_GIT_PUSH` controls every remote write and defaults to true; when false, the candidate is still created locally but is not pushed or evaluated.
-- The provider creates the fork; prepare records the derived target on the run snapshot, and eval reuses it. With a token the fork wins, and `HE_GIT_PUSH_URL` is only the no-token fallback; a provider API failure enters `blocked(push)` directly and never falls back silently. Targets do not accept push/eval URLs, and push and eval must point at the same fetchable repository.
+- The provider creates the fork; prepare records the derived target on the run snapshot, and eval reuses it. With a token the fork wins, and `HE_GIT_PUSH_URL` is only the no-token fallback; transport/429/5xx failures get three immediate attempts five seconds apart, then the 1/5/15-minute backoff after `blocked(push)`, while 401/403/404 block immediately. Targets do not accept push/eval URLs, and push and eval must point at the same fetchable repository.
+- The provider's REST calls share `HE_GIT_PROXY` with git (loopback only); a proxy transport failure falls back to direct once, and the token travels only in request headers.
 - `HE_GIT_PUSH_URL` is an optional global fork / push URL fallback. When set, fetches stay on `origin`, while pushes, candidate-tag `ls-remote`, and deletion use a separate `push` remote; when unset, pushes go to `origin`.
 - Credentials come only from the run environment or a credential helper; HTTP(S) URLs must not embed credentials, and neither the repository nor the database stores push credentials.
 - Third-party public repositories usually have no write access: disable `HE_GIT_PUSH` or configure a writable fork. A push failure surfaces as `blocked(push)` and is never recorded as a silent success.

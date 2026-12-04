@@ -368,3 +368,35 @@ async def test_template_git_methods_use_the_shared_runner(tmp_path: Path) -> Non
         ),
     ]
     assert TOKEN not in " ".join(" ".join(call) for call in calls)
+
+
+async def test_provider_api_uses_the_git_proxy_and_falls_back_direct(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fork API shares the git egress proxy and retries direct once."""
+    proxies: list[str | None] = []
+
+    class FakeClient:
+        def __init__(self, *, proxy: str | None = None, **_: object) -> None:
+            proxies.append(proxy)
+            self._proxy = proxy
+
+        async def __aenter__(self) -> FakeClient:
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+        async def request(self, *_: object, **__: object) -> httpx.Response:
+            if self._proxy is not None:
+                raise httpx.ConnectError("proxy unavailable")
+            return json_response(200, {"login": "octocat"})
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
+    provider = GitHubProvider(
+        token=SecretStr(TOKEN),
+        proxy_url="http://127.0.0.1:10808",
+    )
+
+    assert await provider.login("https://github.com/acme/widgets") == "octocat"
+    assert proxies == ["http://127.0.0.1:10808", None]
