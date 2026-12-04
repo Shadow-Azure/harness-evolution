@@ -23,8 +23,7 @@ scope:
   - apps/web/src/pages/shell-pages.test.ts
   - apps/web/src/test/server.ts
   - tests/e2e/**
-  - plans/fullstack-design/**
-  - plans/ui-prototype-v2/**
+  - plans/**
 adr:
   - ../../notes/proposed/feature/2026-12-04-evolution-run-compact-list-impl.md
 github:
