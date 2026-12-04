@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import and_, func, or_, select
 
@@ -222,13 +223,21 @@ class PotentialRepository:
         else:
             raise ValueError("object_type/object_name or targets is required")
         name_column = agent_events.c.name
-        exact_name = (
-            name_column.collate("utf8mb4_0900_bin")
-            if self._database.dialect == "mysql"
-            else name_column
-        )
+        mysql = self._database.dialect == "mysql"
+
+        def exact_name(name: str) -> Any:
+            """Match an agent/skill name exactly on both dialects."""
+            if mysql:
+                # MySQL 5.7 has utf8mb4_bin (PAD SPACE); the length guard
+                # preserves the 0900_bin NO PAD contract.
+                return and_(
+                    func.char_length(name_column) == len(name),
+                    name_column.collate("utf8mb4_bin") == name,
+                )
+            return name_column == name
+
         identity_condition = or_(
-            *(and_(agent_events.c.kind == kind, exact_name == name) for kind, name in pairs)
+            *(and_(agent_events.c.kind == kind, exact_name(name)) for kind, name in pairs)
         )
         events: list[ObjectEventRecord] = []
         for chunk in _chunks(tuple(dict.fromkeys(session_ids))):

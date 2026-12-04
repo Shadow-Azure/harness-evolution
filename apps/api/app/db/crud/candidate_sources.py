@@ -17,9 +17,23 @@ from app.utils.time import as_shanghai
 
 def _name(session: AsyncSession) -> Any:
     column = bad_cases.c.object_name
-    return (
-        column.collate("utf8mb4_0900_bin") if session.get_bind().dialect.name == "mysql" else column
-    )
+    # utf8mb4_bin is available on MySQL 5.7; the 0900_bin collation requires 8.0.17.
+    return column.collate("utf8mb4_bin") if session.get_bind().dialect.name == "mysql" else column
+
+
+def _name_matches(session: AsyncSession, name: str) -> Any:
+    """Compare an object name exactly, including trailing spaces on MySQL.
+
+    MySQL 5.7's utf8mb4_bin is PAD SPACE while the 8.0-only 0900_bin is NO PAD;
+    the char-length guard preserves the no-pad equality contract on 5.7.
+    """
+    column = bad_cases.c.object_name
+    if session.get_bind().dialect.name == "mysql":
+        return and_(
+            func.char_length(column) == len(name),
+            column.collate("utf8mb4_bin") == name,
+        )
+    return column == name
 
 
 def report_label_expression(session: AsyncSession) -> Any:
@@ -63,7 +77,7 @@ class ReportSourceFilter:
 
     def condition(self, session: AsyncSession, *, with_labels: bool = True) -> Any:
         identity = (
-            and_(bad_cases.c.object_type == self.kind, _name(session) == self.name)
+            and_(bad_cases.c.object_type == self.kind, _name_matches(session, self.name or ""))
             if self.kind is not None
             else true()
         )

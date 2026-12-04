@@ -2,14 +2,14 @@
 
 English | [中文](deployment.md)
 
-Alibaba Cloud hosts nginx, uvicorn (127.0.0.1:8787) and MySQL 8 on one instance. Nginx serves the built frontend and proxies `/api`. The design authority is [plans/fullstack-design/01-architecture.md §6](../plans/fullstack-design/01-architecture.md).
+Alibaba Cloud hosts nginx, uvicorn (127.0.0.1:8787) and MySQL 5.7+ on one instance. Nginx serves the built frontend and proxies `/api`. The design authority is [plans/fullstack-design/01-architecture.md §6](../plans/fullstack-design/01-architecture.md).
 
 ## Cloud resources
 
 | Resource | Configuration |
 |---|---|
 | ECS | Single instance, Ubuntu 22.04/24.04, 2 vCPU/4 GiB (2 GiB needs swap), bandwidth ≥3 Mbps |
-| MySQL 8 | Same host (apt install), database `harness_evolution`, user `harness@127.0.0.1` |
+| MySQL 5.7+ | Same host (apt install), database `harness_evolution`, user `harness@127.0.0.1` |
 | Security group | Open 22/80/443; 8787 never public |
 | Domain | Optional; IP + HTTP first, then HTTPS and ICP filing |
 

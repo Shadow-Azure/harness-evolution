@@ -350,9 +350,13 @@ jobs:
   mysql:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        mysql-version: ["5.7", "8.4"]
     services:
       mysql:
-        image: mysql:8.4
+        image: mysql:${{ matrix.mysql-version }}
         env:
           MYSQL_ROOT_PASSWORD: harness-test
           MYSQL_DATABASE: harness_evolution_test
@@ -375,6 +379,31 @@ jobs:
         run: |
           python -m venv apps/api/.venv
           apps/api/.venv/bin/python -m pip install -e 'apps/api[dev]'
+      - name: MySQL 5.7 数据库字符集
+        if: matrix.mysql-version == '5.7'
+        env:
+          HE_DB_URL: mysql+asyncmy://root:harness-test@127.0.0.1:3306/harness_evolution_test?charset=utf8mb4
+        run: |
+          apps/api/.venv/bin/python - <<'PY'
+          import asyncio
+          import os
+
+          from sqlalchemy import text
+          from sqlalchemy.ext.asyncio import create_async_engine
+
+          async def main() -> None:
+              engine = create_async_engine(os.environ["HE_DB_URL"])
+              async with engine.begin() as connection:
+                  await connection.execute(
+                      text(
+                          "ALTER DATABASE harness_evolution_test "
+                          "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+                      )
+                  )
+              await engine.dispose()
+
+          asyncio.run(main())
+          PY
       - name: MySQL 双方言 repository 测试
         env:
           HE_DB_DIALECT: mysql

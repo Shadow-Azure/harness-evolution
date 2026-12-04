@@ -6,7 +6,7 @@ import hashlib
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
@@ -470,11 +470,17 @@ class AttributionRepository:
         """
         p = probe_reports.c
         case = bad_case_analysis.c.bad_case_id
-        result: dict[str, tuple[str, str, str]] = {}
+        best: dict[str, tuple[float, str, str, str]] = {}
         async with self._database.session() as session:
             for chunk in _chunks(cases):
                 statement = (
-                    select(case, p.probe_id, p.attribution_skill_name, p.conclusion)
+                    select(
+                        case,
+                        p.probe_id,
+                        p.attribution_skill_name,
+                        p.conclusion,
+                        func.coalesce(p.analyzed_at, p.created_at).label("recency"),
+                    )
                     .select_from(self._attribution_join())
                     .where(
                         p.workspace_id == workspace,
@@ -491,31 +497,19 @@ class AttributionRepository:
                     statement = statement.where(p.evolution_object_id == evolution_object_id)
                 if member_id is not None:
                     statement = statement.where(p.member_id == member_id)
-                rank = (
-                    func.row_number()
-                    .over(
-                        partition_by=case,
-                        order_by=(
-                            func.coalesce(p.analyzed_at, p.created_at).desc(),
-                            p.probe_id.desc(),
-                        ),
-                    )
-                    .label("rank")
-                )
-                ranked = statement.add_columns(rank).subquery()
-                latest = select(
-                    ranked.c.bad_case_id,
-                    ranked.c.probe_id,
-                    ranked.c.attribution_skill_name,
-                    ranked.c.conclusion,
-                ).where(ranked.c.rank == 1)
-                for key, probe, skill, conclusion in await session.execute(latest):
-                    result[str(key)] = (
+                for key, probe, skill, conclusion, recency in await session.execute(statement):
+                    key_str = str(key)
+                    recency_value = cast(datetime | None, recency)
+                    candidate = (
+                        recency_value.timestamp() if recency_value is not None else float("-inf"),
                         str(probe),
                         str(skill or "历史报告 · Skill 未记录"),
                         str(conclusion),
                     )
-        return result
+                    current = best.get(key_str)
+                    if current is None or candidate[:2] > current[:2]:
+                        best[key_str] = candidate
+        return {key: (value[1], value[2], value[3]) for key, value in best.items()}
 
     async def get_probe_by_cache_key(self, cache_key: str) -> ProbeCacheRecord | None:
         """Return the one probe owning a cache key, or ``None`` on a miss."""
