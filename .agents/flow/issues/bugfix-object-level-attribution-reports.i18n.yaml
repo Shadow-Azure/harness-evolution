@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-object-level-attribution-reports.md
-bugfix-object-level-attribution-reports.md: 18179430ff602221b10a46504316245a2ea1f899
-bugfix-object-level-attribution-reports.en.md: 90aecfff01081822a5027caa51839a8a5e12c36f
+bugfix-object-level-attribution-reports.md: 4e48e4987266133b576187c9755b545eb0918a3d
+bugfix-object-level-attribution-reports.en.md: ecc630e753b3a9a51a7097de8530f4fd4117fdde
