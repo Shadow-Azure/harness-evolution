@@ -974,6 +974,7 @@ async def eval_poller_loop():
 - 排队不消耗执行预算：平台状态为 `queued` 时只检查 `HE_EVAL_QUEUE_TIMEOUT_SECONDS`（默认 6h，从 `eval_started_at` 起算），超时以排队超时阻塞；若下一次轮询已看到 `running` 但回看排队时长仍超上限，同样按排队超时结束。平台状态请求连续可重试失败、无法判断阶段时，也只按排队上限兜底，不把提交时刻当执行起点。`eval_polled` / `eval_timeout` 事件带 `startedAt`、`elapsedSeconds`、`queueSeconds`、`progressPercent`，可直接区分排队与执行。超时与网关返回的 `failed/timeout` 走同一条 `blocked(stage=eval)` 路径。
 - `eval_poller` 只做 DB 读写和外部 HTTP，不执行 git，也不持有 JobRunner 全局锁。
 - 评测失败/超时 → `run.status=blocked`、`blocked_stage=eval`；不自动重新提交，等 `/retry` 或人工处理。
+- AI 评测平台的 launch 走异步契约：`submit` 发送 `Prefer: respond-async`，把 `launch_id` 作为形如 `launch:<uuid>` 的耐久外部句柄存入 `eval_external_id`，finalize handler 立即返回。`eval_poller` 的下一次轮询读取 `GET /api/v1/eval-launches/{id}`：准备阶段映射为 `queued`（走排队预算），失败映射为 `failed`（带平台错误码），`done` 后用 `run_id` 走既有 run status/results，并通过条件更新把 `eval_external_id` 提升为 run id。旧平台不返回 `launch_id` 时仍按同步 `run_id` 处理。
 
 评测适配层（ABC 父类 + 注册表 + 平台子类）：
 
