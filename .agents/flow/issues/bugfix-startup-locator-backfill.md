@@ -12,7 +12,7 @@ depends:
   - bugfix-86
   - bugfix-93
 priority: P2
-status: ready
+status: done
 scope:
   - apps/api/app/main.py
   - apps/api/tests/**

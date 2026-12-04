@@ -10,7 +10,7 @@ depends:
   - bugfix-27
   - bugfix-62
 priority: P2
-status: done
+status: ready
 scope:
   - apps/api/app/service/evolution/**
   - apps/api/tests/**
