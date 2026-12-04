@@ -8,7 +8,7 @@ id: bugfix-102
 milestone: bugfix
 depends: []
 priority: P2
-status: done
+status: ready
 scope:
   - apps/api/app/service/evolution/**
   - apps/api/app/db/**

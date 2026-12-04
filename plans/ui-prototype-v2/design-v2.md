@@ -41,7 +41,7 @@ V2 不是重做一套设计系统。原型的目标是验证信息架构和交�
 | `I-XXXX-NN` / `R-XXXX-NN` 双 ID | `BC-<空间>-NNN` bad case ID；`AT-…` 归因 ID | 旧深链参数 `issue/report` 仍可解析到对应 bad case；新深链用 `case/at` |
 | `?page=session&view=errors&sid=&issue=&dtab=` | `?page=session&view=errors&ws=&sid=&case=&dtab=&at=` | 保留 `sid` 与 `dtab` 语义；新增 `ws` 以明确空间 |
 | 错误详情 `ERROR_META` 内嵌唯一归因 | `bad_case_attributions` 集合，按对象版本多条 | 单条旧结论作为迁移数据写入默认对象版本；视图改为集合 |
-| 自进化输入「问题报告」 | 自进化输入「时间段内该空间的 bad case + 关联 Session」 | 报告聚类改为归因后聚类；来源表改用 bad case |
+| 自进化输入「问题报告」 | 自进化输入「时间段内该空间的 bad case + 关联 Session」 | 报告聚类改为归因后聚类；来源表改用归因报告（附 bad case 链接） |
 | 全局 `targetConfigs` | 按 `workspace_id` 隔离的 targets | 配置读写都带 workspace 约束 |
 | 无空间上下文的 URL | `/workspaces/:workspaceId/*` 等价 query | 旧路由按「用户最近访问且有权限的空间」重定向；解析不到时进入空间选择 |
 
@@ -189,7 +189,7 @@ Content-Type: application/json
 
 原型把 Session 关联与潜在 bad case 拆成向导第 2、3 步：第 2 步只看关联 Session（分页），第 3 步只看潜在 bad case（分页），第 4 步才做归因预览与启动。
 
-运行详情的聚类步骤按严重程度降序展示簇卡片；每簇有标题与聚类问题描述，可折叠，展开后在簇下方列出全部来源 bad case（ID、标题、object_name、类型、触发点、上报时间），默认展开第一簇。
+运行详情的聚类步骤按严重程度降序展示簇卡片；每簇有标题与聚类问题描述，可折叠，展开后在簇下方列出全部来源归因报告（报告 ID、归因问题描述、进化对象/成员、分类、来源 bad case 链接、报告时间），默认展开第一簇。
 
 ### 7.1.1 聚类等待态与零结果
 
