@@ -6209,11 +6209,40 @@ function evEval(ev, accepted) {
     <div style="font-size:11.5px;color:var(--text-dim)">评测集得分差 ${evDelta(ev.cand - ev.cur)} · ${accepted ? '有收益，candidate 已提升为 current' : '无收益，current 保持不变'}</div>
   </div>`;
 }
-function evCaseTable(run, c) {
-  const rows = (c.caseIds || []).map(id => caseById(id)).filter(Boolean);
-  if (!rows.length) return '<div class="v2-note">无来源 bad case</div>';
-  return `<table class="rep"><thead><tr><th>bad case</th><th>标题</th><th>进化对象 · 成员</th><th>类型</th><th>触发点</th><th>上报时间</th></tr></thead><tbody>
-    ${rows.map(x => `<tr><td>${evCaseLink(x)}</td><td>${evEsc(x.title)}</td><td class="evo-member">${evAttributionChip(evMemberForCase(run, x.id))}<span class="cell-sub">case 对象：${evEsc(x.objectName)}</span></td><td>${evCaseType(x)}</td><td class="mono">L${x.triggerLine}</td><td class="mono">${x.clock}</td></tr>`).join('')}
+/* 第 5/6 步来源表按归因报告展示：报告 ID + 报告结论说明；
+   bad case 只保留可跳转链接，不再用它的 ID/标题充当来源主体。 */
+function evClusterReportRows(run, c) {
+  const rows = [];
+  const seen = new Set();
+  for (const id of c.caseIds || []) {
+    const match = run.model.potentialRows.find(row => row.c.id === id);
+    const x = match ? match.c : caseById(id);
+    if (!x) continue;
+    const report = match && match.report ? match.report : null;
+    const key = report ? report.id : 'case:' + x.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({ c: x, report, category: report ? report.category : null });
+  }
+  return rows;
+}
+function evClusterReportCount(run, c) { return evClusterReportRows(run, c).length; }
+function evClusterReportTable(run, c) {
+  const rows = evClusterReportRows(run, c);
+  if (!rows.length) return '<div class="v2-note">无来源归因报告</div>';
+  return `<table class="rep"><thead><tr><th>归因报告</th><th>归因问题描述</th><th>进化对象 · 成员</th><th>分类</th><th>来源 bad case</th><th>报告时间</th></tr></thead><tbody>
+    ${rows.map(({ c: x, report, category }) => {
+      const member = report && report.member ? (run.targets || []).find(m => m.name === report.member) || null : null;
+      const desc = report ? report.reason || '' : '';
+      return `<tr>
+        <td class="mono attr-report">${report ? `<a class="idlink" href="${caseDeepLink(x.id, 'attr', report.id)}" target="_blank" rel="noopener" title="打开这份归因报告">${evEsc(report.id)}</a>` : '—'}</td>
+        <td class="attr-desc"><span title="${evEsc(desc)}">${evEsc(desc || '—')}</span></td>
+        <td class="evo-member">${report ? evAttributionChip(member) : '—'}<span class="cell-sub">case 对象：${evEsc(x.objectName)}</span></td>
+        <td>${report ? evTypeChip(category) : '—'}</td>
+        <td class="mono" title="${evEsc(x.title)}">${evCaseLink(x, 'desc')}</td>
+        <td class="mono">${evEsc(report ? report.at : x.clock || '')}</td>
+      </tr>`;
+    }).join('')}
   </tbody></table>`;
 }
 /* 方案 A：默认紧凑 commit 卡 + 按需展开 Markdown 全文（原型内联渲染，仅演示展示层） */
@@ -6297,11 +6326,11 @@ function evCluster(run, c, i) {
   return `<div class="cluster ${open ? 'open' : ''}">
     <div class="cluster-head" data-action="ev-toggle-cluster" data-key="${key}">
       <span class="rank">#${i + 1}</span><span class="ctitle">${evEsc(c.title)}</span>${evTypeChip(c.type)}
-      <span class="meta">bad case ×${(c.caseIds || []).length}</span><span class="member-inline">${evClusterMemberChips(run, c)}</span><span class="meta">置信度 ${(c.conf * 100).toFixed(0)}%</span>${evSevHTML(c.sev)}
+      <span class="meta">报告 ×${evClusterReportCount(run, c)}</span><span class="member-inline">${evClusterMemberChips(run, c)}</span><span class="meta">置信度 ${(c.conf * 100).toFixed(0)}%</span>${evSevHTML(c.sev)}
       <span class="tail">${state}<span class="caret">▶</span></span>
     </div>
     ${open ? `<div class="cluster-body">
-      <div class="cb-sec"><div class="cb-label">来源 bad case（${(c.caseIds || []).length} 个 · 由归因结论聚类而来）</div>${evCaseTable(run, c)}</div>
+      <div class="cb-sec"><div class="cb-label">来源归因报告（${evClusterReportCount(run, c)} 份 · 由归因结论聚类而来）</div>${evClusterReportTable(run, c)}</div>
       <div class="cb-sec"><div class="cb-label">归因复核（逐成员源码，${run.target.version}）</div>
         <div class="attr-line">判定：<b>问题真实存在</b> · 置信度 <b class="mono">${(c.conf * 100).toFixed(0)}%</b> · 严重程度 <b class="mono">${c.sev.toFixed(1)}</b>/10</div></div>
       ${done || active ? `<div class="cb-sec"><div class="cb-label">生成的 edit patch（current → candidate）</div>${evDiff(c.patch)}</div>` : ''}
@@ -6386,7 +6415,7 @@ function evClusterEmptyState(run) {
 }
 function evStepCluster(run) {
   const clusters = run.clusters;
-  const totalCases = new Set(clusters.flatMap(c => c.caseIds || [])).size;
+  const totalReports = clusters.reduce((n, c) => n + evClusterReportCount(run, c), 0);
   const avgConf = clusters.length ? clusters.reduce((a, c) => a + c.conf, 0) / clusters.length : 0;
   const maxSev = clusters.length ? Math.max(...clusters.map(c => c.sev)) : 0;
   const cards = clusters.map((c, i) => {
@@ -6395,7 +6424,7 @@ function evStepCluster(run) {
     return `<div class="cluster ${open ? 'open' : ''}">
       <div class="cluster-head" data-action="ev-toggle-cluster" data-key="${key}">
         <span class="rank">#${i + 1}</span><span class="ctitle">${evEsc(c.id)} · ${evEsc(c.title)}</span>${evTypeChip(c.type)}
-        <span class="meta">bad case ×${(c.caseIds || []).length}</span><span class="member-inline">${evClusterMemberChips(run, c)}</span><span class="meta">置信度 ${(c.conf * 100).toFixed(0)}%</span>${evSevHTML(c.sev)}
+        <span class="meta">报告 ×${evClusterReportCount(run, c)}</span><span class="member-inline">${evClusterMemberChips(run, c)}</span><span class="meta">置信度 ${(c.conf * 100).toFixed(0)}%</span>${evSevHTML(c.sev)}
         <span class="tail"><span class="caret">▶</span></span>
       </div>
       <div class="cluster-desc">
@@ -6403,14 +6432,14 @@ function evStepCluster(run) {
         <p>${evEsc(c.phenomenon || '暂无聚类问题描述')}</p>
       </div>
       ${open ? `<div class="cluster-body">
-        <div class="cb-sec"><div class="cb-label">来源 bad case（${(c.caseIds || []).length} 个 · 点 ID 跳到错误详情）</div>${evCaseTable(run, c)}</div>
+        <div class="cb-sec"><div class="cb-label">来源归因报告（${evClusterReportCount(run, c)} 份 · 由归因结论聚类而来）</div>${evClusterReportTable(run, c)}</div>
       </div>` : ''}
     </div>`;
   }).join('');
   const body = clusters.length
     ? `<div class="wz-stats" style="margin-bottom:11px">
       <span class="st"><b>${clusters.length}</b><span>聚类问题</span></span>
-      <span class="st"><b>${totalCases}</b><span>来源 bad case</span></span>
+      <span class="st"><b>${totalReports}</b><span>来源归因报告</span></span>
       <span class="st"><b>${(avgConf * 100).toFixed(0)}%</b><span>平均置信度</span></span>
       <span class="st accent"><b>${maxSev.toFixed(1)}</b><span>最高严重度</span></span>
     </div>
