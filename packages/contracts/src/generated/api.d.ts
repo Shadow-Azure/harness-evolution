@@ -2453,6 +2453,8 @@ export interface components {
             manifestVersion: "attribution-execution/v1";
             /** Memberid */
             memberId?: string | null;
+            /** Members */
+            members?: components["schemas"]["AttributionMemberRef"][] | null;
             /** Modelconfigfingerprint */
             modelConfigFingerprint: string;
             /**
@@ -2463,6 +2465,12 @@ export interface components {
             outputSchemaVersion: "probe-report/v2";
             /** Policyversion */
             policyVersion: string;
+            /**
+             * Scope
+             * @default member
+             * @enum {string}
+             */
+            scope: "member" | "object";
             skill: components["schemas"]["app__service__evolution__attribution_contracts__AttributionSkillRevision"];
             /** Sourcematches */
             sourceMatches?: {
@@ -2596,6 +2604,16 @@ export interface components {
              */
             nonTarget: number;
             /**
+             * Objectlevelattributed
+             * @default 0
+             */
+            objectLevelAttributed: number;
+            /**
+             * Objectlevelskipped
+             * @default 0
+             */
+            objectLevelSkipped: number;
+            /**
              * P95Latencyms
              * @default 0
              */
@@ -2662,6 +2680,27 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "running" | "completed" | "failed" | "interrupted" | "cancelled";
+        };
+        /**
+         * AttributionMemberRef
+         * @description One frozen member identity supplied to an object-scope attribution.
+         */
+        AttributionMemberRef: {
+            /** Memberid */
+            memberId?: string | null;
+            /** Objectname */
+            objectName: string;
+            /** Objectrevision */
+            objectRevision?: string | null;
+            /**
+             * Objecttype
+             * @enum {string}
+             */
+            objectType: "skill" | "agent" | "knowledge";
+            /** Objectversion */
+            objectVersion?: string | null;
+            /** Subdir */
+            subDir?: string | null;
         };
         /**
          * AttributionPage
@@ -2855,6 +2894,12 @@ export interface components {
             /** Suggestionclues */
             suggestionClues?: string[];
             target: components["schemas"]["AttributionTargetRef"];
+            /**
+             * Targetscope
+             * @default member
+             * @enum {string}
+             */
+            targetScope: "member" | "object";
             /** Warnings */
             warnings?: string[];
         };
@@ -6012,6 +6057,16 @@ export interface components {
              * @default 0
              */
             objectLevel: number;
+            /**
+             * Objectlevelattributed
+             * @default 0
+             */
+            objectLevelAttributed: number;
+            /**
+             * Objectlevelskipped
+             * @default 0
+             */
+            objectLevelSkipped: number;
             /**
              * Potential
              * @default 0

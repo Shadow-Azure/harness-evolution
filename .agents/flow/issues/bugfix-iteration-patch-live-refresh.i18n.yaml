@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-iteration-patch-live-refresh.md
-bugfix-iteration-patch-live-refresh.md: 5894eb0665191c842517b618a443c94e40ac4cfc
-bugfix-iteration-patch-live-refresh.en.md: 34d3b9da394cd035c6f32f3d2c595dc9279268f0
+bugfix-iteration-patch-live-refresh.md: 1c336b33652ce5c10844fcbf3b7c887d561b9cf4
+bugfix-iteration-patch-live-refresh.en.md: 350a557f876522761befdce9b791c941b956bcc9

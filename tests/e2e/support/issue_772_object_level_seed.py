@@ -1,4 +1,4 @@
-"""Seed a two-member run with one member report and one object-level skip."""
+"""Seed a two-member run with one member report and one object-level report."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ async def main() -> None:
                         "sessions": 1,
                         "badCases": 2,
                         "potential": 2,
-                        "attributed": 1,
+                        "attributed": 2,
                         "sessionRows": [
                             {
                                 "sessionId": "96000000-0000-4000-8000-000000000001",
@@ -79,7 +79,7 @@ async def main() -> None:
                                 "potentialCount": 2,
                             },
                         ],
-                        "byCategory": {"prompt": 1},
+                        "byCategory": {"prompt": 2},
                     },
                 )
             )

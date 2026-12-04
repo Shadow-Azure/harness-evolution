@@ -37,6 +37,20 @@ class AttributionTargetRef(IdentityModel):
     object_version: str | None = Field(default=None, max_length=96)
 
 
+AttributionTargetScope = Literal["member", "object"]
+
+
+class AttributionMemberRef(IdentityModel):
+    """One frozen member identity supplied to an object-scope attribution."""
+
+    object_type: Literal["skill", "agent", "knowledge"]
+    object_name: str = Field(min_length=1, max_length=128)
+    object_version: str | None = Field(default=None, max_length=96)
+    object_revision: str | None = Field(default=None, max_length=128)
+    sub_dir: str | None = Field(default=None, max_length=512)
+    member_id: str | None = Field(default=None, max_length=36)
+
+
 class AttributionPoint(IdentityModel):
     """A bounded introduction or detection point in the selected Session."""
 
@@ -66,6 +80,7 @@ class AttributionReportV2(IdentityModel):
     source_report: dict[str, object] | None = None
     schema_version: Literal["probe-report/v2"] = REPORT_SCHEMA_VERSION
     target: AttributionTargetRef
+    target_scope: AttributionTargetScope = "member"
     conclusion: AttributionConclusion
     category: AttributionCategory | None = None
     introduction_point: AttributionPoint | None = None
@@ -101,6 +116,8 @@ class AttributionExecutionManifest(IdentityModel):
     output_schema_version: Literal["probe-report/v2"] = REPORT_SCHEMA_VERSION
     evolution_object_id: str | None = Field(default=None, max_length=36)
     member_id: str | None = Field(default=None, max_length=36)
+    scope: AttributionTargetScope = "member"
+    members: list[AttributionMemberRef] | None = None
 
     @property
     def content_hash(self) -> str:
@@ -110,10 +127,19 @@ class AttributionExecutionManifest(IdentityModel):
     def snapshot(self) -> dict[str, Any]:
         """Keep the historical manifest shape and hash for the default policy."""
         omitted = {
-            key for key in ("candidate_policy", "source_matches") if getattr(self, key) is None
+            key
+            for key in ("candidate_policy", "source_matches", "members")
+            if not getattr(self, key)
         }
-        if self.evolution_object_id is None or self.member_id is None:
+        if self.scope == "object":
+            if self.evolution_object_id is None:
+                omitted.add("evolution_object_id")
+            if self.member_id is None:
+                omitted.add("member_id")
+        elif self.evolution_object_id is None or self.member_id is None:
             omitted.update(("evolution_object_id", "member_id"))
+        if self.scope == "member":
+            omitted.add("scope")
         return self.model_dump(mode="json", by_alias=True, exclude=omitted)
 
 
@@ -187,6 +213,8 @@ def default_execution_manifest(
     source_matches: Sequence[dict[str, object]] = (),
     evolution_object_id: str | None = None,
     member_id: str | None = None,
+    scope: AttributionTargetScope = "member",
+    members: Sequence[AttributionMemberRef] = (),
 ) -> AttributionExecutionManifest:
     """Build a manifest from candidate coordinates and a frozen Skill snapshot."""
     skill = (
@@ -214,6 +242,8 @@ def default_execution_manifest(
         model_config_fingerprint=model_fingerprint,
         evolution_object_id=evolution_object_id,
         member_id=member_id,
+        scope=scope,
+        members=list(members) or None,
         context_snapshot_hash=(
             prepared_context_snapshot_hash
             or context_snapshot_hash(
@@ -239,10 +269,12 @@ __all__ = [
     "AttributionConclusion",
     "AttributionEvidence",
     "AttributionExecutionManifest",
+    "AttributionMemberRef",
     "AttributionPoint",
     "AttributionReportV2",
     "AttributionSkillRevision",
     "AttributionTargetRef",
+    "AttributionTargetScope",
     "canonical_json_hash",
     "context_snapshot_hash",
     "default_execution_manifest",

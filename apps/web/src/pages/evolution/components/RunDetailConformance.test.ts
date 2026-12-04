@@ -657,7 +657,7 @@ describe("run detail conformance", () => {
       status: "done",
       clickable: true,
       payload: {
-        summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 1, objectLevel: 0 },
+        summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 1, objectLevel: 0, objectLevelAttributed: 0, objectLevelSkipped: 0 },
         rows: [
           {
             badCaseId: "case-1",

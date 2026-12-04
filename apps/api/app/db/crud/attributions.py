@@ -66,15 +66,18 @@ def attribution_cache_key(
     attribution_engine: str,
     evolution_object_id: str | None = None,
     member_id: str | None = None,
+    scope: str = "member",
 ) -> str:
     """Return the stable attribution cache key.
 
     The legacy seven fields are concatenated in the order above with no
     separator, and a missing object version collapses to the empty string.
     Evolution-object and member parts are appended only when both are supplied,
-    so legacy probes without ownership keep their historical hash. PostgreSQL-style
-    delimiter ambiguity does not matter here because every caller builds the
-    tuple from the persisted columns.
+    so legacy probes without ownership keep their historical hash. An object
+    scope adds the evolution-object identity with an ``object`` marker instead,
+    so two evolution objects never share an object-level cache entry. Delimiter
+    ambiguity does not matter here because every caller builds the tuple from
+    the persisted columns.
     """
     parts = [
         workspace_id,
@@ -85,7 +88,9 @@ def attribution_cache_key(
         policy_version,
         attribution_engine,
     ]
-    if evolution_object_id is not None and member_id is not None:
+    if scope == "object" and evolution_object_id is not None and member_id is None:
+        parts.extend((evolution_object_id, "object"))
+    elif evolution_object_id is not None and member_id is not None:
         parts.extend((evolution_object_id, member_id))
     return hashlib.sha256("".join(parts).encode("utf-8")).hexdigest()
 
@@ -1351,6 +1356,33 @@ class EvolutionRunCandidateRepository:
         async with self._database.session() as session:
             rows = (await session.execute(statement)).mappings().all()
         return tuple(record_from_evolution_run_candidate(row) for row in rows)
+
+    async def clear_probe_links(self, run_id: str, bad_case_ids: Sequence[str]) -> int:
+        """Detach the listed candidates from their reports in one transaction.
+
+        Used by the audited legacy repair: the probe row stays readable, but the
+        candidate no longer points at it, so the next attribution fills the gap.
+
+        Args:
+            run_id: Evolution run whose candidates are repaired.
+            bad_case_ids: Candidate bad cases whose probe pointers are cleared.
+
+        Returns:
+            The number of candidate rows updated.
+        """
+        if not bad_case_ids:
+            return 0
+        statement = (
+            update(evolution_run_candidates)
+            .where(
+                evolution_run_candidates.c.run_id == run_id,
+                evolution_run_candidates.c.bad_case_id.in_(tuple(bad_case_ids)),
+            )
+            .values(probe_id=None, is_cached=False)
+        )
+        async with self._database.transaction() as session:
+            result = await session.execute(statement)
+        return int(getattr(result, "rowcount", 0) or 0)
 
     async def count(self, run_id: str) -> int:
         """Count persisted candidates so prepare can audit the full snapshot.
