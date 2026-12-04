@@ -274,6 +274,76 @@ async def test_evolution_schema_is_complete_and_indexed(
     )
 
 
+async def test_evolution_schema_without_external_tables_skips_probe_foreign_key(
+    tmp_path: Path,
+) -> None:
+    """Runtime migration keeps the membership table when probe_reports is absent."""
+    database = create_database(
+        Settings(db_dialect=DatabaseDialect.SQLITE, data_dir=tmp_path),
+    )
+    await database.start()
+    try:
+        await upgrade_database(database, bootstrap_external_tables=False)
+        reflected = await reflected_schema(database)
+        async with database.engine.connect() as connection:
+            workspace_tables = await connection.run_sync(
+                lambda sync: set(inspect(sync).get_table_names()),
+            )
+            workspace_foreign_keys = await connection.run_sync(
+                lambda sync: inspect(sync).get_foreign_keys("workspace_bad_cases"),
+            )
+    finally:
+        await database.dispose()
+
+    assert "probe_cluster_probes" in reflected
+    assert "workspace_bad_cases" in workspace_tables
+    assert (
+        ("probe_cluster_id",),
+        "probe_clusters",
+        ("probe_cluster_id",),
+    ) in reflected["probe_cluster_probes"]["foreign_keys"]
+    assert (
+        ("probe_id",),
+        "probe_reports",
+        ("probe_id",),
+    ) not in reflected["probe_cluster_probes"]["foreign_keys"]
+    assert "ix_probe_cluster_probes_probe" in reflected["probe_cluster_probes"]["indexes"]
+    assert (
+        ("bad_case_id",),
+        "bad_cases",
+        ("bad_case_id",),
+    ) not in {
+        (
+            tuple(foreign_key["constrained_columns"]),
+            foreign_key["referred_table"],
+            tuple(foreign_key["referred_columns"]),
+        )
+        for foreign_key in workspace_foreign_keys
+    }
+
+
+async def test_workspace_bad_cases_keeps_bad_cases_foreign_key(
+    evolution_database: Database,
+) -> None:
+    """The default migration keeps the bad_cases foreign key when the table exists."""
+    async with evolution_database.engine.connect() as connection:
+        foreign_keys = await connection.run_sync(
+            lambda sync: inspect(sync).get_foreign_keys("workspace_bad_cases"),
+        )
+    assert (
+        ("bad_case_id",),
+        "bad_cases",
+        ("bad_case_id",),
+    ) in {
+        (
+            tuple(foreign_key["constrained_columns"]),
+            foreign_key["referred_table"],
+            tuple(foreign_key["referred_columns"]),
+        )
+        for foreign_key in foreign_keys
+    }
+
+
 def test_record_helpers_copy_json_and_normalize_timestamps() -> None:
     """Mutable JSON rows become immutable-ish copies with Shanghai timestamps."""
     from app.db.models.evolution import (
