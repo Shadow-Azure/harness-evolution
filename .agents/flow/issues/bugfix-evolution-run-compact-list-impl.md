@@ -9,7 +9,7 @@ milestone: bugfix
 depends:
   - bugfix-103
 priority: P2
-status: in-progress
+status: done
 scope:
   - .agents/flow/**
   - .agents/notes/**
