@@ -58,6 +58,7 @@ describe("RunList", () => {
     const wrapper = mountList();
 
     const [previous, next] = wrapper.findAll(".run-pager button");
+    if (!previous || !next) throw new Error("run pager buttons are missing");
     expect(previous.attributes("disabled")).toBeDefined();
     expect(next.attributes("disabled")).toBeUndefined();
 
