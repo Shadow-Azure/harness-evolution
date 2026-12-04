@@ -515,7 +515,12 @@ async def test_real_loop_async_launch_is_promoted_end_to_end(
     loop_state: tuple[Any, ...],
 ) -> None:
     """The async launch handle is resolved and promoted through the full loop."""
-    evidence = await _drive_accept_loop(tmp_path, loop_state, async_mode=True)
+    evidence = await _drive_accept_loop(
+        tmp_path,
+        loop_state,
+        evidence_out=os.environ.get("HE_M12_03_EVIDENCE_OUT"),
+        async_mode=True,
+    )
 
     assert evidence["finalVerdict"] is True
     assert evidence["evalExternalId"].startswith("eval-e2e-")
