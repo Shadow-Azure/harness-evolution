@@ -32,18 +32,18 @@ On 2026-12-04 at 10:29:58 (+08), run `01M8ZE64EW3R0KTTQ490VWREQ4` started in the
 
 - run: `status=blocked`, `blockedStage=push`, `pushStatus=failed`, `retryAttempts=0`, `nextRetryAt=null`; `error={stage:push, message:run branch publication failed, at:2026-12-04T10:41:34+08:00}`. `workspace.repoPath`, `branchName` and `workspacePath` are all null.
 - prepare job: `01M8ZE64EVKN6ADF35QDBY5EV1`, `attempt=1`, `maxAttempts=3`, started 10:29:59, finished 10:41:34, `status=failed`, and its `error` is the same generic message.
-- events: 11 in total. `clusters_created` is recorded at 10:41:33 (1 cluster) and `run_blocked` immediately at 10:41:34; there is no `workspace_prepared`, and the `run_blocked` event's `error.detail` was also replaced by the generic message.
+- events: 11 in total. `clusters_created` is recorded at 10:41:33 (1 cluster) and `run_blocked` immediately at 10:41:34; there is no `workspace_prepared`, and the `run_blocked` event's `error.detail` also keeps only the generic message.
 - remote: the last push to fork `ZTGolem/openspec-cn-snapshots` was at `2026-12-04T02:19:51Z` (10:19:51 +08, from the previous run); neither the fork nor the upstream has the `evo/20261204-01M8ZE64EW3R0KTTQ490VWREQ4` branch. `git push` never reached the remote.
 - deployment: Deploy run `47253110678` started at 02:38:09Z; the git egress proxy was ready at 02:40:54Z; `.env` was injected at 02:41:19–02:41:28Z; release ran at 02:41:28–02:41:49Z; `harness-api` restarted at 02:41:49Z; the health check ran at 02:41:50Z. This run failed at 02:41:34Z, 15 seconds before the restart.
-- the same deploy window also hit another run: `01M8ZE9F3MVTQ0H9B8EXF3S4RJ` (created 10:31:48) entered blocked with `attribution failed` at 10:41:50, the same second as the restart. That was the restart cancelling an in-flight attribution call and is a different failure point from this run's fork preparation failure.
+- the same deploy window also hit another run: `01M8ZE9F3MVTQ0H9B8EXF3S4RJ` (created 10:31:48) entered blocked with `attribution failed` at 10:41:50, the same second as the restart. The timing points to the restart cancelling an in-flight attribution call, and this is a different failure point from this run's fork preparation failure.
 
 ### Root-cause analysis
 
 1. The run did not fail inside `git push`. `prepare_with_checkpoint` writes the workspace checkpoint (`branch_name`, `workspace_path`, `push_repo_url`, and so on) before pushing; those columns are still null, so the exception happened before that checkpoint.
-2. The blocked stage is `push`. Before the checkpoint, the paths that can produce this stage are mainly push-target resolution (`_resolve_push_url` → `ensure_fork`) and remote ref lookups; the latter records stderr as `GitOperationError.detail` in the event. This `run_blocked` detail is empty and was replaced by the generic message, which matches an `ensure_fork` failure (a `GitOperationError` without stderr).
-3. When `ensure_fork` fails, `_prepare_workspace` first writes `push fork preparation failed (HTTP ...)` through `mark_blocked(message=str(exc))`; the job layer then marks the same run blocked again and overwrites `error_message` and `push_error` with `RunBlocked("run branch publication failed")`. `RunBlocked.detail` takes `exc.detail`, which is None for provider failures, so the event also keeps only the generic message. The exact HTTP status (401/403/404/429/5xx) or network error is therefore lost.
+2. The blocked stage is `push`. Before the checkpoint, the paths that can produce this stage are mainly push-target resolution (`_resolve_push_url` → `ensure_fork`) and remote ref lookups; the latter records stderr as `GitOperationError.detail` in the event. This `run_blocked` detail is empty and the event falls back to `str(error)`, leaving the generic message, which matches an `ensure_fork` failure (a `GitOperationError` without stderr).
+3. When `ensure_fork` fails, `_prepare_workspace` first writes `push fork preparation failed (HTTP ...)` through `mark_blocked(message=str(exc))`; the job layer then marks the same run blocked again and overwrites `error_message` and `push_error` with `RunBlocked("run branch publication failed")`. `RunBlocked.detail` takes `exc.detail`, which is None for provider failures, so the event falls back to `str(error)` and also keeps only the generic message. The exact HTTP status (401/403/404/429/5xx) or network error is therefore lost.
 4. Candidate causes: an expired or revoked PAT (401), permission or rate limiting (403/429), an abnormal fork lookup (404/5xx), or a one-off network failure while `ensure_fork` used the direct `httpx` client (the provider API does not go through `HE_GIT_PROXY`; only git subprocesses do). The deployment restart came 15 seconds after the failure and cannot explain it; `inject-config.py` only rewrites `.env` and does not change the token of the running process, and there is no evidence that this deployment changed the PAT. The available data cannot decide among 401/403/429/network because step 3 discarded the evidence.
-5. There is no automatic retry after the failure: `retryAttempts=0`, `nextRetryAt=null`; `classify_git_failure` always returns blocked for `stage=push`, and the `RunBlocked` raised by `prepare` sets no backoff. A transient provider or network failure therefore leaves the run blocked forever and requires a manual retry.
+5. There is no automatic retry after the failure: `retryAttempts=0`, `nextRetryAt=null`. Automatic retry is driven by `EvolutionBlockedSweeper`, which only scans `blocked_stage=push` runs with a non-null `next_retry_at`; `classify_git_failure` always returns blocked for `stage=push`, and the `RunBlocked` raised by `_prepare_workspace` sets no `next_retry_at`, so even a transient failure is not picked up and requires a manual retry.
 
 ### Why this needs its own issue
 
@@ -53,14 +53,14 @@ On 2026-12-04 at 10:29:58 (+08), run `01M8ZE64EW3R0KTTQ490VWREQ4` started in the
 ## Goals
 
 - Retain the original push-stage cause: the HTTP status, provider error class or git stderr must reach the run's `error_message`, `push_error`, event `error.detail`, run detail and log panel, and must not be overwritten by the generic message.
-- Separate retryable from terminal failures: network errors, 429 and 5xx retry automatically with the existing backoff; 401/403/404 stay blocked with actionable text (for example, an expired PAT or missing permission).
+- Separate retryable from terminal failures: network errors, 429, 5xx and retryable git transport failures retry automatically with the existing backoff; 401/403/404 stay blocked with actionable text (for example, an expired PAT or missing permission).
 - Let the run detail answer whether the failure was in fork preparation, ref lookup or `git push`, and show the next automatic retry time.
 - Pin the error propagation chain with tests so a later change cannot drop the detail again at the job boundary.
 
 ## Design authority
 
 - [07 §5.6 single-round execution](../../../plans/fullstack-design/07-backend-implementation.md#56-单轮执行candidate--push--提交评测fullevolutionengineadvance_one_round): push semantics and failure classification across prepare/candidate/final.
-- [07 §5.8.1 blocked retry policy](../../../plans/fullstack-design/07-backend-implementation.md#581-阻塞重试策略): existing blocked/retry semantics; this issue adds transient push-target failures on top.
+- [07 §5.8.1 blocked retry policy](../../../plans/fullstack-design/07-backend-implementation.md#581-阻塞重试策略): existing blocked/retry semantics; this issue adds backoff for retryable push-stage failures on top.
 - [06 §5.7 evolution_run_events](../../../plans/fullstack-design/06-database-design.md#57-evolution_run_events--执行过程与异常追加): persistence rules for `run_blocked` and `error_detail`.
 - [04 §3 layering and directories](../../../plans/fullstack-design/04-backend-architecture.md#3-分层与目录): provider errors stay in third_party_api and the state machine stays in service.
 - [docs/git-workspace.en.md](../../../docs/git-workspace.en.md): current workspace, push remote and credential strategy.
@@ -77,7 +77,7 @@ On 2026-12-04 at 10:29:58 (+08), run `01M8ZE64EW3R0KTTQ490VWREQ4` started in the
 
 ### 2. Retry classification and backoff
 
-- When `ensure_fork`'s `GitPushProviderError.status_code` is `None` (network) or `{429, 500, 502, 503, 504}`, `_prepare_workspace` sets `next_retry_at` on `RunBlocked` (reusing `backoff.next_retry_delay`) so the existing retry/job machinery retries automatically; 401/403/404 still go straight to blocked and are not retried.
+- When `GitOperationError.retryable` is true, `_prepare_workspace` sets `RunBlocked.next_retry_at` from `backoff.next_retry_at(now, run.retry_attempts)`; this covers provider network/429/5xx (`ensure_fork`'s `GitPushProviderError.status_code` is `None` or `{429, 500, 502, 503, 504}`) and retryable git transport failures. The blocked sweeper retries on the existing 1/5/15-minute ladder; 401/403/404 still go straight to blocked and get no backoff.
 - Retries reuse the existing `evolution_retry` and job-lease semantics without a new scheduler; the prepare checkpoint preserves completed session/potential/attribution/cluster results.
 
 ### 3. Observability and UI
@@ -94,7 +94,7 @@ On 2026-12-04 at 10:29:58 (+08), run `01M8ZE64EW3R0KTTQ490VWREQ4` started in the
 ## Implementation steps
 
 1. Propagate detail through the push branch of `RunBlocked`, adjust `_prepare_workspace` and the job layer's `record_blocked`, and add unit tests asserting "a generic message must not overwrite the detail".
-2. Add the retryable set and `next_retry_at` to the `ensure_fork` failure classification, reuse `backoff.next_retry_delay`, and cover network/429/5xx versus 401/403 branches with tests.
+2. Add `next_retry_at` to `_prepare_workspace`'s push failure classification (reusing `backoff.next_retry_at`), cover provider network/429/5xx and git transport failures through `GitOperationError.retryable`, and add tests for the 401/403 and retryable branches.
 3. Adjust the run detail and log panel rendering and add front-end unit tests; confirm both `pushError` and `nextRetryAt` render.
 4. Update the docs and the Agent Note, including PAT-expiry troubleshooting.
 5. Reproduce 401/403/429/network failures with a local fake provider and assert the API, event and UI outputs.
@@ -126,7 +126,7 @@ pnpm lint:docs
 ## Acceptance
 
 - On a push-stage failure, the run's `error_message`, `push_error`, event `error.detail` and UI show the same specific cause, including at least the provider status or the key git stderr information.
-- 401/403/404 are not retried automatically and show actionable "update the token / permissions" guidance; network, 429 and 5xx retry with backoff instead of staying blocked forever.
+- 401/403/404 are not retried automatically and show actionable "update the token / permissions" guidance; network, 429, 5xx and retryable git transport failures retry with backoff instead of staying blocked forever.
 - Retries do not repeat completed stages; the prepare checkpoint preserves session/potential/attribution/cluster results.
 - New tests cover error propagation, backoff classification and UI display; the docs and Agent Note land in the same PR.
 

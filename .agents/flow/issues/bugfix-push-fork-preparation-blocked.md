@@ -32,18 +32,18 @@ github:
 
 - run：`status=blocked`、`blockedStage=push`、`pushStatus=failed`、`retryAttempts=0`、`nextRetryAt=null`；`error={stage:push, message:run branch publication failed, at:2026-12-04T10:41:34+08:00}`。`workspace` 的 `repoPath`、`branchName`、`workspacePath` 全为 null。
 - prepare job：`01M8ZE64EVKN6ADF35QDBY5EV1`，`attempt=1`、`maxAttempts=3`，10:29:59 开始、10:41:34 结束，`status=failed`，`error` 也是通用文案。
-- 事件：共 11 条；10:41:33 记录 `clusters_created`（1 个簇），10:41:34 直接记录 `run_blocked`；没有 `workspace_prepared`，`run_blocked` 的 `error.detail` 同样被替换为通用文案。
+- 事件：共 11 条；10:41:33 记录 `clusters_created`（1 个簇），10:41:34 直接记录 `run_blocked`；没有 `workspace_prepared`，`run_blocked` 的 `error.detail` 同样只剩通用文案。
 - 远端：fork `ZTGolem/openspec-cn-snapshots` 的最后 push 时间是 `2026-12-04T02:19:51Z`（10:19:51 +08，属于上一 run）；fork 与上游都没有 `evo/20261204-01M8ZE64EW3R0KTTQ490VWREQ4` 分支。`git push` 没有到达远端。
 - 部署：Deploy run `47253110678` 于 02:38:09Z 开始；02:40:54Z Git 出网代理就绪；02:41:19–02:41:28Z 注入 `.env`；02:41:28–02:41:49Z 执行 release；02:41:49Z 重启 `harness-api`；02:41:50Z 健康检查。本 run 失败于 02:41:34Z，比重启早 15 秒。
-- 同一发布窗口还影响另一个 run：`01M8ZE9F3MVTQ0H9B8EXF3S4RJ`（10:31:48 创建）在 10:41:50 以 `attribution failed` 进入 blocked，时间与重启同秒。那是发布重启取消在跑归因调用的结果，与本 run 的 fork 准备失败不是同一失败点。
+- 同一发布窗口还影响另一个 run：`01M8ZE9F3MVTQ0H9B8EXF3S4RJ`（10:31:48 创建）在 10:41:50 以 `attribution failed` 进入 blocked，时间与重启同秒，指向发布重启导致在跑归因调用失败；这与本 run 的 fork 准备失败不是同一失败点。
 
 ### 根因分析
 
 1. run 不是挂在 `git push` 上。`prepare_with_checkpoint` 在推送前先写 workspace checkpoint（`branch_name`、`workspace_path`、`push_repo_url` 等）；失败时这些列仍为 null，异常发生在 checkpoint 之前。
-2. blocked 阶段是 `push`。checkpoint 之前能产生该阶段的路径主要是 push 目标解析（`_resolve_push_url` → `ensure_fork`）与远端 ref 查询；后者会把 stderr 作为 `GitOperationError.detail` 写进事件。本次 `run_blocked` 的 detail 为空并被替换为通用消息，和 `ensure_fork` 失败（`GitOperationError` 不带 stderr）一致。
-3. `ensure_fork` 失败时，`_prepare_workspace` 先以 `mark_blocked(message=str(exc))` 写入 `push fork preparation failed (HTTP ...)`；随后 job 层把同一个 run 再次 `mark_blocked`，用 `RunBlocked("run branch publication failed")` 覆盖 `error_message` 与 `push_error`。`RunBlocked.detail` 取 `exc.detail`，而 provider 失败时为 None，事件里也只剩通用文案。精确的 HTTP 状态（401/403/404/429/5xx）或网络错误因此丢失。
+2. blocked 阶段是 `push`。checkpoint 之前能产生该阶段的路径主要是 push 目标解析（`_resolve_push_url` → `ensure_fork`）与远端 ref 查询；后者会把 stderr 作为 `GitOperationError.detail` 写进事件。本次 `run_blocked` 的 detail 为空，事件按 `str(error)` 回退成通用消息，和 `ensure_fork` 失败（`GitOperationError` 不带 stderr）一致。
+3. `ensure_fork` 失败时，`_prepare_workspace` 先以 `mark_blocked(message=str(exc))` 写入 `push fork preparation failed (HTTP ...)`；随后 job 层把同一个 run 再次 `mark_blocked`，用 `RunBlocked("run branch publication failed")` 覆盖 `error_message` 与 `push_error`。`RunBlocked.detail` 取 `exc.detail`，而 provider 失败时为 None，事件按 `str(error)` 回退，也只剩通用文案。精确的 HTTP 状态（401/403/404/429/5xx）或网络错误因此丢失。
 4. 候选原因：PAT 过期或被撤销（401）、权限或限流（403/429）、fork 查询异常（404/5xx），或 `ensure_fork` 走直连 `httpx` 时的一次网络失败（provider API 不经 `HE_GIT_PROXY`，只有 git 子进程经代理）。发布重启晚于失败 15 秒，不能解释本次失败；`inject-config.py` 只改 `.env`，不会改变运行中进程的 token，也没有证据表明本次发布修改了 PAT。现有数据无法在 401/403/429/网络之间定案，因为第 3 步把证据覆盖掉了。
-5. 失败后没有自动重试：`retryAttempts=0`、`nextRetryAt=null`；`classify_git_failure` 对 `stage=push` 一律返回 blocked，`prepare` 的 `RunBlocked` 也没有设置退避时间。一次瞬时的 provider/网络失败会让 run 永久停在 blocked，只能人工重试。
+5. 失败后没有自动重试：`retryAttempts=0`、`nextRetryAt=null`。自动重试由 `EvolutionBlockedSweeper` 驱动，只扫描 `blocked_stage=push` 且 `next_retry_at` 非空的 run；`classify_git_failure` 对 `stage=push` 一律返回 blocked，`_prepare_workspace` 的 `RunBlocked` 没有设置 `next_retry_at`，所以本次即使属于瞬时失败也不会被扫到，只能人工重试。
 
 ### 为什么需要独立 issue
 
@@ -53,14 +53,14 @@ github:
 ## 目标
 
 - 保留 push 阶段失败的原始原因：HTTP 状态、provider 错误类别或 git stderr 必须进入 run 的 `error_message`、`push_error`、事件 `error.detail` 与 run 详情/日志，不再被通用文案覆盖。
-- 区分可重试与不可重试：网络错误、429、5xx 按现有退避自动重试；401/403/404 保持 blocked 并给出可操作文案（例如 PAT 过期或无权限）。
+- 区分可重试与不可重试：网络错误、429、5xx 与可重试的 git 传输失败按现有退避自动重试；401/403/404 保持 blocked 并给出可操作文案（例如 PAT 过期或无权限）。
 - 让 run 详情能直接回答「失败在 fork 准备、ref 查询还是 git push」，并显示下一次自动重试时间。
 - 用测试固定错误传播链，避免后续在 job 边界再次丢失 detail。
 
 ## 设计依据
 
 - [07 §5.6 单轮执行](../../../plans/fullstack-design/07-backend-implementation.md#56-单轮执行candidate--push--提交评测fullevolutionengineadvance_one_round)：prepare/candidate/final 的 push 语义与失败分类。
-- [07 §5.8.1 阻塞重试策略](../../../plans/fullstack-design/07-backend-implementation.md#581-阻塞重试策略)：blocked/retry 的既有语义；本 issue 在其上补 push 目标的瞬时失败。
+- [07 §5.8.1 阻塞重试策略](../../../plans/fullstack-design/07-backend-implementation.md#581-阻塞重试策略)：blocked/retry 的既有语义；本 issue 在其上补 push 阶段可重试失败的退避。
 - [06 §5.7 evolution_run_events](../../../plans/fullstack-design/06-database-design.md#57-evolution_run_events--执行过程与异常追加)：`run_blocked` 与 `error_detail` 的落库口径。
 - [04 §3 分层与目录](../../../plans/fullstack-design/04-backend-architecture.md#3-分层与目录)：provider 错误留在 third_party_api，状态机留在 service。
 - [docs/git-workspace.md](../../../docs/git-workspace.md)：工作区、push remote 与凭据策略现状。
@@ -77,7 +77,7 @@ github:
 
 ### 2. 可重试分类与退避
 
-- `ensure_fork` 的 `GitPushProviderError.status_code` 为 `None`（网络）或 `{429, 500, 502, 503, 504}` 时，`_prepare_workspace` 在 `RunBlocked` 上设置 `next_retry_at`（复用 `backoff.next_retry_delay`），交由既有 retry/job 机制自动重试；401/403/404 仍直接 blocked，不自动重试。
+- `_prepare_workspace` 在 `GitOperationError.retryable` 为真时，以 `backoff.next_retry_at(now, run.retry_attempts)` 设置 `RunBlocked.next_retry_at`；这覆盖 provider 网络/429/5xx（`ensure_fork` 的 `GitPushProviderError.status_code` 为 `None` 或 `{429, 500, 502, 503, 504}`）以及可重试的 git 传输失败。blocked sweeper 按既有 1/5/15 分钟阶梯自动重试；401/403/404 仍直接 blocked，不设置退避。
 - 重试沿用现有 `evolution_retry` 与 job 租约语义，不新增调度器；prepare 的 checkpoint 保留已完成的 session/potential/attribution/cluster 结果。
 
 ### 3. 可观测与 UI
@@ -94,7 +94,7 @@ github:
 ## 实施步骤
 
 1. 给 `RunBlocked` 的 push 分支补 detail 传播，调整 `_prepare_workspace` 与 job 层的 `record_blocked`，补单测覆盖「通用文案不得覆盖 detail」。
-2. 在 `ensure_fork` 失败的分类上补可重试集合与 `next_retry_at`，复用 `backoff.next_retry_delay`，补网络/429/5xx 与 401/403 的分支测试。
+2. 在 `_prepare_workspace` 的 push 失败分类上补 `next_retry_at`（复用 `backoff.next_retry_at`），并通过 `GitOperationError.retryable` 覆盖 provider 网络/429/5xx 与 git 传输失败，补 401/403 与可重试分支的测试。
 3. 调整 run 详情与日志面板的展示，补前端单测；确认 `pushError` 与 `nextRetryAt` 都能渲染。
 4. 更新文档与 Agent Note，补齐 PAT 过期排障步骤。
 5. 用本地 fake provider 复现 401/403/429/网络四类失败，断言 API、事件与 UI 的输出。
@@ -126,7 +126,7 @@ pnpm lint:docs
 ## 验收标准
 
 - push 阶段失败时，run 的 `error_message`、`push_error`、事件 `error.detail` 与 UI 展示同一份具体原因，至少包含 provider 状态或 git stderr 的关键信息。
-- 401/403/404 不会被自动重试，并给出「更新 token / 权限」的可操作提示；网络、429、5xx 会按退避自动重试，不再永久停在 blocked。
+- 401/403/404 不会被自动重试，并给出「更新 token / 权限」的可操作提示；网络、429、5xx 与可重试 git 传输失败会按退避自动重试，不再永久停在 blocked。
 - 重试不重复已完成阶段，prepare 的 checkpoint 保留 session/potential/attribution/cluster 结果。
 - 新增测试覆盖错误传播、退避分类与 UI 展示；文档与 Agent Note 同 PR 落地。
 
