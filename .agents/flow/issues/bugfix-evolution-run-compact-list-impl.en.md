@@ -4,7 +4,7 @@ English | [中文](bugfix-evolution-run-compact-list-impl.md)
 
 ```yaml flow
 kind: issue
-id: bugfix-107
+id: bugfix-108
 milestone: bugfix
 depends:
   - bugfix-103
