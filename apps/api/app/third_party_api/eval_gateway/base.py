@@ -139,9 +139,9 @@ class BaseEvalGateway(ABC):
                 json=dict(json_body) if json_body is not None else None,
                 headers=dict(headers),
             )
-        except httpx.HTTPError:
+        except httpx.HTTPError as exc:
             raise EvalGatewayError(
-                f"evaluation platform {context} request failed",
+                f"evaluation platform {context} request failed: {type(exc).__name__}",
                 retryable=True,
             ) from None
         if response.status_code >= 400:

@@ -8,7 +8,7 @@ import asyncio
 import logging
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from app.db.crud.evolution import EvolutionRepository
 from app.db.models.evolution import (
@@ -168,6 +168,8 @@ class EvolutionEvalSubmitter:
             "ref": round_.candidate_ref,
             "commit": round_.candidate_commit,
         }
+        if submission.launch_id is not None:
+            payload["launchId"] = submission.launch_id
         if submission.warnings:
             payload["warnings"] = list(submission.warnings)
         if previous_external_id is not None:
@@ -345,6 +347,8 @@ class EvolutionEvalSubmitter:
             "commit": commit,
             "ref": ref,
         }
+        if submission.launch_id is not None:
+            payload["launchId"] = submission.launch_id
         if submission.warnings:
             payload["warnings"] = list(submission.warnings)
         await self._record(
@@ -634,6 +638,15 @@ class EvolutionEvalPoller:
             )
             if status.status not in {"queued", "running", "completed", "failed", "timeout"}:
                 raise ValueError(f"unknown evaluation status: {status.status}")
+            if (
+                status.resolved_eval_id is not None
+                and status.resolved_eval_id != round_.eval_external_id
+            ):
+                round_ = await self._runs.promote_round_eval_external_id(
+                    round_.id,
+                    launch_id=round_.eval_external_id,
+                    run_id=status.resolved_eval_id,
+                )
         except Exception as exc:
             if await self._defer_retryable(run, round_, exc, current):
                 return True
@@ -675,9 +688,10 @@ class EvolutionEvalPoller:
             )
             return True
         if status.status == "completed":
+            round_external_id = cast(str, round_.eval_external_id)
             try:
                 result = await self._gateway_for_run(run).get_result(
-                    round_.eval_external_id,
+                    round_external_id,
                 )
                 result_payload = sanitize_value(result.to_payload())
                 if not isinstance(result_payload, Mapping):
@@ -749,6 +763,15 @@ class EvolutionEvalPoller:
             )
             if status.status not in {"queued", "running", "completed", "failed", "timeout"}:
                 raise ValueError(f"unknown evaluation status: {status.status}")
+            if (
+                status.resolved_eval_id is not None
+                and status.resolved_eval_id != evaluation.eval_external_id
+            ):
+                evaluation = await self._runs.promote_run_eval_external_id(
+                    evaluation.id,
+                    launch_id=evaluation.eval_external_id,
+                    run_id=status.resolved_eval_id,
+                )
         except Exception as exc:
             if await self._defer_run_retryable(run, evaluation, exc, current):
                 return True
@@ -790,9 +813,10 @@ class EvolutionEvalPoller:
             )
             return True
         if status.status == "completed":
+            evaluation_external_id = cast(str, evaluation.eval_external_id)
             try:
                 measurement = await self._gateway_for_run(run).get_result(
-                    evaluation.eval_external_id,
+                    evaluation_external_id,
                 )
                 result_payload = sanitize_value(measurement.to_payload())
                 if not isinstance(result_payload, Mapping):
