@@ -470,7 +470,7 @@ class AttributionRepository:
         """
         p = probe_reports.c
         case = bad_case_analysis.c.bad_case_id
-        best: dict[str, tuple[datetime, str, str, str]] = {}
+        best: dict[str, tuple[float, str, str, str]] = {}
         async with self._database.session() as session:
             for chunk in _chunks(cases):
                 statement = (
@@ -499,8 +499,9 @@ class AttributionRepository:
                     statement = statement.where(p.member_id == member_id)
                 for key, probe, skill, conclusion, recency in await session.execute(statement):
                     key_str = str(key)
+                    recency_value = cast(datetime | None, recency)
                     candidate = (
-                        cast(datetime, recency),
+                        recency_value.timestamp() if recency_value is not None else float("-inf"),
                         str(probe),
                         str(skill or "历史报告 · Skill 未记录"),
                         str(conclusion),
