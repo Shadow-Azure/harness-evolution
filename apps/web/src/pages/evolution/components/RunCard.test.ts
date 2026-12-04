@@ -439,6 +439,41 @@ describe("RunCard", () => {
     expect(wrapper.text()).not.toContain("终评数据暂不可用");
   });
 
+  it("renders every frozen member chip for a multi-member run", () => {
+    const wrapper = mount(RunCard, {
+      props: {
+        wid: "ws-test",
+        workspaceName: "测试空间",
+        run: run({
+          targets: [
+            {
+              type: "agent",
+              name: "code-generator",
+              version: "v2.0.0",
+              subDir: "agents/code-generator",
+              matchByName: false,
+              memberId: "member-code-generator",
+            },
+            {
+              type: "skill",
+              name: "codespec-subagent-driven-development",
+              version: "v2.0.0",
+              subDir: "skills/codespec",
+              matchByName: false,
+              memberId: "member-codespec",
+            },
+          ],
+        }),
+      },
+    });
+
+    const chips = wrapper.findAll(".chip.kind").map((chip) => chip.text());
+    expect(chips).toEqual([
+      "agent:code-generator@v2.0.0",
+      "skill:codespec-subagent-driven-development@v2.0.0",
+    ]);
+  });
+
   it("keeps the error tooltip button from opening the detail", async () => {
     const wrapper = mount(RunCard, {
       props: {

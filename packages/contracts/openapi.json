@@ -606,6 +606,20 @@
             ],
             "title": "Memberid"
           },
+          "members": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AttributionMemberRef"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Members"
+          },
           "modelConfigFingerprint": {
             "maxLength": 128,
             "minLength": 1,
@@ -622,6 +636,15 @@
             "maxLength": 16,
             "minLength": 1,
             "title": "Policyversion",
+            "type": "string"
+          },
+          "scope": {
+            "default": "member",
+            "enum": [
+              "member",
+              "object"
+            ],
+            "title": "Scope",
             "type": "string"
           },
           "skill": {
@@ -937,6 +960,16 @@
             "title": "Nontarget",
             "type": "integer"
           },
+          "objectLevelAttributed": {
+            "default": 0,
+            "title": "Objectlevelattributed",
+            "type": "integer"
+          },
+          "objectLevelSkipped": {
+            "default": 0,
+            "title": "Objectlevelskipped",
+            "type": "integer"
+          },
           "p95LatencyMs": {
             "default": 0.0,
             "title": "P95Latencyms",
@@ -1098,6 +1131,81 @@
           "finishedAt"
         ],
         "title": "AttributionJobView",
+        "type": "object"
+      },
+      "AttributionMemberRef": {
+        "additionalProperties": false,
+        "description": "One frozen member identity supplied to an object-scope attribution.",
+        "properties": {
+          "memberId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
+          "objectName": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Objectname",
+            "type": "string"
+          },
+          "objectRevision": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objectrevision"
+          },
+          "objectType": {
+            "enum": [
+              "skill",
+              "agent",
+              "knowledge"
+            ],
+            "title": "Objecttype",
+            "type": "string"
+          },
+          "objectVersion": {
+            "anyOf": [
+              {
+                "maxLength": 96,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objectversion"
+          },
+          "subDir": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subdir"
+          }
+        },
+        "required": [
+          "objectType",
+          "objectName"
+        ],
+        "title": "AttributionMemberRef",
         "type": "object"
       },
       "AttributionPage": {
@@ -1621,6 +1729,15 @@
           },
           "target": {
             "$ref": "#/components/schemas/AttributionTargetRef"
+          },
+          "targetScope": {
+            "default": "member",
+            "enum": [
+              "member",
+              "object"
+            ],
+            "title": "Targetscope",
+            "type": "string"
           },
           "warnings": {
             "items": {
@@ -9704,6 +9821,16 @@
           "objectLevel": {
             "default": 0,
             "title": "Objectlevel",
+            "type": "integer"
+          },
+          "objectLevelAttributed": {
+            "default": 0,
+            "title": "Objectlevelattributed",
+            "type": "integer"
+          },
+          "objectLevelSkipped": {
+            "default": 0,
+            "title": "Objectlevelskipped",
             "type": "integer"
           },
           "potential": {

@@ -210,6 +210,8 @@ class StepAttributionSummary(IdentityModel):
     fresh: int = 0
     non_target: int = 0
     object_level: int = 0
+    object_level_attributed: int = 0
+    object_level_skipped: int = 0
 
 
 class StepAttributionRow(IdentityModel):
@@ -818,6 +820,12 @@ class EvolutionStageService:
                     fresh=fresh,
                     non_target=non_target,
                     object_level=sum(1 for row in rows if row.object_level),
+                    object_level_attributed=sum(
+                        1 for row in rows if row.object_level and row.attribution_id
+                    ),
+                    object_level_skipped=sum(
+                        1 for row in rows if row.object_level and not row.attribution_id
+                    ),
                 ),
                 rows=rows,
             ),
@@ -1164,6 +1172,27 @@ def _candidate_description(facts: _RunFacts, candidate: EvolutionRunCandidateRec
     )
 
 
+def _report_scope(record: AttributionRecord) -> str | None:
+    """Return the explicit scope marker a report was written with, if any."""
+    manifest = record.execution_manifest or {}
+    scope = manifest.get("scope")
+    if scope in {"member", "object"}:
+        return str(scope)
+    payload = record.report_payload or {}
+    for key in ("targetScope", "target_scope"):
+        value = payload.get(key)
+        if value in {"member", "object"}:
+            return str(value)
+    return None
+
+
+def _is_object_level_report(facts: _RunFacts, record: AttributionRecord) -> bool:
+    """Whether one report is an explicit evolution-object level conclusion."""
+    if len(facts.run.targets) <= 1 or record.member_id is not None:
+        return False
+    return _report_scope(record) == "object"
+
+
 def _v2_attribution_rows(
     facts: _RunFacts, reports: dict[str, AttributionRecord] | None = None
 ) -> list[StepAttributionRow]:
@@ -1214,13 +1243,14 @@ def _v2_attribution_rows(
             if record.attribute_type in _CLUSTER_TYPES
             else None
         )
+        object_level = _is_object_level_report(facts, record)
         rows.append(
             StepAttributionRow(
                 bad_case_id=candidate.bad_case_id,
                 session_id=candidate.session_id,
                 attribution_id=record.probe_id,
                 report_revision=revision_of(asdict(record)),
-                object_name=record.probe_object,
+                object_name=None if object_level else record.probe_object,
                 object_version=record.object_version,
                 skill_key=record.attribution_skill_name,
                 category=category,
@@ -1228,16 +1258,20 @@ def _v2_attribution_rows(
                 description=record.probe_description,
                 source="cached" if candidate.is_cached else "fresh",
                 confidence=record.confidence,
-                member_id=record.member_id,
+                member_id=None if object_level else record.member_id,
                 # Historical reports can predate the member backfill; keep their
                 # probe object name and category instead of turning them into
                 # object-level skipped rows.
                 member_name=(
-                    member_names.get(record.member_id)
-                    if record.member_id
-                    else (record.probe_object or candidate.object_name)
+                    None
+                    if object_level
+                    else (
+                        member_names.get(record.member_id)
+                        if record.member_id
+                        else (record.probe_object or candidate.object_name)
+                    )
                 ),
-                object_level=False,
+                object_level=object_level,
                 case_object_name=candidate.object_name,
             ),
         )
@@ -1299,11 +1333,18 @@ def _cluster_cases(facts: _RunFacts, cluster_id: str) -> list[StepClusterCase]:
         record = reports.get(candidate.bad_case_id)
         member_id = record.member_id if record is not None else candidate.member_id
         member_name = member_names.get(member_id) if member_id else None
-        object_level = record is None and member_id is None
-        if record is not None and member_name is None:
+        object_level = (
+            _is_object_level_report(facts, record)
+            if record is not None
+            else (member_id is None and len(facts.run.targets) > 1)
+        )
+        if record is not None and not object_level and member_name is None:
             # Pre-backfill reports keep their probe object name; they are not
-            # object-level skips just because member_id is null.
+            # object-level conclusions just because member_id is null.
             member_name = record.probe_object or candidate.object_name
+        if object_level:
+            member_id = None
+            member_name = None
         if record is None and member_id is None:
             fallback_id, fallback_name = _single_member_fallback(facts)
             if fallback_name is not None:

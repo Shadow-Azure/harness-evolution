@@ -106,6 +106,7 @@ from app.service.evolution.attribution_jobs import (
     ATTRIBUTION_JOB_KIND,
     AttributionJobService,
 )
+from app.service.evolution.attribution_repair import AttributionRepairService
 from app.service.evolution.attribution_skill_packages import (
     DEFAULT_PACKAGE_ID,
     AttributionSkillPackageService,
@@ -506,6 +507,12 @@ def create_app(
         attribution_repository,
         attribution_runner,
     )
+    attribution_repair = AttributionRepairService(
+        evolution_repository,
+        run_candidate_repository,
+        attribution_repository,
+        attribution_runner,
+    )
     evolution_stages = EvolutionStageService(
         evolution_repository,
         probe_query_repository,
@@ -842,6 +849,7 @@ def create_app(
     app.state.attribution_skills = attribution_skills
     app.state.attribution_skill_packages = attribution_skill_packages
     app.state.attribution_jobs = attribution_jobs
+    app.state.attribution_repair = attribution_repair
     app.state.target_version_resolver = resolver
     app.state.potential_preview = potential_preview
     app.state.evolution_runs = evolution_runs

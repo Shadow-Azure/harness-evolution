@@ -38,7 +38,11 @@ from app.service.evolution.attribution import (
     InputPreparer,
     resolve_attribution_engine,
 )
-from app.service.evolution.attribution_contracts import AttributionConclusion, canonical_json_hash
+from app.service.evolution.attribution_contracts import (
+    AttributionConclusion,
+    AttributionMemberRef,
+    canonical_json_hash,
+)
 from app.service.evolution.attribution_inputs import CaseInputArchive, disk_id
 from app.service.evolution.attribution_skill_packages import (
     AttributionSkillPackage,
@@ -467,6 +471,19 @@ class LocalAttribution:
             "type": item.probe_type,
             "version": item.selected_version,
             "revision": item.object_version,
+            "scope": item.scope,
+            "objectId": item.evolution_object_id,
+            "objectLabel": item.object_label,
+            "members": [
+                {
+                    "type": member.object_type,
+                    "name": member.object_name,
+                    "version": member.object_version,
+                    "revision": member.object_revision,
+                    "subDir": member.sub_dir,
+                }
+                for member in item.object_members
+            ],
         }
         prompt = await self._target_prompt(item)
         safe_input = sanitize_value(
@@ -486,7 +503,74 @@ class LocalAttribution:
         }
         return replace(item, local_input=data, local_input_hash=canonical_json_hash(data))
 
+    async def _object_prompt(self, item: AttributionInput) -> str:
+        """Compose one prompt carrying every frozen member definition."""
+        root = self.root(item.workspace_id) / "attribute_source"
+        dest = root / item.definition_key / "definition.md"
+        if dest.is_file():
+            return dest.read_text()
+        sections: list[str] = []
+        for member in item.object_members:
+            ref = item.source_commit or item.selected_version.removeprefix("tag:")
+            body = await self._definition_body(
+                repo_url=item.repo_url,
+                object_type=member.object_type,
+                sub_dir=member.sub_dir or "",
+                ref=ref,
+                object_version=member.object_revision or member.object_version,
+            )
+            sections.append(
+                "\n".join(
+                    (
+                        f"## {member.object_type}:{member.object_name}@{member.object_version or 'unknown'}",  # noqa: E501
+                        f"- 子目录：{member.sub_dir or '—'}",  # noqa: RUF001
+                        f"- 定义修订：{member.object_revision or '—'}",  # noqa: RUF001
+                        "",
+                        body,
+                    ),
+                ),
+            )
+        text = "\n\n".join(sections)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as f:
+            f.write(text.encode())
+        os.replace(f.name, dest)
+        return text
+
+    async def _definition_body(
+        self,
+        *,
+        repo_url: str,
+        object_type: str,
+        sub_dir: str,
+        ref: str,
+        object_version: str | None,
+    ) -> str:
+        """Read one member definition without trusting a stale cached copy."""
+        for filename in TARGET_FILE_NAMES.get(object_type, ()):
+            try:
+                body = await self.source.read_file(
+                    repo_url=repo_url,
+                    sub_dir=sub_dir,
+                    ref=ref,
+                    file_name=filename,
+                )
+            except GitContentUnavailable as exc:
+                if exc.reason == "file_not_found":
+                    continue
+                raise
+            if (
+                object_version
+                and object_version.startswith("digest:")
+                and (definition_file_hash(body) != object_version.removeprefix("digest:"))
+            ):
+                raise ValueError("target definition changed since launch")
+            return body
+        raise ValueError("target definition unavailable for attribution")
+
     async def _target_prompt(self, item: AttributionInput) -> str:
+        if item.scope == "object":
+            return await self._object_prompt(item)
         # Content-addressed definitions can also be provisioned by the intranet importer.
         root = self.root(item.workspace_id) / "attribute_source"
         if item.definition is not None:
@@ -682,6 +766,7 @@ class LocalAttribution:
         warnings = ["CONFIDENCE_NOT_REPORTED"]
         if "conclusion" not in report:
             warnings.append("LEGACY_REPORT_MISSING_CONCLUSION")
+        member = _report_member(item, report)
         return AttributionResult(
             conclusion=conclusion,
             category=cast(AttributionCategory, category) if conclusion == "attributed" else None,
@@ -693,7 +778,31 @@ class LocalAttribution:
             token_count=tokens,
             canonical_report=report,
             warnings=tuple(warnings),
+            probe_type=member.object_type if member is not None else None,
+            probe_object=member.object_name if member is not None else None,
+            object_version=(
+                (member.object_revision or member.object_version) if member is not None else None
+            ),
+            member_id=member.member_id if member is not None else None,
+            scope="member" if member is not None else item.scope,
         )
+
+
+def _report_member(
+    item: AttributionInput, report: Mapping[str, Any]
+) -> AttributionMemberRef | None:
+    """Map a report's identified causal object to one frozen member if it matches."""
+    name = report.get("probe_object")
+    if not isinstance(name, str) or not name:
+        return None
+    probe_type = report.get("probe_type")
+    for member in item.object_members:
+        if member.object_name != name:
+            continue
+        if isinstance(probe_type, str) and probe_type and probe_type != member.object_type:
+            continue
+        return member
+    return None
 
 
 def _write_log(history: Path, record: Mapping[str, Any], latest: Path | None = None) -> None:

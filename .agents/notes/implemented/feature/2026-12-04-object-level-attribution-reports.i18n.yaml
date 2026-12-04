@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/notes/implemented/feature/2026-12-04-object-level-attribution-reports.md
+2026-12-04-object-level-attribution-reports.md: 101ff606e87bd3a58e8c894d6e54860376a2c40a
+2026-12-04-object-level-attribution-reports.en.md: 1724c86cb8b5fd3bf1246882f1f4d96e52b68876

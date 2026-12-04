@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 from datetime import date
@@ -17,6 +18,7 @@ from app.db.crud.attributions import (
     AttributionRepository,
     CandidateWrite,
     EvolutionRunCandidateRepository,
+    attribution_cache_key,
 )
 from app.db.crud.evolution import EvolutionRepository
 from app.db.factory import create_database
@@ -24,7 +26,7 @@ from app.db.migrate import upgrade_database
 from app.db.models.domain import bad_case_analysis
 from app.db.models.evolution import EvolutionRunCandidateRecord, EvolutionRunRecord
 from app.service.evolution.attribution import (
-    OBJECT_LEVEL_UNATTRIBUTED,
+    OBJECT_LEVEL_ATTRIBUTION_FAILED,
     AttributionInput,
     AttributionResult,
     AttributionRunner,
@@ -35,6 +37,11 @@ from app.service.evolution.attribution import (
 )
 from app.service.evolution.attribution import (
     _member_target as resolve_member_target,
+)
+from app.service.evolution.attribution_contracts import (
+    AttributionMemberRef,
+    canonical_json_hash,
+    default_execution_manifest,
 )
 from app.service.evolution.potential import PotentialCase
 from app.service.evolution.stages import (
@@ -364,10 +371,10 @@ async def _facts_with(
     )
 
 
-async def test_two_member_run_explicitly_skips_the_object_level_case(
+async def test_two_member_run_attributes_the_object_level_case(
     two_member: ObjectLevelHarness,
 ) -> None:
-    """The discovery case gets no probe, no engine call, and an explicit skip."""
+    """The discovery case gets a real object-scope report, not a first member."""
     harness = two_member
     run = await _load_run(harness.database, harness.run_id)
     candidates = await _candidates(harness.database, harness.run_id)
@@ -375,31 +382,145 @@ async def test_two_member_run_explicitly_skips_the_object_level_case(
     member = candidates[MEMBER_CASE_ID]
     discovery_case = _runner_cases()[0]
 
-    # The candidate stays object-level and never falls back to the first member.
+    # The candidate stays object-level; member resolution still refuses a fallback.
     assert discovery.member_id is None
-    assert discovery.probe_id is None
+    assert discovery.probe_id is not None
     assert _target_for(run, discovery_case) is None
-    assert await _probe_count(harness.database, DISCOVERY_CASE_ID) == 0
+    assert await _probe_count(harness.database, DISCOVERY_CASE_ID) == 1
 
     # The member-bound case keeps its own member and cache path.
     assert member.member_id == MEMBER_ONE_ID
     assert member.probe_id is not None
-    assert [item.bad_case_id for item in harness.engine.items] == [MEMBER_CASE_ID]
-    assert harness.engine.items[0].member_id == MEMBER_ONE_ID
-    assert harness.engine.items[0].probe_object == MEMBER_ONE_NAME
-    assert harness.engine.items[0].member_id != MEMBER_TWO_ID
+    items = {item.bad_case_id: item for item in harness.engine.items}
+    assert set(items) == {DISCOVERY_CASE_ID, MEMBER_CASE_ID}
+    object_item = items[DISCOVERY_CASE_ID]
+    assert object_item.scope == "object"
+    assert object_item.member_id is None
+    assert object_item.probe_object == TWO_MEMBER_RUN_ID
+    assert [member.object_name for member in object_item.object_members] == [
+        MEMBER_ONE_NAME,
+        MEMBER_TWO_NAME,
+    ]
+    assert items[MEMBER_CASE_ID].scope == "member"
+    assert items[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
+    assert items[MEMBER_CASE_ID].probe_object == MEMBER_ONE_NAME
 
     summary = harness.summary
     assert summary.processed == 2
-    assert summary.created == 1
+    assert summary.created == 2
     assert summary.reused == 0
-    assert summary.skipped == 1
-    assert summary.evidence_skipped == 1
-    assert summary.evidence_skip_reasons == {OBJECT_LEVEL_UNATTRIBUTED: 1}
-    (skip,) = summary.evidence_skips
-    assert skip.bad_case_id == DISCOVERY_CASE_ID
-    assert skip.reason == OBJECT_LEVEL_UNATTRIBUTED
-    assert skip.detail
+    assert summary.skipped == 0
+    assert summary.evidence_skipped == 0
+    assert summary.object_level_attributed == 1
+    assert summary.object_level_skipped == 0
+
+    records = {
+        record.bad_case_id: record
+        for record in await AttributionRepository(harness.database).list_run_attributions(
+            harness.run_id
+        )
+    }
+    object_record = records[DISCOVERY_CASE_ID]
+    assert object_record.member_id is None
+    assert object_record.evolution_object_id is None
+    assert object_record.probe_object == TWO_MEMBER_RUN_ID
+    assert object_record.execution_manifest is not None
+    assert object_record.execution_manifest["scope"] == "object"
+    assert object_record.execution_manifest["members"]
+    assert object_record.report_payload is not None
+    assert object_record.report_payload["targetScope"] == "object"
+
+
+async def test_object_level_report_failure_is_an_explicit_skip() -> None:
+    """A failing object-scope report records a skip without blocking member cases."""
+    tmp = Path(tempfile.mkdtemp(prefix="object-failure-"))
+    database = await _open_database(tmp, "object-failure")
+    try:
+        await _seed_run(
+            database,
+            "run-object-level-failure",
+            targets=[
+                _member_target(MEMBER_ONE_ID, MEMBER_ONE_NAME, "agents/code-generator"),
+                _member_target(MEMBER_TWO_ID, MEMBER_TWO_NAME, "skills/codespec"),
+            ],
+        )
+        run = await _load_run(database, "run-object-level-failure")
+
+        class FailingObjectEngine(RecordingEngine):
+            async def attribute(self, item: AttributionInput) -> AttributionResult:
+                if item.scope == "object":
+                    raise RuntimeError("object scope unavailable")
+                return await super().attribute(item)
+
+        engine = FailingObjectEngine()
+        summary = await AttributionRunner(
+            AttributionRepository(database),
+            engine_factory=lambda _: engine,
+        ).run(run, _runner_cases(), cache_enabled=True)
+        assert summary.created == 1
+        assert summary.object_level_attributed == 0
+        assert summary.object_level_skipped == 1
+        assert summary.evidence_skipped == 1
+        assert summary.evidence_skip_reasons == {OBJECT_LEVEL_ATTRIBUTION_FAILED: 1}
+        assert await _probe_count(database, DISCOVERY_CASE_ID) == 0
+        candidates = await _candidates(database, "run-object-level-failure")
+        assert candidates[DISCOVERY_CASE_ID].probe_id is None
+        assert candidates[MEMBER_CASE_ID].probe_id is not None
+    finally:
+        await database.dispose()
+
+
+def test_object_scope_cache_key_is_distinct_per_evolution_object() -> None:
+    """Two evolution objects must never share one object-level cache entry."""
+    common = (
+        WORKSPACE_ID,
+        DISCOVERY_CASE_ID,
+        "agent",
+        "object-identity",
+        "digest:object",
+        "candidate-policy/v1",
+        "rule-v1",
+    )
+    first = attribution_cache_key(*common, "evolution-object-1", None, scope="object")
+    second = attribution_cache_key(*common, "evolution-object-2", None, scope="object")
+    legacy = attribution_cache_key(*common)
+    assert first != second
+    assert first != legacy
+    assert legacy == attribution_cache_key(*common)
+
+
+async def test_object_scope_manifest_keeps_the_evolution_object_identity() -> None:
+    """Object-scope manifests must record the object id, not only the member list."""
+    manifest = default_execution_manifest(
+        workspace_id=WORKSPACE_ID,
+        bad_case_id=DISCOVERY_CASE_ID,
+        target_type="agent",
+        target_name="evolution-object-1",
+        target_version="digest:object",
+        policy_version="v1",
+        engine="rule-v1",
+        session_id=SESSION_ID,
+        hit_reason="after_object",
+        order_state="comparable",
+        object_trigger_at=NOW,
+        case_trigger_at=NOW,
+        evolution_object_id="evolution-object-1",
+        scope="object",
+        members=(
+            AttributionMemberRef(
+                object_type="agent",
+                object_name=MEMBER_ONE_NAME,
+                object_version="v2.0.0",
+                member_id=MEMBER_ONE_ID,
+            ),
+        ),
+    )
+    snapshot = manifest.snapshot()
+    assert snapshot["scope"] == "object"
+    assert snapshot["evolutionObjectId"] == "evolution-object-1"
+    assert "memberId" not in snapshot
+    assert snapshot["members"][0]["objectName"] == MEMBER_ONE_NAME
+    assert canonical_json_hash(snapshot) == manifest.content_hash
 
 
 async def test_binding_batch_never_falls_back_to_the_first_member() -> None:
@@ -480,7 +601,7 @@ async def test_legacy_report_without_member_keeps_category(
 async def test_two_member_projection_creates_object_level_rows(
     two_member: ObjectLevelHarness,
 ) -> None:
-    """Step 3/4/5 project the skipped case as object-level without a member name."""
+    """Step 3/4/5 project a real object-level report without a member name."""
     harness = two_member
     run = await _load_run(harness.database, harness.run_id)
     facts = await _facts_with(harness.database, run, with_reports=True)
@@ -488,14 +609,15 @@ async def test_two_member_projection_creates_object_level_rows(
     attribution_rows = {row.bad_case_id: row for row in _v2_attribution_rows(facts)}
     discovery_row = attribution_rows[DISCOVERY_CASE_ID]
     assert discovery_row.object_level is True
-    assert discovery_row.attribution_id == ""
-    assert discovery_row.category is None
-    assert discovery_row.conclusion is None
-    assert discovery_row.confidence is None
-    assert discovery_row.source == "skipped"
+    assert discovery_row.attribution_id
+    assert discovery_row.category == "prompt"
+    assert discovery_row.conclusion == "attributed"
+    assert discovery_row.confidence == 0.8
+    assert discovery_row.source == "fresh"
     assert discovery_row.member_id is None
     assert discovery_row.member_name is None
-    assert discovery_row.description == "发现型 case 不属于任何成员"
+    assert discovery_row.object_name is None
+    assert discovery_row.description == "归因结论"
 
     member_row = attribution_rows[MEMBER_CASE_ID]
     assert member_row.object_level is False
@@ -513,9 +635,12 @@ async def test_two_member_projection_creates_object_level_rows(
     assert potential_rows[MEMBER_CASE_ID].object_level is False
     assert potential_rows[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
 
-    cluster_cases = _cluster_cases(facts, "cluster-member")
-    (member_case,) = cluster_cases
-    assert member_case.bad_case_id == MEMBER_CASE_ID
+    cluster_cases = {case.bad_case_id: case for case in _cluster_cases(facts, "cluster-member")}
+    object_case = cluster_cases[DISCOVERY_CASE_ID]
+    assert object_case.object_level is True
+    assert object_case.member_id is None
+    assert object_case.member_name is None
+    member_case = cluster_cases[MEMBER_CASE_ID]
     assert member_case.member_id == MEMBER_ONE_ID
     assert member_case.member_name == MEMBER_ONE_NAME
     assert member_case.object_level is False
@@ -524,18 +649,20 @@ async def test_two_member_projection_creates_object_level_rows(
     # silently promoted to object-level; only a member-less candidate is
     # object-level.
     facts_without_reports = await _facts_with(harness.database, run, with_reports=False)
-    (unreported_case,) = _cluster_cases(facts_without_reports, "cluster-member")
-    assert unreported_case.bad_case_id == MEMBER_CASE_ID
-    assert unreported_case.member_id == MEMBER_ONE_ID
-    assert unreported_case.member_name == MEMBER_ONE_NAME
-    assert unreported_case.object_level is False
-    unreported_attr = {row.bad_case_id: row for row in _v2_attribution_rows(facts_without_reports)}[
-        MEMBER_CASE_ID
-    ]
-    assert unreported_attr.source == "skipped"
-    assert unreported_attr.member_id == MEMBER_ONE_ID
-    assert unreported_attr.member_name == MEMBER_ONE_NAME
-    assert unreported_attr.object_level is False
+    unreported = {
+        case.bad_case_id: case for case in _cluster_cases(facts_without_reports, "cluster-member")
+    }
+    assert unreported[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
+    assert unreported[MEMBER_CASE_ID].member_name == MEMBER_ONE_NAME
+    assert unreported[MEMBER_CASE_ID].object_level is False
+    assert unreported[DISCOVERY_CASE_ID].object_level is True
+    unreported_attr = {row.bad_case_id: row for row in _v2_attribution_rows(facts_without_reports)}
+    assert unreported_attr[MEMBER_CASE_ID].source == "skipped"
+    assert unreported_attr[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
+    assert unreported_attr[MEMBER_CASE_ID].member_name == MEMBER_ONE_NAME
+    assert unreported_attr[MEMBER_CASE_ID].object_level is False
+    assert unreported_attr[DISCOVERY_CASE_ID].object_level is True
+    assert unreported_attr[DISCOVERY_CASE_ID].attribution_id == ""
 
 
 async def test_single_member_run_still_attributes_the_discovery_case(
