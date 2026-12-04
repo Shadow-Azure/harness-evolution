@@ -121,6 +121,12 @@ describe("RunRow", () => {
     });
 
     expect(wrapper.get(".object-count").text()).toBe("2 个对象");
+    expect(
+      wrapper.findAll(".chip.kind").map(node => node.text()),
+    ).toEqual([
+      "skill:deep-research@v2.0.0",
+      "skill:code-review@v2.0.0",
+    ]);
     wrapper.unmount();
   });
 

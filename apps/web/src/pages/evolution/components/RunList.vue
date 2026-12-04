@@ -178,7 +178,7 @@ function onInput(key: keyof RunListFilters, event: Event): void {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-card);
-  box-shadow: 0 1px 3px rgb(30 40 60 / 4%);
+  box-shadow: var(--shadow-card);
 }
 
 .run-list-head {

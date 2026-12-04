@@ -3,6 +3,7 @@ import type { EvolutionRunCard } from "@harness/contracts";
 import { computed, ref } from "vue";
 
 import { workspacePath } from "../../../router/workspace";
+import { runTargets } from "../runDetail";
 import RunControl from "./RunControl.vue";
 
 const props = defineProps<{
@@ -75,11 +76,9 @@ const policyLabel = computed(() =>
     : "默认潜在策略",
 );
 
-const targetLabel = computed(() =>
-  `${props.run.target.type}:${props.run.target.name}@${props.run.target.version}`,
-);
+const targets = computed(() => runTargets(props.run));
 
-const objectCount = computed(() => props.run.targets?.length || 1);
+const objectCount = computed(() => targets.value.length);
 
 const windowLabel = computed(() => {
   const { from, to } = props.run.window;
@@ -181,7 +180,11 @@ function toggleError(): void {
       </div>
 
       <div class="run-meta">
-        <span class="chip kind">{{ targetLabel }}</span>
+        <span
+          v-for="target in targets"
+          :key="`${target.type}:${target.name}@${target.version}`"
+          class="chip kind"
+        >{{ target.type }}:{{ target.name }}@{{ target.version }}</span>
         <span
           v-if="objectCount > 1"
           class="object-count"

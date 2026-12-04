@@ -11,7 +11,7 @@ depends:
 priority: P2
 status: in-progress
 scope:
-  - .agents/flow/issues/bugfix-evolution-run-compact-list-impl*
+  - .agents/flow/**
   - .agents/notes/**
   - apps/api/app/api/evolution_workspace.py
   - apps/api/app/service/evolution/runs.py
