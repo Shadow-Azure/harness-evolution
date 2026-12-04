@@ -35,7 +35,10 @@ class StubEvalPlatform:
 
     received_auth: list[str | None] = field(default_factory=list)
     received_idempotency: list[str | None] = field(default_factory=list)
+    received_prefer: list[str | None] = field(default_factory=list)
     received_bodies: list[dict[str, Any]] = field(default_factory=list)
+    async_mode: bool = False
+    launch_views: dict[str, dict[str, Any]] = field(default_factory=dict)
     status_sequences: dict[str, list[str]] = field(default_factory=dict)
     status_message: str | None = None
     baseline_score: float = 80.0
@@ -58,26 +61,47 @@ class StubEvalPlatform:
                 platform.received_bodies.append(body)
                 platform.received_auth.append(self.headers.get("Authorization"))
                 platform.received_idempotency.append(self.headers.get("Idempotency-Key"))
+                platform.received_prefer.append(self.headers.get("Prefer"))
                 platform._next_id += 1
                 run_id = f"eval-e2e-{platform._next_id}"
+                launch_id = f"launch-e2e-{platform._next_id}"
                 template = self.path.split("/eval-templates/")[-1].split("/")[0]
                 lineage = body.get("lineage") or {}
                 score = platform._score_for(template, lineage)
+                commit = (body.get("asset_override") or {}).get("commit")
                 platform.launches[run_id] = {
                     "template": template,
                     "lineage": lineage,
                     "score": score,
                     "body": body,
+                    "launch_id": launch_id,
                 }
-                commit = (body.get("asset_override") or {}).get("commit")
-                response = json.dumps(
-                    {
+                if (
+                    platform.async_mode
+                    and "respond-async" in (self.headers.get("Prefer") or "").lower()
+                ):
+                    platform.launch_views[launch_id] = {
                         "run_id": run_id,
-                        "created": True,
-                        "asset": {"resolved_commit": commit},
+                        "commit": commit,
                         "warnings": [],
-                    },
-                ).encode()
+                    }
+                    response = json.dumps(
+                        {
+                            "launch_id": launch_id,
+                            "phase": "resolving_assets",
+                            "terminal": False,
+                            "created": True,
+                        },
+                    ).encode()
+                else:
+                    response = json.dumps(
+                        {
+                            "run_id": run_id,
+                            "created": True,
+                            "asset": {"resolved_commit": commit},
+                            "warnings": [],
+                        },
+                    ).encode()
                 self.send_response(202)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(response)))
@@ -85,6 +109,37 @@ class StubEvalPlatform:
                 self.wfile.write(response)
 
             def do_GET(self) -> None:
+                if "/eval-launches/" in self.path:
+                    launch_id = self.path.split("/eval-launches/")[-1].split("/")[0]
+                    view = platform.launch_views.get(launch_id)
+                    if view is None:
+                        response = json.dumps(
+                            {
+                                "error": {
+                                    "code": "eval_launch_not_found",
+                                    "message": "启动任务不存在",
+                                }
+                            },
+                        ).encode()
+                        code = 404
+                    else:
+                        response = json.dumps(
+                            {
+                                "launch_id": launch_id,
+                                "phase": "done",
+                                "terminal": True,
+                                "run_id": view["run_id"],
+                                "asset": {"resolved_commit": view["commit"]},
+                                "warnings": view["warnings"],
+                            },
+                        ).encode()
+                        code = 200
+                    self.send_response(code)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(response)))
+                    self.end_headers()
+                    self.wfile.write(response)
+                    return
                 run_id = self.path.split("/eval-runs/")[-1].split("/")[0]
                 if self.path.endswith("/results"):
                     launch = platform.launches.get(
