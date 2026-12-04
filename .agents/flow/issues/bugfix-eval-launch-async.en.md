@@ -15,7 +15,7 @@ scope:
   - apps/api/app/db/crud/evolution.py
   - apps/api/tests/**
   - .agents/**
-  - plans/fullstack-design/07-backend-implementation.md
+  - plans/**
 adr: [../../notes/implemented/bug-fix/2026-12-04-eval-async-launch-handle.md]
 github:
   number: 791

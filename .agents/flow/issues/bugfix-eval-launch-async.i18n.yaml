@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-eval-launch-async.md
-bugfix-eval-launch-async.md: 88b6a5b2d684b234307a252d0d4933f8b380a868
-bugfix-eval-launch-async.en.md: e18bcef652ebe97cc5040b7c695c062371ed83c9
+bugfix-eval-launch-async.md: d8784430aeb7a7b5d2bfa4e968eb63f34f77b9f4
+bugfix-eval-launch-async.en.md: 18f0920a589b6464092829738173c67daf7b19de
