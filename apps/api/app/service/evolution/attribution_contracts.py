@@ -131,7 +131,12 @@ class AttributionExecutionManifest(IdentityModel):
             for key in ("candidate_policy", "source_matches", "members")
             if not getattr(self, key)
         }
-        if self.evolution_object_id is None or self.member_id is None:
+        if self.scope == "object":
+            if self.evolution_object_id is None:
+                omitted.add("evolution_object_id")
+            if self.member_id is None:
+                omitted.add("member_id")
+        elif self.evolution_object_id is None or self.member_id is None:
             omitted.update(("evolution_object_id", "member_id"))
         if self.scope == "member":
             omitted.add("scope")

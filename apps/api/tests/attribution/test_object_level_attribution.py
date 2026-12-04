@@ -38,6 +38,11 @@ from app.service.evolution.attribution import (
 from app.service.evolution.attribution import (
     _member_target as resolve_member_target,
 )
+from app.service.evolution.attribution_contracts import (
+    AttributionMemberRef,
+    canonical_json_hash,
+    default_execution_manifest,
+)
 from app.service.evolution.potential import PotentialCase
 from app.service.evolution.stages import (
     _cluster_cases,
@@ -482,6 +487,40 @@ def test_object_scope_cache_key_is_distinct_per_evolution_object() -> None:
     assert first != second
     assert first != legacy
     assert legacy == attribution_cache_key(*common)
+
+
+async def test_object_scope_manifest_keeps_the_evolution_object_identity() -> None:
+    """Object-scope manifests must record the object id, not only the member list."""
+    manifest = default_execution_manifest(
+        workspace_id=WORKSPACE_ID,
+        bad_case_id=DISCOVERY_CASE_ID,
+        target_type="agent",
+        target_name="evolution-object-1",
+        target_version="digest:object",
+        policy_version="v1",
+        engine="rule-v1",
+        session_id=SESSION_ID,
+        hit_reason="after_object",
+        order_state="comparable",
+        object_trigger_at=NOW,
+        case_trigger_at=NOW,
+        evolution_object_id="evolution-object-1",
+        scope="object",
+        members=(
+            AttributionMemberRef(
+                object_type="agent",
+                object_name=MEMBER_ONE_NAME,
+                object_version="v2.0.0",
+                member_id=MEMBER_ONE_ID,
+            ),
+        ),
+    )
+    snapshot = manifest.snapshot()
+    assert snapshot["scope"] == "object"
+    assert snapshot["evolutionObjectId"] == "evolution-object-1"
+    assert "memberId" not in snapshot
+    assert snapshot["members"][0]["objectName"] == MEMBER_ONE_NAME
+    assert canonical_json_hash(snapshot) == manifest.content_hash
 
 
 async def test_binding_batch_never_falls_back_to_the_first_member() -> None:
