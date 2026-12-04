@@ -24,38 +24,38 @@
 
 ## Task 1: 后端超时与死代码（RED → GREEN）
 
-- [ ] `apps/api/app/config.py` 默认值 600 → 1200，保留边界与 env 覆盖。
-- [ ] `.env.example` 的 `HE_ATTRIBUTION_TIMEOUT_SECONDS` 示例与说明改为 1200。
-- [ ] 删除 `attribution.py` 的 `_object_level_skip`；修正 `run()` 的过时 docstring；给 `OBJECT_LEVEL_UNATTRIBUTED` 加历史原因注释。
-- [ ] `apps/api/tests/test_app_config.py`：默认 1200、`HE_ATTRIBUTION_TIMEOUT_SECONDS=150` 覆盖。
-- [ ] `apps/api/tests/attribution_jobs/test_evidence_skip.py`：历史原因观测 round-trip。
-- [ ] 不改其他超时（尤其 `ANALYZE_TIMEOUT_SECONDS`、同步预算 600）。
+- [x] `apps/api/app/config.py` 默认值 600 → 1200，保留边界与 env 覆盖。
+- [x] `.env.example` 的 `HE_ATTRIBUTION_TIMEOUT_SECONDS` 示例与说明改为 1200。
+- [x] 删除 `attribution.py` 的 `_object_level_skip`；修正 `run()` 的过时 docstring；给 `OBJECT_LEVEL_UNATTRIBUTED` 加历史原因注释。
+- [x] `apps/api/tests/test_app_config.py`：默认 1200、`HE_ATTRIBUTION_TIMEOUT_SECONDS=150` 覆盖。
+- [x] `apps/api/tests/attribution_jobs/test_evidence_skip.py`：历史原因观测 round-trip。
+- [x] 不改其他超时（尤其 `ANALYZE_TIMEOUT_SECONDS`、同步预算 600）。
 
 ## Task 2: 前端原因拆分与明细
 
-- [ ] `StepAttribution.vue` 拆分 `objectLevelUnattributed` / `objectLevelFailed`；`objectLevelSkipped` 只用于「取证不可用」扣减。
-- [ ] `evidenceReasonSummary` 排除两种对象级原因，避免失败原因混入「取证不可用」。
-- [ ] banner 保留历史文案；新增「对象级报告失败 N 个：归因执行未完成（含超时）…」。
-- [ ] `<details>` 明细：仅 `OBJECT_LEVEL_ATTRIBUTION_FAILED`，最多 5 条，展示 badCaseId + 脱敏 detail，标注省略数。
-- [ ] 运行面板「对象级」→「对象级输入」+ title；旧 job 缺字段时回退 0。
-- [ ] 统计卡标签/值不变；行内「对象级 · 未归因」不变。
-- [ ] `StepAttributionJobs.test.ts` 覆盖历史、失败、混合原因、5 条上限、旧 job 无明细；必要时补 `StepContent.test.ts` 统计断言。
+- [x] `StepAttribution.vue` 拆分 `objectLevelUnattributed` / `objectLevelFailed`；`objectLevelSkipped` 只用于「取证不可用」扣减。
+- [x] `evidenceReasonSummary` 排除两种对象级原因，避免失败原因混入「取证不可用」。
+- [x] banner 保留历史文案；新增「对象级报告失败 N 个：归因执行未完成（含超时）…」。
+- [x] `<details>` 明细：仅 `OBJECT_LEVEL_ATTRIBUTION_FAILED`，最多 5 条，展示 badCaseId + 脱敏 detail，标注省略数。
+- [x] 运行面板「对象级」→「对象级输入」+ title；旧 job 缺字段时回退 0。
+- [x] 统计卡标签/值不变；行内「对象级 · 未归因」不变。
+- [x] `StepAttributionJobs.test.ts` 覆盖历史、失败、混合原因、5 条上限、旧 job 无明细；必要时补 `StepContent.test.ts` 统计断言。
 
 ## Task 3: 文档与 Agent Note
 
-- [ ] 新增 Agent Note：记录生产证据、1200 秒决定、失败仍显式 skip、不重试/不回填、旧原因保留、前端提示拆分。
-- [ ] 更新 `.agents/flow/issues/bugfix-evolution-pause-latency.md` / `.en.md` 的 600s / 10 分钟为 1200s / 20 分钟。
-- [ ] `pnpm record:i18n` 重录 flow issue、Agent Note 与 pause-latency 三个配对。
-- [ ] `plans/superpowers/plans/2026-12-04-issue-802-attribution-timeout-skip-copy.md` 随 PR 入库。
+- [x] 新增 Agent Note：记录生产证据、1200 秒决定、失败仍显式 skip、不重试/不回填、旧原因保留、前端提示拆分。
+- [x] 更新 `.agents/flow/issues/bugfix-evolution-pause-latency.md` / `.en.md` 的 600s / 10 分钟为 1200s / 20 分钟。
+- [x] `pnpm record:i18n` 重录 flow issue、Agent Note 与 pause-latency 三个配对。
+- [x] `plans/superpowers/plans/2026-12-04-issue-802-attribution-timeout-skip-copy.md` 随 PR 入库。
 
 ## Task 4: 验证与交付
 
-- [ ] `pnpm test:api -- tests/test_app_config.py tests/attribution tests/attribution_jobs`。
-- [ ] `pnpm test:web -- src/pages/evolution/components/StepAttributionJobs.test.ts src/pages/evolution/components/StepContent.test.ts`。
-- [ ] `pnpm typecheck:api`、`pnpm typecheck:web`、`pnpm lint:api`、`pnpm lint:web`、`pnpm test:gates`、`pnpm verify:flow`、`pnpm verify:docs`、`pnpm contract:check`。
+- [x] `pnpm test:api -- tests/test_app_config.py tests/attribution tests/attribution_jobs`。
+- [x] `pnpm test:web -- src/pages/evolution/components/StepAttributionJobs.test.ts src/pages/evolution/components/StepContent.test.ts`。
+- [x] `pnpm typecheck:api`、`pnpm typecheck:web`、`pnpm lint:api`、`pnpm lint:web`、`pnpm test:gates`、`pnpm verify:flow`、`pnpm verify:docs`、`pnpm contract:check`。
 - [ ] 提交 PR（标题含 `(#804)`，描述引用 #802、关闭 #804），等 CI；失败修复重跑。
 - [ ] `pr-review` 产出检视文档；`pr-review-fix` 处理需修复的意见。
-- [ ] 本地启动应用，真实浏览器冒烟第 4 步两种 banner；截图与原型对照写入 PR 描述（不入库）。
+- [x] 本地启动应用，真实浏览器冒烟第 4 步两种 banner；截图与原型对照写入 PR 描述（不入库）。
 - [ ] 人合并 PR；合并后关闭 #804 与 #802（如 #802 的恢复路径另开 issue，则在关闭说明中写明）。
 
 ## 风险与边界

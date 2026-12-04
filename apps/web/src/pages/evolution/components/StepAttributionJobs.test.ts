@@ -632,6 +632,9 @@ describe("attribution job observability", () => {
     const banner = wrapper.get("[data-testid='attribution-skip-banner']").text();
     expect(banner).toContain("对象级报告失败 2 个");
     expect(wrapper.find("details.skip-details").exists()).toBe(false);
+    expect(
+      wrapper.get("[data-testid='attribution-failure-details-unavailable']").text(),
+    ).toContain("失败明细不可用");
     expect(wrapper.text()).not.toContain("未显示明细");
 
     queryClient.clear();

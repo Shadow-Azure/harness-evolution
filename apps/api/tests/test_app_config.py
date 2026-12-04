@@ -92,8 +92,11 @@ def test_blank_environment_overrides_fall_back_to_defaults(
     assert settings.brand_subtitle == DEFAULT_BRAND_SUBTITLE
 
 
-def test_attribution_timeout_defaults_to_twenty_minutes() -> None:
+def test_attribution_timeout_defaults_to_twenty_minutes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """One attribution case gets twenty minutes before it is failed."""
+    monkeypatch.delenv("HE_ATTRIBUTION_TIMEOUT_SECONDS", raising=False)
     settings = Settings(  # type: ignore[call-arg]
         db_dialect=DatabaseDialect.SQLITE,
         _env_file=None,

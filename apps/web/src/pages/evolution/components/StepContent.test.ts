@@ -1047,7 +1047,7 @@ describe("evolution step content", () => {
     expect(attributedStat?.get("b").text()).toBe("0");
     const skippedStat = wrapper
       .findAll(".wz-stats .st")
-      .find((stat) => stat.text().includes("对象级未归因"));
+      .find((stat) => stat.text().includes("对象级未归因/失败"));
     expect(skippedStat?.get("b").text()).toBe("1");
 
     const rows = wrapper.findAll("tbody tr");

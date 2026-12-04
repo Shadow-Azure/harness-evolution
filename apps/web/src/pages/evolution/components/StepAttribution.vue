@@ -344,8 +344,14 @@ async function cancelJob(jobId: string): Promise<void> {
     <div class="wz-stats">
       <span class="st"><b>{{ summary.potential }}</b><span>潜在 bad case</span></span>
       <span class="st accent"><b>{{ reportCount }}</b><span>已出报告</span></span>
-      <span class="st"><b>{{ objectLevelAttributed }}</b><span>对象级已归因</span></span>
-      <span class="st"><b>{{ objectLevelSkippedTotal }}</b><span>对象级未归因</span></span>
+      <span
+        class="st"
+        title="对象级输入中以对象级报告落库的条数；解析到成员的报告计入归因成员分布。"
+      ><b>{{ objectLevelAttributed }}</b><span>对象级已归因</span></span>
+      <span
+        class="st"
+        title="对象级输入中没有归因报告的条数，含报告失败/超时与历史未定位。"
+      ><b>{{ objectLevelSkippedTotal }}</b><span>对象级未归因/失败</span></span>
       <span class="st"><b>{{ summary.reused }}</b><span>复用缓存</span></span>
       <span class="st"><b>{{ summary.fresh }}</b><span>本次新增</span></span>
       <span class="st"><b>{{ summary.nonTarget }}</b><span>非该对象问题</span></span>
@@ -412,6 +418,13 @@ async function cancelJob(jobId: string): Promise<void> {
             仅显示前 {{ objectLevelFailedDetails.length }} 条，另有 {{ objectLevelFailedOmitted }} 条未显示明细。
           </p>
         </details>
+        <p
+          v-else-if="objectLevelFailed"
+          class="skip-more"
+          data-testid="attribution-failure-details-unavailable"
+        >
+          失败明细不可用（服务端仅保留最近的跳过记录）。
+        </p>
       </div>
     </div>
     <section
