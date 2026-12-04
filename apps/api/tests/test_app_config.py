@@ -92,6 +92,30 @@ def test_blank_environment_overrides_fall_back_to_defaults(
     assert settings.brand_subtitle == DEFAULT_BRAND_SUBTITLE
 
 
+def test_attribution_timeout_defaults_to_twenty_minutes() -> None:
+    """One attribution case gets twenty minutes before it is failed."""
+    settings = Settings(  # type: ignore[call-arg]
+        db_dialect=DatabaseDialect.SQLITE,
+        _env_file=None,
+    )
+
+    assert settings.attribution_timeout_seconds == 1200
+
+
+def test_attribution_timeout_reads_the_he_prefixed_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deployments can still narrow or widen the per-case budget."""
+    monkeypatch.setenv("HE_ATTRIBUTION_TIMEOUT_SECONDS", "150")
+
+    settings = Settings(  # type: ignore[call-arg]
+        db_dialect=DatabaseDialect.SQLITE,
+        _env_file=None,
+    )
+
+    assert settings.attribution_timeout_seconds == 150
+
+
 async def test_app_config_is_public_and_returns_settings_values() -> None:
     """The endpoint is readable without a token and mirrors the settings."""
     app = create_app(

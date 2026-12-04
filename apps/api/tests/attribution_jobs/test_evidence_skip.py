@@ -94,6 +94,36 @@ def test_job_view_reads_the_bounded_skip_observation() -> None:
     assert view.observation.evidence_skips_truncated == 1
 
 
+def test_historical_object_level_unattributed_reason_stays_readable() -> None:
+    """A result persisted before the object-scope executor keeps its legacy reason."""
+    unused = cast(Any, SimpleNamespace())
+    service = AttributionJobService(unused, unused, unused, unused, unused)
+    result = {
+        "processed": 1,
+        "created": 0,
+        "nonTarget": 0,
+        "skipped": 1,
+        "failed": 0,
+        "evidenceSkipped": 1,
+        "evidenceSkipReasons": {"OBJECT_LEVEL_UNATTRIBUTED": 1},
+        "evidenceSkips": [
+            {
+                "badCaseId": "bc-legacy",
+                "reason": "OBJECT_LEVEL_UNATTRIBUTED",
+                "detail": "object:unknown does not identify one member",
+            },
+        ],
+        "evidenceSkipsTruncated": 0,
+        "executor": "local-agent-skill-v1",
+        "skillRevision": None,
+    }
+
+    view = service._view(job_record(result))
+
+    assert view.observation.evidence_skip_reasons == {"OBJECT_LEVEL_UNATTRIBUTED": 1}
+    assert view.observation.evidence_skips[0].reason == "OBJECT_LEVEL_UNATTRIBUTED"
+
+
 async def test_handle_persists_skip_fields_into_the_job_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

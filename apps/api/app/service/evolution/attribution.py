@@ -106,6 +106,9 @@ EVIDENCE_UNAVAILABLE_REASONS: tuple[EvidenceUnavailableReason, ...] = (
     "OBJECT_LEVEL_ATTRIBUTION_FAILED",
 )
 
+# Historical only: runs before the object-scope executor (#783) persisted this
+# reason. New runs emit OBJECT_LEVEL_ATTRIBUTION_FAILED, but this member stays so
+# persisted job observations and the step-4 banner remain readable.
 OBJECT_LEVEL_UNATTRIBUTED: EvidenceUnavailableReason = "OBJECT_LEVEL_UNATTRIBUTED"
 OBJECT_LEVEL_ATTRIBUTION_FAILED: EvidenceUnavailableReason = "OBJECT_LEVEL_ATTRIBUTION_FAILED"
 
@@ -975,16 +978,6 @@ def _object_scope_members(
     )
 
 
-def _object_level_skip(candidate: PotentialCase) -> AttributionSkippedCase:
-    """Describe one object-level candidate that has no single owning member."""
-    detail = sanitize_message(
-        f"{candidate.object_type}:{candidate.object_name or 'unknown'}"
-        " does not identify one member",
-        limit=200,
-    )
-    return AttributionSkippedCase(candidate.bad_case_id, OBJECT_LEVEL_UNATTRIBUTED, detail)
-
-
 class AttributionStore(Protocol):
     """Persistence operations consumed by the runner."""
 
@@ -1087,8 +1080,9 @@ class AttributionRunner:
         Already-linked candidates are skipped so a retried step only fills the
         missing tail. A cache hit reuses the existing probe id, advances the
         reuse counter at most once per run, and never calls the engine. A
-        candidate with no single owning member is object-level: it is recorded
-        as a skip with ``OBJECT_LEVEL_UNATTRIBUTED`` and writes no probe.
+        candidate with no single owning member runs in object scope; if that
+        object-scope report fails it is recorded as an
+        ``OBJECT_LEVEL_ATTRIBUTION_FAILED`` skip and writes no probe.
 
         Args:
             run: Run snapshot providing workspace, target, and engine identity.

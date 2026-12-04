@@ -74,7 +74,7 @@ github:
 |---|---|---|---|---|
 | advance · 生成 patch（本次报告） | `edit_workspace` 的 Claude CLI；invalid 时再重试一次 | 每次 1800s，最多 2 次 | `git_candidate.py:336` 之后、`379` 之前无检查点 | 约 30 分钟，最坏约 60 分钟 |
 | prepare · 聚类（第 5 步） | `cluster.review`、`cluster.score`、`severity.score` 三次顺序 `analyze` | 每次 600s；超过 200 drafts 再按类别分批，每批加 600s | `prepare.py:369` 之后、`416` 之前无检查点 | 至少 30 分钟，分批时更长 |
-| prepare · 归因批次 | 每个 bad case 一次 Skill CLI；父 prepare 在 `jobs.wait` 等批次 | `attribution_timeout_seconds` 默认 600s | 每 case 前的 `before_case`（`attribution_jobs.py:268-269`）；单 case 内无检查点 | 最长约 10 分钟；#578 的生产同构批次中单例平均约 262s、p95 约 312s |
+| prepare · 归因批次 | 每个 bad case 一次 Skill CLI；父 prepare 在 `jobs.wait` 等批次 | `attribution_timeout_seconds` 默认 1200s | 每 case 前的 `before_case`（`attribution_jobs.py:268-269`）；单 case 内无检查点 | 最长约 20 分钟；#578 的生产同构批次中单例平均约 262s、p95 约 312s |
 | prepare · 工作区 | clone/fetch、cat-file、remote 设置、run 分支推送等多次 git 进程 | 每次 git 60s；fetch 遇锁重试 1 次 | `workspace.py:330`（推送 run 分支前）与 `prepare.py:421/431` | 数分钟 |
 | advance · 候选推送 | `git push` + 3 次重试 | 每次 60s，重试间隔 5s | `git_candidate.py:427/438`，每次 attempt 前 | 约 3 分钟 |
 | retry · 重生成 patch | 再次走 `edit_workspace` | 同 edit，1800s × 最多 2 次 | `retry.py:238` 之后、`_regenerate_round` 内无检查点 | 约 30 分钟，最坏约 60 分钟 |
