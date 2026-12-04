@@ -107,3 +107,13 @@ With `HE_UPSTREAM_BASE_URL` / `HE_UPSTREAM_TOKEN` configured, pulls emit `upstre
 ## External-table read privileges and contract logs
 
 The read path needs SELECT only on `bad_cases`, `bad_case_analysis`, and `probe_reports`; reporting, catalog sync, and attribution writes also need INSERT/UPDATE (never external-row deletes). After startup the API checks column and type contracts every five minutes by default (`HE_EXTERNAL_CONTRACT_CHECK_INTERVAL_SECONDS` tunes it) and emits `external.contract_check`, `external.contract_drift`, and `external.row_drift`. Failed reads return a stable 503 (`EXTERNAL_SCHEMA_DRIFT` / `EXTERNAL_READ_FORBIDDEN` / `EXTERNAL_READ_FAILED`); `external.read_failed` carries only table names, dialect, error classes, driver codes, and the stable code, never SQL or parameters.
+
+### External-table migration entry points and recovery
+
+Migrations have two entry points: application startup and fixture bootstrap run with `bootstrap_external_tables=False`, while [deploy/release.sh](../deploy/release.sh) runs bare Alembic with its default True. Revisions 0006 and 0034 skip only the cross-external-table foreign keys when `bad_cases` / `probe_reports` are absent, and the chain still reaches head; the skipped foreign keys are never added later, and referential integrity is the external table owner's responsibility.
+
+When MySQL fails halfway through 0006:
+
+- For a fresh environment, recreate the database and rerun `alembic upgrade head`.
+- To keep data, first create `bad_cases`, `probe_reports`, and `bad_case_analysis` with revision 0004's historical schema, then drop the partial tables created before the failure (for example `probe_clusters`, `evolution_runs`, and any partial `workspace_bad_case_labels` / `workspace_bad_cases`), and rerun `alembic upgrade head`.
+- Do not bootstrap the external tables with the current ORM's `create_all` before the chain reaches head.

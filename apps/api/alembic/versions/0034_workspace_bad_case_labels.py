@@ -127,6 +127,24 @@ def upgrade() -> None:
         )
 
     if not inspector.has_table("workspace_bad_cases"):
+        workspace_bad_case_foreign_keys = [
+            sa.ForeignKeyConstraint(
+                ["workspace_id"],
+                ["workspaces.id"],
+                ondelete="CASCADE",
+            ),
+        ]
+        # bad_cases is externally owned and may be absent when runtime
+        # migrations run with bootstrap_external_tables=False; keep the
+        # assignment table usable without it.
+        if inspector.has_table("bad_cases"):
+            workspace_bad_case_foreign_keys.append(
+                sa.ForeignKeyConstraint(
+                    ["bad_case_id"],
+                    ["bad_cases.bad_case_id"],
+                    ondelete="CASCADE",
+                ),
+            )
         op.create_table(
             "workspace_bad_cases",
             sa.Column("workspace_id", sa.String(36), nullable=False),
@@ -134,16 +152,7 @@ def upgrade() -> None:
             sa.Column("assignment_source", sa.String(24), nullable=False),
             sa.Column("label", sa.String(128), nullable=True),
             sa.Column("assigned_at", sa.DateTime(timezone=True), nullable=False),
-            sa.ForeignKeyConstraint(
-                ["workspace_id"],
-                ["workspaces.id"],
-                ondelete="CASCADE",
-            ),
-            sa.ForeignKeyConstraint(
-                ["bad_case_id"],
-                ["bad_cases.bad_case_id"],
-                ondelete="CASCADE",
-            ),
+            *workspace_bad_case_foreign_keys,
             sa.PrimaryKeyConstraint(
                 "workspace_id",
                 "bad_case_id",
