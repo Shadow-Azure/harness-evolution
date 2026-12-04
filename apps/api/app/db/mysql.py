@@ -101,8 +101,8 @@ def ensure_supported_mysql_version_connection(connection: Connection) -> None:
     """
     if connection.dialect.name != "mysql":
         return
-    raw = connection.execute(text("SELECT VERSION()")).scalar_one()
-    validate_mysql_version(str(raw or ""))
+    raw: str = str(connection.execute(text("SELECT VERSION()")).scalar_one() or "")
+    validate_mysql_version(raw)
 
 
 class MySqlDatabase(SqlAlchemyDatabase):
