@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ from app.errors import AppError, ErrorCode
 from app.service.evolution.ai_observability import AiAgentCall
 from app.service.evolution.attribution import AttributionRunner, AttributionRunSummary
 from app.service.evolution.attribution_jobs import candidate_snapshot
+from app.service.evolution.backoff import next_retry_at as next_retry_deadline
 from app.service.evolution.candidate_policy import CandidatePolicy
 from app.service.evolution.cluster import (
     ATTRIBUTION_DRAFT_MAX_CHARS,
@@ -94,6 +96,12 @@ _ASSOCIATION = TypeAdapter(SessionAssociation)
 
 ATTRIBUTION_EVENT_BATCH = 20
 """Batched attribution event size from 07 §5.11."""
+
+PUSH_RETRY_ATTEMPTS = 3
+"""Immediate push attempts before the durable blocked backoff (07 §5.8.1)."""
+
+PUSH_RETRY_DELAY_SECONDS = 5.0
+"""Fixed pause between immediate push attempts (07 §5.8.1)."""
 
 
 class PrepareEventRecorder(Protocol):
@@ -718,21 +726,31 @@ class EvolutionPrepareService:
                 target_host=_repo_host(run.repo_url),
             ) as scope:
                 collector = scope
-                workspace = await self._prepare_workspace_with_checkpoint(run)
+                workspace = await self._prepare_workspace_with_retries(run)
         except GitOperationError as exc:
             disposition = classify_git_failure(exc)
             if disposition.action == "blocked" and disposition.blocked_stage is not None:
+                detail = sanitize_message(exc.detail or str(exc), limit=2_000)
+                retry_at = (
+                    next_retry_deadline(now_shanghai(), run.retry_attempts)
+                    if disposition.blocked_stage == "push" and exc.retryable
+                    else None
+                )
                 await self._runs.mark_blocked(
                     run.id,
                     stage=disposition.blocked_stage,
-                    message=sanitize_message(str(exc), limit=2_000),
+                    message=detail,
                     error_stage=disposition.error_stage,
+                    retry_attempts=run.retry_attempts,
+                    next_retry_at=retry_at,
                 )
                 raise RunBlocked(
                     "run branch publication failed",
                     stage=disposition.blocked_stage,
                     error_stage=disposition.error_stage,
-                    detail=exc.detail,
+                    retry_attempts=run.retry_attempts,
+                    next_retry_at=retry_at,
+                    detail=detail,
                 ) from None
             raise
         operations: list[dict[str, object]] = []
@@ -759,6 +777,30 @@ class EvolutionPrepareService:
             },
         )
         return workspace
+
+    async def _prepare_workspace_with_retries(
+        self,
+        run: EvolutionRunRecord,
+    ) -> PreparedWorkspace:
+        """Attempt transient push failures before the durable blocked backoff.
+
+        The design (07 §5.6 / §5.8.1) asks for three immediate attempts five
+        seconds apart before the run enters blocked with a one-minute backoff.
+        Only push-stage transport failures retry; authentication, permission,
+        and non-fast-forward failures keep their terminal classification.
+        """
+        for attempt in range(PUSH_RETRY_ATTEMPTS):
+            try:
+                return await self._prepare_workspace_with_checkpoint(run)
+            except GitOperationError as exc:
+                if exc.stage != "push" or not exc.retryable or attempt + 1 >= PUSH_RETRY_ATTEMPTS:
+                    raise
+                await self._wait_before_push_retry()
+        raise AssertionError("push retry loop exhausted without a result")
+
+    async def _wait_before_push_retry(self) -> None:
+        """Wait the fixed immediate-retry interval; tests patch this seam."""
+        await asyncio.sleep(PUSH_RETRY_DELAY_SECONDS)
 
     async def _prepare_workspace_with_checkpoint(
         self,

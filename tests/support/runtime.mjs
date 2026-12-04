@@ -334,9 +334,10 @@ export async function createBrowserPage() {
  * @param {CdpSession} session Browser session.
  * @param {string} expression JavaScript expression with serializable result.
  * @param {string} label Human-readable wait reason.
+ * @param {number} [timeout] Maximum wait in milliseconds.
  * @returns {Promise<unknown>} First truthy expression result.
  */
-export async function waitForDocument(session, expression, label) {
+export async function waitForDocument(session, expression, label, timeout = 20_000) {
   return await waitForValue(async () => {
     const result = await session.send("Runtime.evaluate", {
       expression,
@@ -344,7 +345,7 @@ export async function waitForDocument(session, expression, label) {
       awaitPromise: true,
     });
     return result.result.value;
-  }, label);
+  }, label, timeout);
 }
 
 /**
