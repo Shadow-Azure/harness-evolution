@@ -4,7 +4,7 @@ English | [中文](bugfix-guard-0006-probe-reports-fk.md)
 
 ```yaml flow
 kind: issue
-id: bugfix-108
+id: bugfix-109
 milestone: bugfix
 depends: []
 priority: P2
