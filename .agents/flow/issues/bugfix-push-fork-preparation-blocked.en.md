@@ -39,8 +39,8 @@ On 2026-12-04 at 10:29:58 (+08), run `01M8ZE64EW3R0KTTQ490VWREQ4` started in the
 
 ### Root-cause analysis
 
-1. The run did not fail inside `git push`. `prepare_with_checkpoint` writes the workspace checkpoint (`branch_name`, `workspace_path`, `push_repo_url`, and so on) before pushing; those columns are still null, so the exception happened before that checkpoint.
-2. The blocked stage is `push`. Before the checkpoint, the paths that can produce this stage are mainly push-target resolution (`_resolve_push_url` → `ensure_fork`) and remote ref lookups; the latter records stderr as `GitOperationError.detail` in the event. This `run_blocked` detail is empty and the event falls back to `str(error)`, leaving the generic message, which matches an `ensure_fork` failure (a `GitOperationError` without stderr).
+1. The run did not fail inside `git push`. `prepare_with_checkpoint` writes the workspace savepoint (`branch_name`, `workspace_path`, `push_repo_url`, and so on) before pushing; those columns are still null, so the exception happened before that savepoint.
+2. The blocked stage is `push`. Before the savepoint, the paths that can produce this stage are mainly push-target resolution (`_resolve_push_url` → `ensure_fork`) and remote ref lookups; the latter records stderr as `GitOperationError.detail` in the event. This `run_blocked` detail is empty and the event falls back to `str(error)`, leaving the generic message, which matches an `ensure_fork` failure (a `GitOperationError` without stderr).
 3. When `ensure_fork` fails, `_prepare_workspace` first writes `push fork preparation failed (HTTP ...)` through `mark_blocked(message=str(exc))`; the job layer then marks the same run blocked again and overwrites `error_message` and `push_error` with `RunBlocked("run branch publication failed")`. `RunBlocked.detail` takes `exc.detail`, which is None for provider failures, so the event falls back to `str(error)` and also keeps only the generic message. The exact HTTP status (401/403/404/429/5xx) or network error is therefore lost.
 4. Candidate causes: an expired or revoked PAT (401), permission or rate limiting (403/429), an abnormal fork lookup (404/5xx), or a one-off network failure while `ensure_fork` used the direct `httpx` client (the provider API does not go through `HE_GIT_PROXY`; only git subprocesses do). The deployment restart came 15 seconds after the failure and cannot explain it; `inject-config.py` only rewrites `.env` and does not change the token of the running process, and there is no evidence that this deployment changed the PAT. The available data cannot decide among 401/403/429/network because step 3 discarded the evidence.
 5. There is no automatic retry after the failure: `retryAttempts=0`, `nextRetryAt=null`. Automatic retry is driven by `EvolutionBlockedSweeper`, which only scans `blocked_stage=push` runs with a non-null `next_retry_at`; `classify_git_failure` always returns blocked for `stage=push`, and the `RunBlocked` raised by `_prepare_workspace` sets no `next_retry_at`, so even a transient failure is not picked up and requires a manual retry.
@@ -59,7 +59,7 @@ On 2026-12-04 at 10:29:58 (+08), run `01M8ZE64EW3R0KTTQ490VWREQ4` started in the
 
 ## Design authority
 
-- [07 §5.6 single-round execution](../../../plans/fullstack-design/07-backend-implementation.md#56-单轮执行candidate--push--提交评测fullevolutionengineadvance_one_round): push semantics and failure classification across prepare/candidate/final.
+- [07 §5.6 single-turn execution](../../../plans/fullstack-design/07-backend-implementation.md#56-单轮执行candidate--push--提交评测fullevolutionengineadvance_one_round): push semantics and failure classification across prepare/candidate/final.
 - [07 §5.8.1 blocked retry policy](../../../plans/fullstack-design/07-backend-implementation.md#581-阻塞重试策略): existing blocked/retry semantics; this issue adds backoff for retryable push-stage failures on top.
 - [06 §5.7 evolution_run_events](../../../plans/fullstack-design/06-database-design.md#57-evolution_run_events--执行过程与异常追加): persistence rules for `run_blocked` and `error_detail`.
 - [04 §3 layering and directories](../../../plans/fullstack-design/04-backend-architecture.md#3-分层与目录): provider errors stay in third_party_api and the state machine stays in service.
@@ -78,7 +78,7 @@ On 2026-12-04 at 10:29:58 (+08), run `01M8ZE64EW3R0KTTQ490VWREQ4` started in the
 ### 2. Retry classification and backoff
 
 - When `GitOperationError.retryable` is true, `_prepare_workspace` sets `RunBlocked.next_retry_at` from `backoff.next_retry_at(now, run.retry_attempts)`; this covers provider network/429/5xx (`ensure_fork`'s `GitPushProviderError.status_code` is `None` or `{429, 500, 502, 503, 504}`) and retryable git transport failures. The blocked sweeper retries on the existing 1/5/15-minute ladder; 401/403/404 still go straight to blocked and get no backoff.
-- Retries reuse the existing `evolution_retry` and job-lease semantics without a new scheduler; the prepare checkpoint preserves completed session/potential/attribution/cluster results.
+- Retries reuse the existing `evolution_retry` and job-lease semantics without a new scheduler; the prepare savepoint preserves completed session/potential/attribution/cluster results.
 
 ### 3. Observability and UI
 
@@ -127,7 +127,7 @@ pnpm lint:docs
 
 - On a push-stage failure, the run's `error_message`, `push_error`, event `error.detail` and UI show the same specific cause, including at least the provider status or the key git stderr information.
 - 401/403/404 are not retried automatically and show actionable "update the token / permissions" guidance; network, 429, 5xx and retryable git transport failures retry with backoff instead of staying blocked forever.
-- Retries do not repeat completed stages; the prepare checkpoint preserves session/potential/attribution/cluster results.
+- Retries do not repeat completed stages; the prepare savepoint preserves session/potential/attribution/cluster results.
 - New tests cover error propagation, backoff classification and UI display; the docs and Agent Note land in the same PR.
 
 ## Gates and CI
