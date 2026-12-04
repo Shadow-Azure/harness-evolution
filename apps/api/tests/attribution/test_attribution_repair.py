@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
+from app.db.base import Database
 from app.db.crud.attributions import (
     AttributionRepository,
     EvolutionRunCandidateRepository,
     ProbeWrite,
 )
-from app.db.base import Database
 from app.db.crud.evolution import EvolutionRepository
 from app.service.evolution.attribution_repair import AttributionRepairService
 from tests.attribution.support import NOW, WORKSPACE_ID
