@@ -761,9 +761,16 @@ async def test_empty_sqlite_database_upgrades_to_head_idempotently(tmp_path: Pat
             for foreign_key in job_foreign_keys
             if foreign_key["name"] is not None
         } == {"fk_job_runs_created_by_users"}
+        descending_created_at = True
+        if database.dialect == "mysql":
+            async with database.engine.connect() as version_connection:
+                server_version = await version_connection.scalar(text("SELECT VERSION()"))
+            # MySQL 5.7 parses DESC in index definitions but reflects all columns
+            # as ascending; 8.0 preserves the declared descending direction.
+            descending_created_at = not str(server_version).startswith("5.7")
         assert await job_recency_index_directions(database) == [
             ("kind", False),
-            ("created_at", True),
+            ("created_at", descending_created_at),
         ]
         async with database.engine.connect() as connection:
             sync_columns, sync_indexes, sync_foreign_keys = await connection.run_sync(
@@ -1568,9 +1575,16 @@ async def test_empty_mysql_database_upgrades_to_head_idempotently() -> None:
             for foreign_key in job_foreign_keys
             if foreign_key["name"] is not None
         } == {"fk_job_runs_created_by_users"}
+        descending_created_at = True
+        if database.dialect == "mysql":
+            async with database.engine.connect() as version_connection:
+                server_version = await version_connection.scalar(text("SELECT VERSION()"))
+            # MySQL 5.7 parses DESC in index definitions but reflects all columns
+            # as ascending; 8.0 preserves the declared descending direction.
+            descending_created_at = not str(server_version).startswith("5.7")
         assert await job_recency_index_directions(database) == [
             ("kind", False),
-            ("created_at", True),
+            ("created_at", descending_created_at),
         ]
         async with database.engine.connect() as connection:
             sync_columns, sync_indexes, sync_foreign_keys = await connection.run_sync(

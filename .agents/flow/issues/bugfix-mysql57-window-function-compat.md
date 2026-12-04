@@ -4,7 +4,7 @@
 
 ```yaml flow
 kind: issue
-id: bugfix-112
+id: bugfix-113
 milestone: bugfix
 depends: []
 priority: P2
@@ -77,7 +77,7 @@ github:
 
 ```sh
 # SQLite and focused repository behavior
-cd apps/api && uv run pytest tests/bugfix-112-mysql57 tests/attribution/test_binding_retries.py tests/workspaces/test_scope_associations.py tests/m6-16-bad-case-catalog-sync/test_catalog_sync_repository.py tests/bugfix-49-shutdown-recovery/test_startup_recovery.py -q
+cd apps/api && uv run pytest tests/bugfix-113-mysql57 tests/attribution/test_binding_retries.py tests/workspaces/test_scope_associations.py tests/m6-16-bad-case-catalog-sync/test_catalog_sync_repository.py tests/bugfix-49-shutdown-recovery/test_startup_recovery.py -q
 
 # Full API regression
 pnpm test:api
