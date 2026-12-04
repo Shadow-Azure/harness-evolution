@@ -226,6 +226,7 @@ completed = subprocess.run(
      "--input-badcase", "input_badcase.json",
      "--bad-case-id", row["bad_case_id"],
      "--conclusion", "attributed",
+     "--confidence", "0.73",
      "--root-cause", "流程缺少校验",
      "--probe_object", row["object"],
      "--attribute-type", "flow",

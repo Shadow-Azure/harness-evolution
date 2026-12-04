@@ -1624,6 +1624,14 @@ async def test_local_attribution_from_wizard_to_cluster(
             .all()
         )
     assert reports
+    attribution_step = await launch_api.get(
+        f"{workspace}/evolution/runs/{accepted.json()['runId']}/steps/attribution"
+    )
+    assert attribution_step.status_code == 200, attribution_step.text
+    public_scores = {
+        row["attributionId"]: row["confidence"]
+        for row in attribution_step.json()["payload"]["rows"]
+    }
     if expected_mode:
         for batch in (binding_batch.name, accepted.json()["runId"]):
             output = root / "attribute_output" / batch
@@ -1673,6 +1681,13 @@ async def test_local_attribution_from_wizard_to_cluster(
             assert manifest["skill"] == original["skill"]
             assert writer.read_bytes() == old_writer
         canonical = report["report_payload"]["sourceReport"]
+        assert 0 <= canonical["confidence"] <= 1
+        assert (
+            canonical["confidence"]
+            == report["confidence"]
+            == report["report_payload"]["confidence"]
+        )
+        assert public_scores[report["probe_id"]] == canonical["confidence"]
         assert canonical["attribute_type"] in {
             "prompt",
             "model",
@@ -1687,6 +1702,7 @@ async def test_local_attribution_from_wizard_to_cluster(
             assert report["attribute_type"] is None
         if os.environ.get("HE_TEST_LIVE_ATTRIBUTION") != "1":
             assert canonical["attribute_type"] == "flow"
+            assert canonical["confidence"] == 0.73
     refreshed = await launch_api.post(
         f"{workspace}/evolution/preview/attribution", json=preview_body
     )

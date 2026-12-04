@@ -8,7 +8,11 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from app.third_party_api.ai_agent.attribution_case_tools import CaseTools, ReportFields
+from app.third_party_api.ai_agent.attribution_case_tools import (
+    CaseTools,
+    ReportFields,
+    create_server,
+)
 from app.third_party_api.attribution import writer_entrypoint
 
 
@@ -101,9 +105,11 @@ def test_only_platform_writer_chooses_paths_and_case_identity(case: Path) -> Non
         "probe_type": "agent",
         "attribute_type": "context",
         "conclusion": "attributed",
+        "confidence": 0.73,
         "root_cause": "平台 writer 校验根因字段",
         "probe_description": "--output=just literal analysis",
         "probe_analysis": "说明",
+        "evidence_references": ["event:main:1", "event:sub:2"],
     }
     for key in ("bad_case_id", "output", "input_badcase", "command"):
         with pytest.raises(ValidationError):
@@ -117,6 +123,8 @@ def test_only_platform_writer_chooses_paths_and_case_identity(case: Path) -> Non
     report = json.loads(output.read_bytes())
     assert report["from_bad_cases"][0]["bad_case_id"] == "case-one"
     assert report["probe_description"] == fields["probe_description"]
+    assert report["confidence"] == 0.73
+    assert report["evidence_references"] == fields["evidence_references"]
     assert json.loads((case / ".platform/receipt.json").read_bytes()) == {
         "path": output.name,
         "sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
@@ -127,3 +135,46 @@ def test_only_platform_writer_chooses_paths_and_case_identity(case: Path) -> Non
     with pytest.raises(ValueError, match="invalid staged writer"):
         tools.write_probe_report(ReportFields.model_validate(fields))
     assert not other.exists()
+
+
+def test_inconclusive_case_tool_report_without_a_causal_object(case: Path) -> None:
+    fields = ReportFields(
+        conclusion="inconclusive",
+        confidence=0.35,
+        attribute_type="unknown",
+        root_cause="缺少轨迹",
+        probe_analysis="执行结果缺失",
+        probe_description="归属待确认",
+    )
+    CaseTools(case).write_probe_report(fields)
+    report = json.loads((case / "probe_report.json").read_bytes())
+    assert report["confidence"] == 0.35
+    assert "probe_object" not in report
+
+
+@pytest.mark.parametrize("score", [True, "0.8", None, -0.1, 1.1, float("nan"), float("inf")])
+def test_case_tool_rejects_invalid_model_confidence(score: object) -> None:
+    with pytest.raises(ValidationError, match="confidence"):
+        ReportFields.model_validate(
+            {
+                "confidence": score,
+                "conclusion": "non_target",
+                "attribute_type": "error",
+                "root_cause": "外部错误",
+                "probe_analysis": "核对执行结果",
+                "probe_description": "外部错误",
+            }
+        )
+
+
+@pytest.mark.parametrize("scored", [False, True])
+async def test_advertised_tool_schema_matches_frozen_writer(case: Path, scored: bool) -> None:
+    if scored:
+        (case / ".platform/model-confidence").touch()
+    tools = await create_server(case).list_tools()
+    schema = next(tool.input_schema for tool in tools if tool.name == "write_probe_report")
+    report = schema["properties"]["report"]
+    if "$ref" in report:
+        report = schema["$defs"][report["$ref"].split("/")[-1]]
+    assert ("confidence" in report["properties"]) is scored
+    assert ("confidence" in report["required"]) is scored

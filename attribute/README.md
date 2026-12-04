@@ -45,7 +45,7 @@
 ## 输入如何生成
 
 1. 整棵 Session 树中有目标类型和名称的调用或节点即入选，版本未知或不同均可。每条 Badcase 单独生成输入。`input_badcase.json` 中的 `selected_target` 是分析对象，`bad_cases[0]` 保留问题上报对象、位置和元数据。
-2. 一次 Runner 调用内，同一 Session 的待处理 case 共享一次证据读取。`session_tree.json` 保存已归一化的 Agent 节点及事件；`traces.json` 以 Agent ID 为键保存已采集的脱敏轨迹。`trace_coverage.json` 的 `available_agent_ids` 和 `missing_agent_ids` 列出有非空轨迹的节点和缺轨迹的已知节点。`available`、`partial`、`normalized_events_only` 分别表示已知节点都有轨迹、部分缺失、只有归一化证据。覆盖状态反映轨迹是否存在，消息内容仍可能截断。补采或树变更后，新分析可生成新的证据版本。
+2. 每次 Runner 为同一 Session 读取一次证据。`session_tree.json` 存归一化节点及事件，`traces.json` 按 Agent ID 存脱敏轨迹。`trace_coverage.json` 的 `available_agent_ids`、`missing_agent_ids` 分列有轨迹和缺轨迹的节点。`available`、`partial`、`normalized_events_only` 对应全部、部分、无轨迹。消息可能截断。补采或树变更后的新分析可生成新证据版本。
 3. 保存 Git Agent 或 Skill 对象时，平台从选定提交读取定义，按原文哈希存入 `attribute_source/<definition_key>/definition.md`。绑定批次固定该提交与文件，执行时校验并脱敏。默认归因 Skill 来自平台内置包，自定义 Skill 来自当前空间上传包；同一对象绑定批次首次解析 Skill 时固定快照，包含包内文件、平台脚本、执行约定、Agent 和模型身份。向导关闭缓存并选择当前绑定包时，使用同一份快照重新分析。显式选择其他包时，仅为本次 Run 冻结所选包。
 4. 调用 Agent 前原子发布输入目录。清单记录工作空间、批次、触发来源、Badcase、Session、对象版本、Skill 及各项哈希。重试复用并校验该归档；多个批次可引用同一份 Session 证据或提示词。
 
@@ -54,6 +54,8 @@
 后台与向导用 `run_skill` 执行冻结的 Provider、模型和 Skill；任务文本引用 `skills/<skill_name>/SKILL.md` 中立布局，provider 经 `stage_skill` 适配自身形态并可前置原生前缀。Linux 默认用 bubblewrap，macOS 用 Seatbelt，从 provider 铺盘的布局加载 Skill。仅 Linux 显式设 `HE_ATTRIBUTION_BWRAP_ENABLED=false` 时，Claude 接收冻结的 `SKILL.md` 原文，用 `read_evidence` 读取输入及 `skill/` 资料，用 `write_probe_report` 调用平台脚本。每次尝试独享 HOME。两种模式均核验回执并按原始输入重算后入库。
 
 `attribute_log.json` 记录最近一次结果，`logs/<attempt>/` 保留历史。`execution.executionMode` 标明 `case-tools`、`bubblewrap` 或 `seatbelt`。日志包含提示词、输入清单、Claude 会话 ID、可见对话、工具调用和用量。主会话限读 8 MiB，见 `transcript.status`。`report_validated` 表示复核通过，入库查数据库。
+
+模型随结论通过 `--confidence` 提交基于证据的置信度（0–1）。脚本校验并写入，历史缺分显示“未提供”。
 
 ## 从报告查回输入
 

@@ -103,6 +103,7 @@ class ProbeReportReadModel:
     updated_at: datetime
     from_bad_cases: tuple[str, ...]
     from_bad_cases_count: int
+    confidence: float | None
     warnings: tuple[ExternalReadWarning, ...]
 
 

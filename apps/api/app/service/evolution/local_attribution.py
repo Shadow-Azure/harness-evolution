@@ -38,6 +38,7 @@ from app.service.evolution.attribution import (
     InputPreparer,
     resolve_attribution_engine,
 )
+from app.service.evolution.attribution_confidence import CONFIDENCE_NOT_REPORTED
 from app.service.evolution.attribution_contracts import (
     AttributionConclusion,
     AttributionMemberRef,
@@ -89,7 +90,10 @@ judges whether the selected target caused this specific failure: attributed for
 supported causation, non_target when evidence excludes it, inconclusive when the
 evidence cannot decide. Give --root-cause (including an external cause or evidence
 gap), --attribute-type, --probe-description and --probe-analysis citing the trace or
-missing evidence. Pass available trace coordinates with repeatable --evidence-ref.
+missing evidence. For every verdict, pass --confidence with your numeric confidence in
+that conclusion, from 0 (no confidence) to 1 (fully confident). Weigh corroborating,
+conflicting and missing evidence and explain the assessment in --probe-analysis.
+Pass available trace coordinates with repeatable --evidence-ref.
 Keep explanations in Chinese. Supply --probe_object, --probe_type
 and --object-version only for an identified causal object. A proposal can accompany
 any verdict. Do not write the report JSON by hand.
@@ -305,6 +309,7 @@ class LocalAttribution:
             "llm": self.settings.attribution_llm,
             "contract": _digest(INSTRUCTIONS.encode()),
             "explicitConclusion": True,
+            "modelConfidence": True,
             "revision": revision,
             "files": {k: _digest(v) for k, v in files.items()},
         }
@@ -640,6 +645,9 @@ class LocalAttribution:
         platform = work / ".platform"
         platform.mkdir()
         (platform / "make_probe_report.py").write_bytes(original_writer)
+        # The stdio tool advertises the arguments accepted by this snapshot's writer.
+        if manifest.get("modelConfidence") is True:
+            (platform / "model-confidence").touch()
         files["make_probe_report.py"] = Path(writer_entrypoint.__file__).read_bytes()
         prefix = provider.stage_skill(work, name, files)
         for filename, text in item.local_input.items():
@@ -733,6 +741,7 @@ class LocalAttribution:
                     candidate,
                     output,
                     explicit_conclusion=manifest.get("explicitConclusion") is True,
+                    model_confidence=manifest.get("modelConfidence") is True,
                 )
                 log.update(
                     status="report_validated",
@@ -763,14 +772,15 @@ class LocalAttribution:
         category = report["attribute_type"]
         # In-flight snapshots can still contain the old writer, which has no verdict.
         conclusion: AttributionConclusion = report.get("conclusion", "inconclusive")
-        warnings = ["CONFIDENCE_NOT_REPORTED"]
+        confidence = report.get("confidence")
+        warnings = [CONFIDENCE_NOT_REPORTED] if confidence is None else []
         if "conclusion" not in report:
             warnings.append("LEGACY_REPORT_MISSING_CONCLUSION")
         member = _report_member(item, report)
         return AttributionResult(
             conclusion=conclusion,
             category=cast(AttributionCategory, category) if conclusion == "attributed" else None,
-            confidence=0.0,
+            confidence=confidence,
             reason=report["probe_description"],
             reasoning=report["probe_analysis"],
             evidence_references=tuple(report.get("evidence_references", [])),
@@ -840,6 +850,7 @@ def canonical_report(
     output: Path,
     *,
     explicit_conclusion: bool = True,
+    model_confidence: bool = True,
 ) -> dict[str, Any]:
     """Reinvoke the trusted writer. Reject any change to script-derived fields."""
     row = json.loads(original_input)["bad_cases"][0]
@@ -862,6 +873,13 @@ def canonical_report(
         if not isinstance(value, str) or (field != "object_version" and not value.strip()):
             raise ValueError(f"invalid report field {field}")
         args.append(f"--{option}={value}")
+    if explicit_conclusion and model_confidence:
+        score = draft.get("confidence")
+        if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1:
+            raise ValueError(
+                "invalid report field confidence: expected a finite number from 0 to 1"
+            )
+        args.append(f"--confidence={score}")
     if explicit_conclusion:
         references = draft.get("evidence_references")
         if not isinstance(references, list) or not all(isinstance(ref, str) for ref in references):
@@ -904,10 +922,9 @@ def canonical_report(
             timeout=15,
         )
         canonical = json.loads(report_file.read_bytes())
-        if canonical != draft:
+        if _json(canonical) != _json(draft):
             raise ValueError("report disagrees with canonical case provenance or schema")
-        # Frozen writers may still echo the legacy spelling. Verify the original
-        # emission first; only normalize the published report's target type.
+        # Older writers can still emit the plural object type.
         if canonical.get("probe_type") == "agents":
             canonical["probe_type"] = "agent"
             report_file.write_text(

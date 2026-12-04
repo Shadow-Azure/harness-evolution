@@ -159,6 +159,7 @@ const attributions: AttributionDetail[] = [
   attribution({
     attributionId: "AT-0001",
     objectName: "project-knowledge",
+    confidence: null,
     objectType: "knowledge",
     objectVersion: null,
     category: "prompt",
@@ -184,7 +185,7 @@ const attributions: AttributionDetail[] = [
     objectCommit: "5c41d7a",
     conclusion: "non_target",
     category: null,
-    confidence: 0.74,
+    confidence: 0.7345,
     createdAt: "2026-10-20T09:06:00+08:00",
     reason: "review-agent 的触发点在 bad case 之后。",
     triggerCompare: {
@@ -197,6 +198,7 @@ const attributions: AttributionDetail[] = [
   attribution({
     attributionId: "AT-0003",
     objectName: "checklist-skill",
+    confidence: 0,
     createdAt: "2026-10-20T09:05:00+08:00",
   }),
   attribution({
@@ -472,7 +474,7 @@ describe("error detail page", () => {
     expect(report.get(".conclusion").text()).not.toContain("未分类");
     expect(report.text()).toContain("review-agent");
     expect(report.text()).toContain("触发点无法比较");
-    expect(report.text()).toContain("74%");
+    expect(report.text()).toContain("73.45%");
     expect(report.text()).toContain("v2 · m11-02-smoke");
     expect(report.text()).toContain("结论边界");
     expect(wrapper.get("[data-bad-case-id='case-error'] .attr-item.active").text())
@@ -488,6 +490,7 @@ describe("error detail page", () => {
     expect(
       wrapper.get("[data-testid='attribution-report']").text(),
     ).toContain("可归因到本对象");
+    expect(wrapper.get("[data-testid='attribution-report']").text()).toContain("0%");
 
     await wrapper.get("[data-testid='attribution-prev']").trigger("click");
     await settle();
@@ -507,6 +510,8 @@ describe("error detail page", () => {
       "该归因没有固定的对象版本，不能视为精确版本命中；轨迹时间戳待重放。",
     );
     expect(report.text()).toContain("ATTRIBUTION_VERSION_UNKNOWN");
+    expect(report.text()).toContain("未提供");
+    expect(report.text()).not.toContain("0%");
   });
 
   it("paginates each expanded group by two attributions", async () => {

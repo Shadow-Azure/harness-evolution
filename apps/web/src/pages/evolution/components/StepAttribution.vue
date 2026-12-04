@@ -17,6 +17,7 @@ import { queryKeys } from "../../../api/queryKeys";
 import { formatApiError } from "../../../app/apiError";
 import { useAttributionJobs } from "../../../composables/useAttributionJobs";
 import { attributionCategory } from "../../../utils/attributionCategory";
+import { formatAttributionConfidence } from "../../../utils/attributionConfidence";
 import { badCaseDeepLink } from "../../../utils/badCaseId";
 import { runTargets } from "../runDetail";
 
@@ -270,10 +271,6 @@ function sourceLabel(source: StepAttributionRow["source"]): string {
   if (source === "cached") return "缓存";
   if (source === "skipped") return "跳过";
   return "新增";
-}
-
-function confidenceLabel(value: number | null): string {
-  return value === null ? "—" : `${(value * 100).toFixed(0)}%`;
 }
 
 function statusLabel(status: AttributionJobView["status"]): string {
@@ -648,7 +645,7 @@ async function cancelJob(jobId: string): Promise<void> {
               >{{ row.objectLevel ? "对象级" : sourceLabel(row.source) }}</span>
             </td>
             <td class="mono">
-              {{ confidenceLabel(row.confidence) }}
+              {{ row.attributionId ? formatAttributionConfidence(row.confidence) : "—" }}
             </td>
             <td class="membership">
               <template v-if="row.objectLevel && !row.attributionId">

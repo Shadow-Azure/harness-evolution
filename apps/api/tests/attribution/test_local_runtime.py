@@ -63,6 +63,7 @@ class ScriptAgent(FakeAIAgentProvider):
     provider_id = "script-test"
     category = "flow"
     verdict = "attributed"
+    confidence = 0.73
     cause = "流程缺少校验"
     capabilities: ClassVar[frozenset[str]] = frozenset({"analyze", "edit", "skill"})
 
@@ -84,6 +85,7 @@ class ScriptAgent(FakeAIAgentProvider):
             "分析本目录的 input_badcase.json 并生成归因报告。"
         )
         assert not (directory / ".claude").exists()
+        assert "--confidence" in (directory / "skills" / skill / "SKILL.md").read_text()
         assert (directory / "session_tree.json").is_file()
         assert (directory / "attribute_source.md").is_file()
         row = json.loads((directory / "input_badcase.json").read_bytes())["bad_cases"][0]
@@ -96,6 +98,8 @@ class ScriptAgent(FakeAIAgentProvider):
             row["bad_case_id"],
             "--conclusion",
             self.verdict,
+            "--confidence",
+            str(self.confidence),
             "--evidence-ref",
             "event:main:1",
             "--root-cause",
@@ -150,20 +154,22 @@ class DeployTrackingAgent(ScriptAgent):
 
 
 @pytest.mark.parametrize(
-    ("category", "verdict", "cause"),
-    [("flow", "attributed", "目标流程缺少校验")]
+    ("category", "verdict", "cause", "score"),
+    [("flow", "attributed", "目标流程缺少校验", 0.73)]
     if os.environ.get("HE_TEST_LIVE_ATTRIBUTION") == "1"
     else [
-        ("flow", "attributed", "目标流程缺少校验"),
-        ("context", "attributed", "目标丢失输入上下文"),
-        ("error", "non_target", "评分环境过期。修改目标只能改善汇报"),
-        ("error", "inconclusive", "已观测到错误。缺少判断归属的轨迹"),
+        ("flow", "attributed", "目标流程缺少校验", 0.73),
+        ("context", "attributed", "目标丢失输入上下文", 1.0),
+        ("error", "non_target", "评分环境过期。修改目标只能改善汇报", 0.8635),
+        ("error", "inconclusive", "已观测到错误。缺少判断归属的轨迹", 0.42),
+        ("unknown", "inconclusive", "缺少轨迹", 0.0),
     ],
 )
 async def test_local_skill_report_to_sqlite(
     category: str,
     verdict: str,
     cause: str,
+    score: float,
     attribution_harness: Harness,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -173,6 +179,7 @@ async def test_local_skill_report_to_sqlite(
     monkeypatch.setattr(ScriptAgent, "category", category)
     monkeypatch.setattr(ScriptAgent, "verdict", verdict)
     monkeypatch.setattr(ScriptAgent, "cause", cause)
+    monkeypatch.setattr(ScriptAgent, "confidence", score)
     use_claude = os.environ.get("HE_TEST_LIVE_ATTRIBUTION") == "1"
     monkeypatch.setitem(factory._REGISTRY, ScriptAgent.provider_id, ScriptAgent)
     settings = Settings(
@@ -306,11 +313,16 @@ async def test_local_skill_report_to_sqlite(
         assert failure["attempt"] != audit["attempt"]
     assert persisted["report_payload"]["sourceReport"] == json.loads(artifact.read_bytes())
     source = persisted["report_payload"]["sourceReport"]
+    reported = source["confidence"]
+    assert isinstance(reported, float) and 0 <= reported <= 1
+    assert reported == persisted["confidence"] == persisted["report_payload"]["confidence"]
+    assert "CONFIDENCE_NOT_REPORTED" not in persisted["report_payload"]["warnings"]
     assert source["selected_target"]["name"] == run.target_name
     assert (
         persisted["conclusion"] == source["conclusion"] == persisted["report_payload"]["conclusion"]
     )
     if not use_claude:
+        assert reported == score
         assert source["conclusion"] == verdict
         assert source["root_cause"] == cause
         assert source["proposal"]["change"]
@@ -327,6 +339,7 @@ async def test_local_skill_report_to_sqlite(
     )
     assert detail.conclusion == source["conclusion"]
     assert detail.report is not None and detail.report.source_report == source
+    assert detail.confidence == detail.report.confidence == reported
     tampered = persisted["report_payload"]["sourceReport"].copy()
     tampered["probe_id"] = "wrong-session"
 
@@ -483,11 +496,19 @@ async def test_skill_case_drives_staging_from_the_frozen_provider(
 
 @pytest.mark.parametrize(
     "args",
-    [[], ["--conclusion", "maybe"], ["--conclusion", "attributed", "--attribute-type", "unknown"]],
-    ids=["missing-verdict", "invalid-verdict", "unclassified-positive"],
+    [
+        ["--confidence=0.73"],
+        ["--conclusion=maybe", "--confidence=0.73"],
+        ["--conclusion=attributed", "--attribute-type=unknown", "--confidence=0.73"],
+        ["--conclusion=attributed"],
+        *[
+            ["--conclusion=attributed", f"--confidence={value}"]
+            for value in ("-0.01", "1.01", "nan", "inf", "-inf", "true", "text")
+        ],
+    ],
 )
-def test_writer_rejects_invalid_verdicts(tmp_path: Path, args: list[str]) -> None:
-    """A missing or malformed verdict can never yield a new report."""
+def test_writer_rejects_invalid_verdict_or_confidence(tmp_path: Path, args: list[str]) -> None:
+    """Both a valid verdict and a finite confidence are required for every new report."""
     writer = Settings().attribution_default_skill_path.with_name("make_probe_report.py")
     data = tmp_path / "input_badcase.json"
     output = tmp_path / "probe_report.json"
@@ -547,6 +568,7 @@ def test_writer_target_type_preserves_reported_source(kind: str, expected: str) 
         session_id="root",
         selected_target={"name": "target", "type": "skill", "version": "v1"},
         conclusion="non_target",
+        confidence=0.94,
         root_cause="upstream owner",
         evidence_references=[],
         bad_case={"bad_case_id": "case", "type": "skill", "object": "reporter"},
@@ -573,6 +595,7 @@ def test_writer_generates_stable_bounded_ids_for_long_report_inputs() -> None:
             selected_target={"type": "skill", "name": name, "version": "v1", "revision": revision},
             bad_case={"bad_case_id": case_id},
             conclusion="inconclusive",
+            confidence=0.15,
             root_cause="missing trace",
             evidence_references=[],
             probe_object=None,
@@ -596,9 +619,13 @@ def test_writer_generates_stable_bounded_ids_for_long_report_inputs() -> None:
     assert report_id("a*b", "c") != report_id("a", "b*c")
 
 
-def test_frozen_plural_writer_is_validated_before_normalization(tmp_path: Path) -> None:
-    original = json.dumps({"bad_cases": [{"bad_case_id": "case"}]})
-    draft = {
+@pytest.mark.parametrize("explicit_verdict", [False, True])
+def test_frozen_writer_is_validated_before_normalization(
+    tmp_path: Path, explicit_verdict: bool
+) -> None:
+    row = {"bad_case_id": "case"}
+    original = json.dumps({"bad_cases": [row]})
+    draft: dict[str, Any] = {
         "probe_id": "immutable-id",
         "probe_type": "agents",
         "probe_object": "owner",
@@ -608,15 +635,29 @@ def test_frozen_plural_writer_is_validated_before_normalization(tmp_path: Path) 
         "probe_analysis": "test",
         "from_bad_cases": [{"bad_case_id": "case", "type": "skill"}],
     }
+    if explicit_verdict:
+        draft.update(conclusion="non_target", root_cause="upstream", evidence_references=[])
     writer = tmp_path / "frozen.py"
     writer.write_text(
         "import pathlib,sys\npathlib.Path(sys.argv[-1]).write_text(" + repr(json.dumps(draft)) + ")"
     )
     with pytest.raises(ValueError, match="provenance"):
         canonical_report(
-            writer, original, {**draft, "probe_id": "tampered"}, tmp_path, explicit_conclusion=False
+            writer,
+            original,
+            {**draft, "probe_id": "tampered"},
+            tmp_path,
+            explicit_conclusion=explicit_verdict,
+            model_confidence=False,
         )
-    report = canonical_report(writer, original, draft, tmp_path, explicit_conclusion=False)
+    report = canonical_report(
+        writer,
+        original,
+        draft,
+        tmp_path,
+        explicit_conclusion=explicit_verdict,
+        model_confidence=False,
+    )
     assert (
         json.loads((tmp_path / "probe_report.json").read_bytes())
         == report
@@ -710,6 +751,7 @@ def test_canonical_report_retains_detail_and_proposal_for_verified_input(tmp_pat
         session_id="session",
         selected_target=target,
         conclusion="non_target",
+        confidence=0.7345,
         root_cause="Missing input from upstream",
         evidence_references=["event:agent:1"],
         bad_case=row,
@@ -723,8 +765,12 @@ def test_canonical_report_retains_detail_and_proposal_for_verified_input(tmp_pat
         proposal={"change": "Pass the input."},
     )
     assert canonical_report(writer, original, report, tmp_path) == report
+    assert report["confidence"] == 0.7345
     for invalid, reason in (
         ({"conclusion": None}, "report field conclusion"),
+        ({"confidence": None}, "report field confidence"),
+        ({"confidence": True}, "report field confidence"),
+        ({"confidence": float("nan")}, "report field confidence"),
         ({"selected_target": {"name": "another"}}, "canonical"),
         ({"probe_type": None}, "probe_type"),
         ({"probe_object": ""}, "report field"),

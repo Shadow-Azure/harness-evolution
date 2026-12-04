@@ -43,6 +43,8 @@ class ProbeHitRow:
     case_agent_model: str | None
     session_model: str | None
     probe_started_at: datetime | None
+    confidence: float | None = None
+    report_warnings: object = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +109,8 @@ class ProbeQueryRepository:
                 probe_reports.c.object_version,
                 probe_reports.c.attribute_type,
                 probe_reports.c.conclusion,
+                probe_reports.c.confidence,
+                probe_reports.c.report_payload["warnings"].label("report_warnings"),
                 probe_reports.c.probe_description,
                 probe_reports.c.probe_analysis,
                 session_families.c.title.label("session_title"),
@@ -225,6 +229,8 @@ def _row_hit(row: Mapping[str, Any]) -> ProbeHitRow:
         case_agent_model=_text(row["case_agent_model"]),
         session_model=_text(row["session_model"]),
         probe_started_at=_time(row["probe_started_at"]),
+        confidence=row["confidence"],
+        report_warnings=row["report_warnings"],
     )
 
 

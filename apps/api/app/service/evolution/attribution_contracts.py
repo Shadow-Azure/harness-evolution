@@ -82,6 +82,7 @@ class AttributionReportV2(IdentityModel):
     target: AttributionTargetRef
     target_scope: AttributionTargetScope = "member"
     conclusion: AttributionConclusion
+    confidence: float | None = Field(default=None, ge=0, le=1)
     category: AttributionCategory | None = None
     introduction_point: AttributionPoint | None = None
     detection_point: AttributionPoint | None = None

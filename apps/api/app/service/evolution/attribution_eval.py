@@ -163,7 +163,7 @@ class ShadowActual(IdentityModel):
 
     conclusion: Literal["attributed", "non_target", "inconclusive"]
     category: Literal["model", "prompt", "error", "flow", "context"] | None
-    confidence: float
+    confidence: float | None
     summary: str
     evidence_references: list[str]
     warnings: list[str]

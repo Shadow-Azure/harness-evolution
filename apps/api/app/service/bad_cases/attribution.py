@@ -28,6 +28,10 @@ from app.service.bad_cases.attribution_schemas import (
     AttributionWarning,
     VersionState,
 )
+from app.service.evolution.attribution_confidence import (
+    CONFIDENCE_NOT_REPORTED,
+    reported_confidence,
+)
 from app.service.evolution.attribution_contracts import (
     AttributionExecutionManifest,
     AttributionReportV2,
@@ -157,7 +161,9 @@ class AttributionReadService:
             object_commit=_short_commit(record.object_commit),
             conclusion=cast(AttributionConclusion, record.conclusion),
             category=cast(AttributionCategory | None, record.attribute_type),
-            confidence=record.confidence,
+            confidence=reported_confidence(
+                record.confidence, (record.report_payload or {}).get("warnings")
+            ),
             run_id=record.last_reused_run_id or record.created_run_id,
             is_cached=record.last_reused_run_id is not None,
             reused_count=record.reused_count,
@@ -173,6 +179,11 @@ class AttributionReadService:
         """Project one joined row into the detail contract with trigger evidence."""
         item = self._item(record)
         order = _trigger_order(candidate)
+        warnings = _evidence_warnings(record, order)
+        if item.confidence is None:
+            warnings.append(
+                AttributionWarning(code=CONFIDENCE_NOT_REPORTED, message="该报告未提供置信度。")
+            )
         version_state: VersionState = "exact" if record.object_version is not None else "unknown"
         return AttributionDetail(
             **item.model_dump(),
@@ -183,7 +194,9 @@ class AttributionReadService:
             attribution_engine=record.attribution_engine,
             report_schema_version=record.report_schema_version,
             report=(
-                AttributionReportV2.model_validate(record.report_payload)
+                AttributionReportV2.model_validate(
+                    {**record.report_payload, "confidence": item.confidence}
+                )
                 if record.report_payload is not None
                 else None
             ),
@@ -199,7 +212,7 @@ class AttributionReadService:
                 order=order,
                 version_state=version_state,
             ),
-            warnings=_evidence_warnings(record, order),
+            warnings=warnings,
         )
 
 

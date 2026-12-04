@@ -15,6 +15,7 @@ import {
   shortBadCaseId,
 } from "../../../utils/badCaseId";
 import { attributionCategory } from "../../../utils/attributionCategory";
+import { formatAttributionConfidence } from "../../../utils/attributionConfidence";
 import { renderMarkdown } from "../../../utils/markdown";
 import { formatStartedAt } from "../../../utils/sessionDisplay";
 import {
@@ -72,11 +73,6 @@ const runLink = computed(() => {
 });
 const reasoningHtml = computed(() =>
   props.attribution ? renderMarkdown(props.attribution.reasoning) : "",
-);
-const confidencePercent = computed(() =>
-  props.attribution
-    ? `${Math.round(props.attribution.confidence * 100)}%`
-    : "",
 );
 const triggerOrder = computed(() =>
   props.attribution
@@ -219,7 +215,7 @@ function move(direction: -1 | 1): void {
       </div>
       <div class="meta-row">
         <span class="label">置信度</span>
-        <span class="value mono">{{ confidencePercent }}</span>
+        <span class="value mono">{{ formatAttributionConfidence(attribution.confidence) }}</span>
         <span class="label spaced">策略</span>
         <span class="value">{{ attribution.policyVersion }} · {{ attribution.attributionEngine }}</span>
       </div>
