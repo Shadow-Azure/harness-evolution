@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-push-fork-preparation-blocked.md
-bugfix-push-fork-preparation-blocked.md: 2661dbaa81f4ab5a3a7bbe0ea15d2d0bbe0f95e2
-bugfix-push-fork-preparation-blocked.en.md: 557282ccc22a7a0635ecb0a1d3b28788ba4f1dd1
+bugfix-push-fork-preparation-blocked.md: 352e5a861e4b7f8ebfbe19a1b76901cf93b8cc78
+bugfix-push-fork-preparation-blocked.en.md: 9cead61bf2530790db4af941a18098ad9b28cedd
