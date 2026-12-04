@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { EvolutionRunList } from "@harness/contracts";
+import type { EvolutionRunPage } from "@harness/contracts";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { http, HttpResponse } from "msw";
@@ -14,9 +14,12 @@ import { useEvolutionRuns } from "./useEvolutionRuns";
 
 const workspaceId = "ws-test";
 
-const response: EvolutionRunList = {
-  running: [],
-  history: [],
+const response: EvolutionRunPage = {
+  items: [],
+  total: 0,
+  page: 1,
+  pageSize: 10,
+  objects: [],
 };
 
 let client: QueryClient;
@@ -58,7 +61,7 @@ describe("useEvolutionRuns", () => {
 
     await expect.poll(() => model.data.value).toEqual(response);
     expect(
-      client.getQueryData(queryKeys.evolutionRuns(workspaceId)),
+      client.getQueryData([...queryKeys.evolutionRuns(workspaceId), {}]),
     ).toEqual(response);
   });
 

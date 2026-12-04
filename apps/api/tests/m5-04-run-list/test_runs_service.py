@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from typing import Literal
 
 import pytest
 
@@ -12,6 +13,7 @@ from app.db.models.evolution import (
     EvolutionFinalRecord,
     EvolutionRunRecord,
     EvolutionRunSummaryRecord,
+    EvolutionRunTargetRecord,
 )
 from app.service.evolution.runs import EvolutionRunService
 
@@ -29,6 +31,10 @@ def _run(
     potential_policy: dict[str, object] | None = None,
     cache_enabled: bool = False,
     attribution_engine: str = "legacy-probe-import",
+    created_at: datetime = NOW,
+    target_name: str = "deep-research",
+    targets: tuple[EvolutionRunTargetRecord, ...] = (),
+    control_state: Literal["running", "pause_requested", "paused"] = "running",
 ) -> EvolutionRunRecord:
     """Build a complete run snapshot for a deterministic service test."""
     return EvolutionRunRecord(
@@ -39,7 +45,7 @@ def _run(
         eval_config={},
         target_config_id=None,
         target_type="skill",
-        target_name="deep-research",
+        target_name=target_name,
         target_version="v2.0.0",
         repo_url="https://example.invalid/skills.git",
         sub_dir="skills/deep-research",
@@ -66,7 +72,9 @@ def _run(
         progress_unit=progress_unit,
         stats=stats or {},
         created_by="user-1",
-        created_at=NOW,
+        created_at=created_at,
+        targets=targets,
+        control_state=control_state,
         finished_at=NOW if status in {"completed", "failed", "interrupted"} else None,
         potential_policy=potential_policy,
         cache_enabled=cache_enabled,
@@ -324,3 +332,191 @@ async def test_failed_run_error_keeps_only_the_sanitized_summary() -> None:
     assert card.error.stage == "eval"
     assert card.error.message == "sandbox timeout"
     assert card.error.at == NOW
+
+
+def _paged_rows() -> tuple[EvolutionRunSummaryRecord, ...]:
+    """Build a run set that exercises every list filter and two pages."""
+    multi_targets = (
+        EvolutionRunTargetRecord(
+            id="target-explore",
+            run_id="run-multi",
+            seq=1,
+            object_type="agent",
+            object_name="Explore",
+            target_version="v1.5.0",
+            target_revision=None,
+            sub_dir="agents/explore",
+        ),
+        EvolutionRunTargetRecord(
+            id="target-review",
+            run_id="run-multi",
+            seq=2,
+            object_type="skill",
+            object_name="code-review",
+            target_version="v2.4.0",
+            target_revision=None,
+            sub_dir="skills/code-review",
+        ),
+    )
+    return (
+        _summary(
+            _run(
+                "run-active-new",
+                "running",
+                progress_unit=2,
+                created_at=datetime(2026, 10, 27, 8, 0, tzinfo=UTC),
+            ),
+            clusters=2,
+        ),
+        _summary(
+            _run(
+                "run-blocked",
+                "blocked",
+                progress_unit=2,
+                created_at=datetime(2026, 10, 26, 8, 0, tzinfo=UTC),
+            ),
+            clusters=2,
+        ),
+        _summary(
+            _run(
+                "run-paused",
+                "running",
+                progress_unit=2,
+                control_state="paused",
+                created_at=datetime(2026, 10, 25, 8, 0, tzinfo=UTC),
+            ),
+            clusters=2,
+        ),
+        _summary(
+            _run(
+                "run-done",
+                "completed",
+                progress_unit=7,
+                created_at=datetime(2026, 10, 24, 8, 0, tzinfo=UTC),
+            ),
+            clusters=2,
+        ),
+        _summary(
+            _run(
+                "run-failed",
+                "failed",
+                progress_unit=2,
+                error=("eval", "sandbox timeout"),
+                created_at=datetime(2026, 10, 23, 8, 0, tzinfo=UTC),
+            ),
+            clusters=2,
+        ),
+        _summary(
+            _run(
+                "run-interrupted",
+                "interrupted",
+                progress_unit=7,
+                created_at=datetime(2026, 10, 22, 8, 0, tzinfo=UTC),
+            ),
+            clusters=2,
+        ),
+        _summary(
+            _run(
+                "run-multi",
+                "completed",
+                progress_unit=7,
+                target_name="agent-skills",
+                targets=multi_targets,
+                potential_policy={"preset": "custom"},
+                created_at=datetime(2026, 10, 21, 8, 0, tzinfo=UTC),
+            ),
+            clusters=2,
+        ),
+    )
+
+
+async def test_list_page_orders_filters_and_paginates_flat_cards() -> None:
+    """The flat page intersects filters, keeps stable order, and clamps pages."""
+    service = EvolutionRunService(FakeRunStore(_paged_rows()))
+
+    first = await service.list_page(page=1, page_size=2)
+    last = await service.list_page(page=99, page_size=2)
+    default = await service.list_page()
+
+    assert [card.run_id for card in first.items] == [
+        "run-active-new",
+        "run-blocked",
+    ]
+    assert first.total == 7
+    assert first.page == 1
+    assert first.page_size == 2
+    assert first.objects == [
+        "Explore",
+        "code-review",
+        "deep-research",
+    ]
+    assert [card.run_id for card in last.items] == ["run-multi"]
+    assert last.page == 4
+    assert len(default.items) == 7
+    assert default.page_size == 10
+
+
+async def test_list_page_status_object_policy_and_date_filters() -> None:
+    """Each filter narrows the same flat set and combinations intersect."""
+    service = EvolutionRunService(FakeRunStore(_paged_rows()))
+
+    active = await service.list_page(run_status="active")
+    paused = await service.list_page(run_status="paused")
+    done = await service.list_page(run_status="done")
+    failed = await service.list_page(run_status="failed")
+    explore = await service.list_page(object_name="Explore")
+    custom = await service.list_page(policy="custom")
+    window = await service.list_page(
+        from_date=date(2026, 10, 24),
+        to_date=date(2026, 10, 26),
+    )
+    combined = await service.list_page(
+        run_status="done",
+        policy="default",
+        from_date=date(2026, 10, 24),
+        to_date=date(2026, 10, 26),
+    )
+
+    assert [card.run_id for card in active.items] == [
+        "run-active-new",
+        "run-blocked",
+    ]
+    assert [card.run_id for card in paused.items] == ["run-paused"]
+    assert [card.run_id for card in done.items] == [
+        "run-done",
+        "run-interrupted",
+        "run-multi",
+    ]
+    assert [card.run_id for card in failed.items] == ["run-failed"]
+    assert [card.run_id for card in explore.items] == ["run-multi"]
+    assert [card.run_id for card in custom.items] == ["run-multi"]
+    assert [card.run_id for card in window.items] == [
+        "run-blocked",
+        "run-paused",
+        "run-done",
+    ]
+    assert [card.run_id for card in combined.items] == ["run-done"]
+    assert active.objects == [
+        "Explore",
+        "code-review",
+        "deep-research",
+    ]
+
+
+async def test_list_page_empty_result_keeps_filter_options() -> None:
+    """A no-match filter returns an empty first page without losing objects."""
+    service = EvolutionRunService(FakeRunStore(_paged_rows()))
+
+    page = await service.list_page(
+        run_status="failed",
+        object_name="Explore",
+    )
+
+    assert page.items == []
+    assert page.total == 0
+    assert page.page == 1
+    assert page.objects == [
+        "Explore",
+        "code-review",
+        "deep-research",
+    ]

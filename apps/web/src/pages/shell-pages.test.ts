@@ -106,7 +106,7 @@ describe("M1 shell pages", () => {
   it("renders the backend-owned evolution run list shell", async () => {
     server.use(
       http.get(`/api/workspaces/${TEST_WORKSPACE_ID}/evolution/runs`, () =>
-        HttpResponse.json({ running: [], history: [] })),
+        HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 10, objects: [] })),
     );
     const wrapper = await withRouter(
       EvolutionPage,
@@ -115,7 +115,7 @@ describe("M1 shell pages", () => {
     await flushPromises();
 
     expect(wrapper.find("[data-testid='evolution-run-list']").exists()).toBe(true);
-    expect(wrapper.text()).toContain("当前没有正在执行的自进化");
+    expect(wrapper.text()).toContain("没有匹配的运行");
     expect(wrapper.find(".canvas").exists()).toBe(false);
   });
 

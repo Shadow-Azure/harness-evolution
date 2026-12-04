@@ -1588,7 +1588,7 @@ export interface paths {
         };
         /**
          * List Runs
-         * @description Return backend-ordered running and history groups for this workspace.
+         * @description Return one filtered, flat page of runs owned by this workspace.
          */
         get: operations["list_runs_api_workspaces__wid__evolution_runs_get"];
         put?: never;
@@ -3989,6 +3989,22 @@ export interface components {
             history: components["schemas"]["EvolutionRunCard"][];
             /** Running */
             running: components["schemas"]["EvolutionRunCard"][];
+        };
+        /**
+         * EvolutionRunPage
+         * @description One filtered, flat page of run cards for the production list page.
+         */
+        EvolutionRunPage: {
+            /** Items */
+            items: components["schemas"]["EvolutionRunCard"][];
+            /** Objects */
+            objects: string[];
+            /** Page */
+            page: number;
+            /** Pagesize */
+            pageSize: number;
+            /** Total */
+            total: number;
         };
         /**
          * EvolutionRunPolicy
@@ -12570,7 +12586,15 @@ export interface operations {
     };
     list_runs_api_workspaces__wid__evolution_runs_get: {
         parameters: {
-            query?: never;
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                status?: "all" | "active" | "paused" | "done" | "failed";
+                object?: string | null;
+                policy?: "all" | "default" | "custom";
+                page?: number;
+                pageSize?: number;
+            };
             header?: never;
             path: {
                 wid: string;
@@ -12585,7 +12609,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EvolutionRunList"];
+                    "application/json": components["schemas"]["EvolutionRunPage"];
                 };
             };
             /** @description Authentication is required */

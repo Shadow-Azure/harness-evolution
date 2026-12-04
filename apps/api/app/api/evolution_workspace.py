@@ -51,8 +51,10 @@ from app.service.evolution.retry import (
 )
 from app.service.evolution.runs import (
     EvolutionRunDetail,
-    EvolutionRunList,
+    EvolutionRunPage,
     EvolutionRunService,
+    RunListPolicy,
+    RunListStatus,
 )
 from app.service.evolution.stages import (
     EvolutionStageService,
@@ -409,10 +411,29 @@ async def list_runs(
     request: Request,
     wid: WorkspaceId,
     access: ViewerAccess,
-) -> EvolutionRunList:
-    """Return backend-ordered running and history groups for this workspace."""
+    from_date: Annotated[date | None, Query(alias="from")] = None,
+    to_date: Annotated[date | None, Query(alias="to")] = None,
+    run_status: Annotated[RunListStatus, Query(alias="status")] = "all",
+    object_name: Annotated[
+        str | None,
+        Query(alias="object", min_length=1, max_length=128),
+    ] = None,
+    policy: Annotated[RunListPolicy, Query()] = "all",
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(alias="pageSize", ge=1, le=50)] = 10,
+) -> EvolutionRunPage:
+    """Return one filtered, flat page of runs owned by this workspace."""
     del access
-    return await runs_from(request).list(workspace_ids=(wid,))
+    return await runs_from(request).list_page(
+        workspace_ids=(wid,),
+        from_date=from_date,
+        to_date=to_date,
+        run_status=run_status,
+        object_name=object_name,
+        policy=policy,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.get(
