@@ -1041,6 +1041,15 @@ describe("evolution step content", () => {
       .find((stat) => stat.text().includes("已出报告"));
     expect(reportStat?.text()).toContain("2");
 
+    const attributedStat = wrapper
+      .findAll(".wz-stats .st")
+      .find((stat) => stat.text().includes("对象级已归因"));
+    expect(attributedStat?.get("b").text()).toBe("0");
+    const skippedStat = wrapper
+      .findAll(".wz-stats .st")
+      .find((stat) => stat.text().includes("对象级未归因/失败"));
+    expect(skippedStat?.get("b").text()).toBe("1");
+
     const rows = wrapper.findAll("tbody tr");
     expect(rows).toHaveLength(3);
     const objectRow = rows[2]!;

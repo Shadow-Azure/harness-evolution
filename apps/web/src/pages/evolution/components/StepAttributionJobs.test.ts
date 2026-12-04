@@ -129,6 +129,77 @@ function skippedJob() {
   };
 }
 
+const timeoutDetail = "TimeoutError: Claude Skill execution timed out";
+const objectLevelReasons = new Set([
+  "OBJECT_LEVEL_UNATTRIBUTED",
+  "OBJECT_LEVEL_ATTRIBUTION_FAILED",
+]);
+
+function objectLevelFailureJob(input: {
+  evidenceSkipped: number;
+  reasons: Record<string, number>;
+  skips: Array<{ badCaseId: string; reason: string; detail: string }>;
+  objectLevelAttributed?: number;
+}) {
+  const objectLevelSkipped = Object.entries(input.reasons)
+    .filter(([reason]) => objectLevelReasons.has(reason))
+    .reduce((total, [, count]) => total + count, 0);
+  return {
+    ...skippedJob(),
+    jobId: "job-object-level-failure",
+    status: "completed",
+    error: null,
+    observation: {
+      ...skippedJob().observation,
+      total: input.evidenceSkipped,
+      completed: input.evidenceSkipped,
+      created: 0,
+      reused: 0,
+      failed: 0,
+      evidenceSkipped: input.evidenceSkipped,
+      evidenceSkipReasons: input.reasons,
+      evidenceSkips: input.skips,
+      evidenceSkipsTruncated: 0,
+      objectLevelAttributed: input.objectLevelAttributed ?? 0,
+      objectLevelSkipped,
+    },
+  };
+}
+
+function objectLevelSkipStep(
+  objectLevel: number,
+  attributed: number,
+  skipped: number,
+): EvolutionStepAttribution {
+  return {
+    ...step,
+    payload: {
+      summary: {
+        potential: objectLevel,
+        reused: 0,
+        fresh: 0,
+        nonTarget: 0,
+        objectLevel,
+        objectLevelAttributed: attributed,
+        objectLevelSkipped: skipped,
+      },
+      rows: [],
+    },
+  } as EvolutionStepAttribution;
+}
+
+function mountObjectLevelJob(job: unknown, stepOverride: EvolutionStepAttribution) {
+  server.use(http.get(endpoint, () => HttpResponse.json({ items: [job] })));
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const wrapper = mount(StepAttribution, {
+    props: { wid: workspaceId, canWrite: true, step: stepOverride, run },
+    global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+  });
+  return { wrapper, queryClient };
+}
+
 describe("attribution job observability", () => {
   it("renders all category labels and keeps verdicts with no category distinct", async () => {
     server.use(http.get(endpoint, () => HttpResponse.json({ items: [] })));
@@ -357,11 +428,214 @@ describe("attribution job observability", () => {
     expect(banner).toContain("对象级未归因 1 个");
     expect(banner).not.toContain("取证不可用");
     expect(banner).not.toContain("重试");
+    expect(banner).not.toContain("对象级报告失败");
+    expect(wrapper.find("details.skip-details").exists()).toBe(false);
     expect(
       wrapper.get("[data-testid='attribution-object-level-note']").text(),
     ).toContain("对象级 case 按进化对象关联");
     expect(wrapper.get("td.membership").text()).toBe("未归因");
     expect(wrapper.get("td.report-id").text()).toBe("—");
+
+    queryClient.clear();
+    wrapper.unmount();
+  });
+
+  it("renders object-level report failures with timeout details apart from unattributed skips", async () => {
+    const job = objectLevelFailureJob({
+      evidenceSkipped: 2,
+      reasons: { OBJECT_LEVEL_ATTRIBUTION_FAILED: 2 },
+      skips: [
+        {
+          badCaseId: "case-timeout-1",
+          reason: "OBJECT_LEVEL_ATTRIBUTION_FAILED",
+          detail: timeoutDetail,
+        },
+        {
+          badCaseId: "case-timeout-2",
+          reason: "OBJECT_LEVEL_ATTRIBUTION_FAILED",
+          detail: timeoutDetail,
+        },
+      ],
+      objectLevelAttributed: 2,
+    });
+    const { wrapper, queryClient } = mountObjectLevelJob(
+      job,
+      objectLevelSkipStep(2, 0, 2),
+    );
+    await flushPromises();
+
+    const banner = wrapper.get("[data-testid='attribution-skip-banner']").text();
+    expect(banner).toContain("本次跳过 2 个 bad case 的归因");
+    expect(banner).toContain("对象级报告失败 2 个");
+    expect(banner).toContain("归因执行未完成（含超时）");
+    expect(banner).not.toContain("未定位到单一成员");
+    expect(banner).not.toContain("对象级未归因");
+    expect(banner).not.toContain("取证不可用");
+
+    const details = wrapper.get(
+      "[data-testid='attribution-object-level-failure-details']",
+    );
+    expect((details.element as HTMLDetailsElement).open).toBe(false);
+    const rows = details.findAll("li");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.text()).toContain("case-timeout-1");
+    expect(rows[0]!.text()).toContain("TimeoutError: Claude Skill execution timed out");
+    expect(rows[1]!.text()).toContain("case-timeout-2");
+
+    const metric = wrapper.get("[data-testid='attribution-object-level-input']");
+    expect(metric.text()).toContain("对象级输入 2");
+    expect(metric.attributes("title")).toContain("产出报告");
+
+    const attributedStat = wrapper
+      .findAll(".wz-stats .st")
+      .find((stat) => stat.text().includes("对象级已归因"));
+    expect(attributedStat?.get("b").text()).toBe("0");
+
+    queryClient.clear();
+    wrapper.unmount();
+  });
+
+  it("shows unattributed and failed object-level reasons as separate lines", async () => {
+    const job = objectLevelFailureJob({
+      evidenceSkipped: 3,
+      reasons: {
+        OBJECT_LEVEL_UNATTRIBUTED: 1,
+        OBJECT_LEVEL_ATTRIBUTION_FAILED: 2,
+      },
+      skips: [
+        {
+          badCaseId: "case-unattributed",
+          reason: "OBJECT_LEVEL_UNATTRIBUTED",
+          detail: "agent:claude-code does not identify one member",
+        },
+        {
+          badCaseId: "case-timeout-1",
+          reason: "OBJECT_LEVEL_ATTRIBUTION_FAILED",
+          detail: timeoutDetail,
+        },
+        {
+          badCaseId: "case-timeout-2",
+          reason: "OBJECT_LEVEL_ATTRIBUTION_FAILED",
+          detail: timeoutDetail,
+        },
+      ],
+      objectLevelAttributed: 2,
+    });
+    const { wrapper, queryClient } = mountObjectLevelJob(
+      job,
+      objectLevelSkipStep(3, 0, 3),
+    );
+    await flushPromises();
+
+    const banner = wrapper.get("[data-testid='attribution-skip-banner']").text();
+    expect(banner).toContain("对象级未归因 1 个");
+    expect(banner).toContain("对象级报告失败 2 个");
+    expect(banner).not.toContain("对象级未归因 3 个");
+    expect(banner).not.toContain("取证不可用");
+
+    const details = wrapper.get(
+      "[data-testid='attribution-object-level-failure-details']",
+    );
+    const rows = details.findAll("li");
+    expect(rows).toHaveLength(2);
+    expect(details.text()).not.toContain("case-unattributed");
+    expect(rows[0]!.text()).toContain("TimeoutError");
+
+    queryClient.clear();
+    wrapper.unmount();
+  });
+
+  it("keeps unavailable evidence separate from object-level report failures", async () => {
+    const job = objectLevelFailureJob({
+      evidenceSkipped: 3,
+      reasons: {
+        UPSTREAM_NOT_AVAILABLE: 1,
+        OBJECT_LEVEL_ATTRIBUTION_FAILED: 2,
+      },
+      skips: [
+        {
+          badCaseId: "case-upstream",
+          reason: "UPSTREAM_NOT_AVAILABLE",
+          detail: "trace expired",
+        },
+        {
+          badCaseId: "case-timeout-1",
+          reason: "OBJECT_LEVEL_ATTRIBUTION_FAILED",
+          detail: timeoutDetail,
+        },
+        {
+          badCaseId: "case-timeout-2",
+          reason: "OBJECT_LEVEL_ATTRIBUTION_FAILED",
+          detail: timeoutDetail,
+        },
+      ],
+      objectLevelAttributed: 2,
+    });
+    const { wrapper, queryClient } = mountObjectLevelJob(
+      job,
+      objectLevelSkipStep(3, 0, 2),
+    );
+    await flushPromises();
+
+    const banner = wrapper.get("[data-testid='attribution-skip-banner']").text();
+    expect(banner).toContain("取证不可用 1 个（上游不可用 1）");
+    expect(banner).toContain("对象级报告失败 2 个");
+    expect(banner).not.toContain("（对象级报告失败");
+    expect(wrapper.get("[data-testid='attribution-skipped-count']").text()).toContain("1");
+
+    queryClient.clear();
+    wrapper.unmount();
+  });
+
+  it("caps failure details at five rows and reports the omitted count", async () => {
+    const skips = Array.from({ length: 7 }, (_, index) => ({
+      badCaseId: `case-timeout-${index + 1}`,
+      reason: "OBJECT_LEVEL_ATTRIBUTION_FAILED",
+      detail: timeoutDetail,
+    }));
+    const job = objectLevelFailureJob({
+      evidenceSkipped: 9,
+      reasons: { OBJECT_LEVEL_ATTRIBUTION_FAILED: 9 },
+      skips,
+      objectLevelAttributed: 2,
+    });
+    const { wrapper, queryClient } = mountObjectLevelJob(
+      job,
+      objectLevelSkipStep(9, 0, 9),
+    );
+    await flushPromises();
+
+    const details = wrapper.get("details.skip-details");
+    expect(details.findAll("li")).toHaveLength(5);
+    expect(details.text()).toContain("仅显示前 5 条，另有 4 条未显示明细。");
+    expect(details.text()).not.toContain("case-timeout-6");
+    expect(wrapper.get("[data-testid='attribution-object-level-input']").text()).toContain(
+      "对象级输入 2",
+    );
+
+    queryClient.clear();
+    wrapper.unmount();
+  });
+
+  it("keeps the failure line without details for old jobs that omit evidenceSkips", async () => {
+    const job = objectLevelFailureJob({
+      evidenceSkipped: 2,
+      reasons: { OBJECT_LEVEL_ATTRIBUTION_FAILED: 2 },
+      skips: [],
+    });
+    const { wrapper, queryClient } = mountObjectLevelJob(
+      job,
+      objectLevelSkipStep(2, 0, 2),
+    );
+    await flushPromises();
+
+    const banner = wrapper.get("[data-testid='attribution-skip-banner']").text();
+    expect(banner).toContain("对象级报告失败 2 个");
+    expect(wrapper.find("details.skip-details").exists()).toBe(false);
+    expect(
+      wrapper.get("[data-testid='attribution-failure-details-unavailable']").text(),
+    ).toContain("失败明细不可用");
+    expect(wrapper.text()).not.toContain("未显示明细");
 
     queryClient.clear();
     wrapper.unmount();

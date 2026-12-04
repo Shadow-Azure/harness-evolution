@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-evolution-pause-latency.md
-bugfix-evolution-pause-latency.md: 27ed858d288da4b94b8e5d647838c576208bc55e
-bugfix-evolution-pause-latency.en.md: d44af3608d02f61ca7e5af70a67e38f610efb61a
+bugfix-evolution-pause-latency.md: 7daf302944be38bfd1cafc84e532a43fe8f0680c
+bugfix-evolution-pause-latency.en.md: cc3eacd636a7c84351a07678cf3c8d8f22df5229

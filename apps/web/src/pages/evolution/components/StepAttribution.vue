@@ -24,6 +24,10 @@ type AttributionRun = EvolutionRunCard & {
   attributionSkill?: EvolutionRunDetail["attributionSkill"];
 };
 
+type EvidenceSkip = NonNullable<
+  AttributionJobView["observation"]["evidenceSkips"]
+>[number];
+
 const props = defineProps<{
   canWrite?: boolean;
   step: EvolutionStepAttribution;
@@ -160,18 +164,54 @@ const evidenceSkipped = computed(
 const evidenceSkipReasons = computed(
   () => latestJob.value?.observation.evidenceSkipReasons ?? {},
 );
-const objectLevelSkipped = computed(
-  () =>
-    (evidenceSkipReasons.value.OBJECT_LEVEL_UNATTRIBUTED ?? 0) +
-    (evidenceSkipReasons.value.OBJECT_LEVEL_ATTRIBUTION_FAILED ?? 0),
+const objectLevelUnattributed = computed(
+  () => evidenceSkipReasons.value.OBJECT_LEVEL_UNATTRIBUTED ?? 0,
 );
+const objectLevelFailed = computed(
+  () => evidenceSkipReasons.value.OBJECT_LEVEL_ATTRIBUTION_FAILED ?? 0,
+);
+const objectLevelSkipped = computed(
+  () => objectLevelUnattributed.value + objectLevelFailed.value,
+);
+const jobObjectLevelAttributed = computed(
+  () => latestJob.value?.observation.objectLevelAttributed ?? 0,
+);
+const OBJECT_LEVEL_FAILED_DETAIL_LIMIT = 5;
+const SKIP_DETAIL_PREVIEW_LIMIT = 160;
+const objectLevelFailedSkips = computed(() =>
+  (latestJob.value?.observation.evidenceSkips ?? []).filter(
+    (skip) => skip.reason === "OBJECT_LEVEL_ATTRIBUTION_FAILED",
+  ),
+);
+const objectLevelFailedDetails = computed(() =>
+  objectLevelFailedSkips.value.slice(0, OBJECT_LEVEL_FAILED_DETAIL_LIMIT),
+);
+const objectLevelFailedOmitted = computed(() =>
+  Math.max(
+    0,
+    objectLevelFailed.value - objectLevelFailedDetails.value.length,
+  ),
+);
+function sanitizedSkipDetail(skip: EvidenceSkip): string {
+  return (skip.detail ?? "").replace(/\s+/g, " ").trim();
+}
+function skipDetailPreview(skip: EvidenceSkip): string {
+  const detail = sanitizedSkipDetail(skip);
+  if (!detail) return "未提供详情";
+  return detail.length > SKIP_DETAIL_PREVIEW_LIMIT
+    ? `${detail.slice(0, SKIP_DETAIL_PREVIEW_LIMIT)}…`
+    : detail;
+}
 const evidenceUnavailableSkipped = computed(() =>
   Math.max(0, evidenceSkipped.value - objectLevelSkipped.value),
 );
 const evidenceReasonSummary = computed(() => {
   const buckets = Object.entries(evidenceSkipReasons.value)
     .filter(
-      ([reason, count]) => count > 0 && reason !== "OBJECT_LEVEL_UNATTRIBUTED",
+      ([reason, count]) =>
+        count > 0 &&
+        reason !== "OBJECT_LEVEL_UNATTRIBUTED" &&
+        reason !== "OBJECT_LEVEL_ATTRIBUTION_FAILED",
     )
     .sort((a, b) => b[1] - a[1]);
   if (!buckets.length) return "取证不可用";
@@ -304,8 +344,14 @@ async function cancelJob(jobId: string): Promise<void> {
     <div class="wz-stats">
       <span class="st"><b>{{ summary.potential }}</b><span>潜在 bad case</span></span>
       <span class="st accent"><b>{{ reportCount }}</b><span>已出报告</span></span>
-      <span class="st"><b>{{ objectLevelAttributed }}</b><span>对象级已归因</span></span>
-      <span class="st"><b>{{ objectLevelSkippedTotal }}</b><span>对象级未归因</span></span>
+      <span
+        class="st"
+        title="对象级输入中以对象级报告落库的条数；解析到成员的报告计入归因成员分布。"
+      ><b>{{ objectLevelAttributed }}</b><span>对象级已归因</span></span>
+      <span
+        class="st"
+        title="对象级输入中没有归因报告的条数，含报告失败/超时与历史未定位。"
+      ><b>{{ objectLevelSkippedTotal }}</b><span>对象级未归因/失败</span></span>
       <span class="st"><b>{{ summary.reused }}</b><span>复用缓存</span></span>
       <span class="st"><b>{{ summary.fresh }}</b><span>本次新增</span></span>
       <span class="st"><b>{{ summary.nonTarget }}</b><span>非该对象问题</span></span>
@@ -328,16 +374,56 @@ async function cancelJob(jobId: string): Promise<void> {
       <div class="skip-copy">
         <b>本次跳过 {{ evidenceSkipped }} 个 bad case 的归因</b>
         <p>
-          <template v-if="evidenceUnavailableSkipped">
-            取证不可用 {{ evidenceUnavailableSkipped }} 个（{{ evidenceReasonSummary }}），未生成归因报告。
-          </template>
-          <template v-if="objectLevelSkipped">
-            对象级未归因 {{ objectLevelSkipped }} 个：按进化对象关联，未定位到单一成员，不借用成员定义，也不回退首成员。
-          </template>
-          跳过项不会进入聚类；批次会继续处理其余 case。
-          <template v-if="evidenceUnavailableSkipped">
-            取证不可用的跳过项在轨迹恢复后的重试中重新尝试。
-          </template>
+          <span
+            v-if="evidenceUnavailableSkipped"
+            class="skip-line"
+          >取证不可用 {{ evidenceUnavailableSkipped }} 个（{{ evidenceReasonSummary }}），未生成归因报告。</span>
+          <span
+            v-if="objectLevelUnattributed"
+            class="skip-line"
+          >对象级未归因 {{ objectLevelUnattributed }} 个：按进化对象关联，未定位到单一成员，不借用成员定义，也不回退首成员。</span>
+          <span
+            v-if="objectLevelFailed"
+            class="skip-line"
+          >对象级报告失败 {{ objectLevelFailed }} 个：归因执行未完成（含超时），未生成归因报告，已按显式跳过处理。</span>
+          <span class="skip-line">跳过项不会进入聚类；批次会继续处理其余 case。</span>
+          <span
+            v-if="evidenceUnavailableSkipped"
+            class="skip-line"
+          >取证不可用的跳过项在轨迹恢复后的重试中重新尝试。</span>
+        </p>
+        <details
+          v-if="objectLevelFailed && objectLevelFailedDetails.length"
+          class="skip-details"
+          data-testid="attribution-object-level-failure-details"
+        >
+          <summary>查看对象级失败明细（{{ objectLevelFailedDetails.length }} 条）</summary>
+          <ul>
+            <li
+              v-for="skip in objectLevelFailedDetails"
+              :key="skip.badCaseId"
+              class="skip-row"
+            >
+              <span class="skip-case-id">{{ skip.badCaseId }}</span>
+              <span
+                class="skip-case-detail"
+                :title="sanitizedSkipDetail(skip)"
+              >{{ skipDetailPreview(skip) }}</span>
+            </li>
+          </ul>
+          <p
+            v-if="objectLevelFailedOmitted"
+            class="skip-more"
+          >
+            仅显示前 {{ objectLevelFailedDetails.length }} 条，另有 {{ objectLevelFailedOmitted }} 条未显示明细。
+          </p>
+        </details>
+        <p
+          v-else-if="objectLevelFailed"
+          class="skip-more"
+          data-testid="attribution-failure-details-unavailable"
+        >
+          失败明细不可用（服务端仅保留最近的跳过记录）。
         </p>
       </div>
     </div>
@@ -383,7 +469,10 @@ async function cancelJob(jobId: string): Promise<void> {
       <div class="runtime-metrics">
         <span>完成 {{ latestJob.observation.completed }}/{{ latestJob.observation.total }}</span>
         <span>缓存 {{ latestJob.observation.reused }}</span>
-        <span>对象级 {{ latestJob.observation.objectLevelAttributed }}</span>
+        <span
+          data-testid="attribution-object-level-input"
+          title="对象级输入中产出报告的条数，包括最终解析到成员的报告；统计卡的「对象级已归因」只统计仍为对象级的报告。"
+        >对象级输入 {{ jobObjectLevelAttributed }}</span>
         <span>失败 {{ latestJob.observation.failed }}</span>
         <span>P95 {{ latestJob.observation.p95LatencyMs.toFixed(0) }}ms</span>
         <span>Token {{ latestJob.observation.tokenCount ?? "—" }}</span>
@@ -808,6 +897,54 @@ async function cancelJob(jobId: string): Promise<void> {
   color: var(--text-dim);
   font-size: 11px;
   line-height: 1.6;
+}
+
+.skip-line {
+  display: block;
+}
+
+.skip-details {
+  margin-top: 6px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.skip-details summary {
+  color: var(--text-faint);
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.skip-details ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skip-details li {
+  display: flex;
+  gap: 8px;
+  padding: 2px 0;
+  border-top: 1px dashed var(--border);
+}
+
+.skip-case-id {
+  flex-shrink: 0;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+.skip-case-detail {
+  min-width: 0;
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+}
+
+.skip-details .skip-more {
+  margin: 4px 0 0;
+  color: var(--text-faint);
+  font-size: 10.5px;
 }
 
 .runtime-panel,
