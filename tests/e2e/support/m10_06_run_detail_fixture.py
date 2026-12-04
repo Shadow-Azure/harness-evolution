@@ -345,7 +345,7 @@ async def main() -> None:
                                 "failed (HTTP 503: host temporarily unavailable)",
                             ),
                             retry_attempts=0,
-                            next_retry_at=BASE + timedelta(minutes=1),
+                            next_retry_at=BASE + timedelta(days=365),
                         ),
                         "branch_name": None,
                         "workspace_path": None,
