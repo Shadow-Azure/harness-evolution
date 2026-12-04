@@ -212,6 +212,7 @@ async def test_legacy_run_maps_six_step_progress_onto_seven_steps(
     attribution_rows = cast(StepAttributionPayload, attribution.payload).rows
     assert attribution_rows
     assert attribution_rows[0].session_id == "050b81ba-0000-4000-8000-0000000000c3"
+    assert attribution_rows[0].confidence == 0.8
 
     range_step = await service.step(data["run"]["id"], "range")
     assert range_step.status == "done"

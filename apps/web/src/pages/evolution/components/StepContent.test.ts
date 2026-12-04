@@ -168,7 +168,7 @@ const attributionStep = {
         objectLevel: false,
         description: "读取越界",
         source: "cached",
-        confidence: 0.82,
+        confidence: 0.7345,
       },
       {
         badCaseId: "case-2",
@@ -941,7 +941,7 @@ describe("evolution step content", () => {
     expect(wrapper.find(".waiting").exists()).toBe(false);
   });
 
-  it("renders attribution rows with cached and fresh sources", () => {
+  it("renders attribution rows with cached and fresh sources", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { initialData: { items: [] }, staleTime: Infinity } },
     });
@@ -953,7 +953,8 @@ describe("evolution step content", () => {
     expect(wrapper.text()).toContain("读取越界");
     expect(wrapper.text()).toContain("缓存");
     expect(wrapper.text()).toContain("新增");
-    expect(wrapper.text()).toContain("82%");
+    expect(wrapper.text()).toContain("73.45%");
+    expect(wrapper.text()).toContain("未提供");
     expect(wrapper.text()).toContain("非该对象问题");
     expect(wrapper.text()).toContain("attr-1");
     expect(wrapper.get("td.evo-member").text()).toBe(
@@ -963,6 +964,20 @@ describe("evolution step content", () => {
       wrapper.get("td.report-id a").attributes("href"),
     ).toContain("tab=attr&at=attr-1");
     expect(wrapper.get("td.id a").attributes("href")).toContain("tab=desc");
+
+    await wrapper.setProps({
+      step: {
+        ...attributionStep,
+        payload: {
+          ...attributionStep.payload,
+          rows: attributionStep.payload.rows.map(row => ({
+            ...row, conclusion: "inconclusive", category: null, confidence: 0,
+          })),
+        },
+      },
+    });
+    expect(wrapper.text()).toContain("0%");
+    expect(wrapper.text()).not.toContain("未提供");
   });
 
   it("lists every member and keeps object-level attribution rows unbundled", () => {

@@ -174,6 +174,7 @@ class ProbeReport(IdentityModel):
     updated_at: datetime
     from_bad_cases: list[str]
     from_bad_cases_count: int
+    confidence: float | None = Field(default=None, ge=0, le=1)
 
 
 class ProbeListResponse(IdentityModel):

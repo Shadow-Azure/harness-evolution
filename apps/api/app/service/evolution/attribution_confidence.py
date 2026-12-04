@@ -28,6 +28,8 @@ _CONTRADICTION_SCORE = 0.2
 
 _REVISION_PREFIXES = ("tag:", "digest:", "provider:")
 
+CONFIDENCE_NOT_REPORTED = "CONFIDENCE_NOT_REPORTED"
+
 LOW_CONFIDENCE_CLUSTER_GATE_ENABLED = False
 """Reserved switch: keep low-confidence attributions out of clusters.
 
@@ -206,3 +208,10 @@ def attribution_confidence(conclusion: str, signals: EvidenceSignals) -> float:
     """
     score = evidence_score(signals)
     return score if conclusion == "attributed" else 1.0 - score
+
+
+def reported_confidence(stored: float | None, warnings: object) -> float | None:
+    """Interpret the historical missing-score marker without changing the stored revision."""
+    if isinstance(warnings, (list, tuple)) and CONFIDENCE_NOT_REPORTED in warnings:
+        return None
+    return stored

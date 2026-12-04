@@ -2,7 +2,7 @@
 """Generate one `probe_report.json` with a fixed, machine-valid structure.
 
 The selected_target comes from input_badcase.json. The caller supplies a verdict
-about that target, a root cause or evidence gap, an analysis with evidence
+and its confidence, a root cause or evidence gap, an analysis with evidence
 references, and optionally the identity of a known causal object and a proposal.
 The original reporting object is preserved in from_bad_cases.
 
@@ -89,6 +89,7 @@ def build_report(
     bad_case: dict[str, Any],
     selected_target: dict[str, Any],
     conclusion: str,
+    confidence: float,
     root_cause: str,
     evidence_references: list[str],
     probe_object: str | None,
@@ -111,6 +112,12 @@ def build_report(
         raise ValidationError("input_badcase.json has no selected_target name")
     if conclusion not in CONCLUSIONS:
         raise ValidationError("invalid --conclusion")
+    if (
+        isinstance(confidence, bool)
+        or not isinstance(confidence, (int, float))
+        or not 0 <= confidence <= 1
+    ):
+        raise ValidationError("--confidence must be a finite number from 0 to 1")
     if conclusion == "attributed" and attribute_type == "unknown":
         raise ValidationError("attributed requires a known --attribute-type")
     if not root_cause.strip():
@@ -157,6 +164,7 @@ def build_report(
         "probe_id": hashlib.sha256(identity.encode("utf-8")).hexdigest(),
         "selected_target": selected_target,
         "conclusion": conclusion,
+        "confidence": float(confidence),
         "root_cause": root_cause,
         "evidence_references": evidence_references,
         "attribute_type": attribute_type,
@@ -192,6 +200,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
                         help="The bad_case_id this probe report is for")
     parser.add_argument("--conclusion", required=True, choices=CONCLUSIONS,
                         help="Whether the selected target caused this particular bad case")
+    parser.add_argument("--confidence", required=True, type=float,
+                        help="Model's confidence in this verdict given the case evidence (0 to 1 inclusive)")
     parser.add_argument("--root-cause", required=True,
                         help="Cause supported by evidence, or the gap preventing a determination")
     parser.add_argument("--evidence-ref", action="append", default=[],
@@ -254,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
             bad_case=bad_case,
             selected_target=session_data.get("selected_target"),
             conclusion=args.conclusion,
+            confidence=args.confidence,
             root_cause=args.root_cause,
             evidence_references=args.evidence_ref,
             probe_object=args.probe_object,

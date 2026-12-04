@@ -43,7 +43,7 @@ class AttributionItem(IdentityModel):
     object_commit: str | None = Field(default=None, max_length=40)
     conclusion: AttributionConclusion
     category: AttributionCategory | None
-    confidence: float = Field(ge=0, le=1)
+    confidence: float | None = Field(ge=0, le=1)
     run_id: str | None = Field(default=None, max_length=36)
     is_cached: bool
     reused_count: int = Field(ge=0)

@@ -392,6 +392,7 @@ test("m11-02 multi-attribution error detail folds groups, pages by two and resto
     assert.equal(selected.position, "3 / 4");
     assert.match(selected.text, /checklist-skill/);
     assert.match(selected.text, /可归因到本对象/);
+    assert.match(selected.text, /73\.45%/);
     assert.equal(selected.category, "流程");
     assert.match(selected.text, /归因来源/);
     assert.equal(selected.active, true);
@@ -425,6 +426,8 @@ test("m11-02 multi-attribution error detail folds groups, pages by two and resto
     );
     assert.equal(nonTarget.position, "2 / 4");
     assert.match(nonTarget.text, /review-agent/);
+    assert.match(nonTarget.text, /未提供/);
+    assert.doesNotMatch(nonTarget.text, /0%/);
     assert.equal(nonTarget.chips, 0);
     assert.doesNotMatch(nonTarget.text, /尚未归因/);
 

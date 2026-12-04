@@ -311,13 +311,14 @@ user-invocable: true
 
 ### 4.5 输出格式
 
-分析出的每一个badcase对应的prob_report.json结构如下:
+每条 bad case 生成一份 `probe_report.json`。
 
 ```
 {
   "probe_id": "4d57e65545def3c419685a827c3c64964667e903be4c75259e5d384ca8fb05ae",
   "selected_target": {"name": "code-review", "type": "skill", "version": "v1", "revision": "tag:v1"},
   "conclusion": "attributed",
+  "confidence": 0.73, // 模型根据本例证据给出的结论置信度
   "root_cause": "检视规则忽略已存在的上游参数约束，产生误报",
   "evidence_references": ["event:review:12"],
   "probe_type": "skill", // 以下三个身份字段仅在定位到具体根因对象时提供
@@ -355,6 +356,7 @@ python3 .claude/skills/attribute-badcases/make_probe_report.py \
   --input-badcase input_badcase.json \
   --bad-case-id "<badcase_id>" \
   --conclusion "<attributed|non_target|inconclusive>" \
+  --confidence "<0 到 1 之间的数值>" \
   --root-cause "<已定位的原因或证据缺口>" \
   --attribute-type "<prompt|model|error|flow|context|unknown>" \
   --probe-description "<问题及改进方向>" \
@@ -365,6 +367,7 @@ python3 .claude/skills/attribute-badcases/make_probe_report.py \
 脚本按以下规则生成报告：
 
 - 脚本将 Session ID、选定对象的类型、名称、版本、revision 和 bad case ID 编码为 JSON 数组，取 SHA-256 的 64 字符小写十六进制值作为 `probe_id`。相同输入可复算出相同 ID，原始对象和上报信息保存在 `selected_target` 与 `from_bad_cases`。
+- 对每种结论都用 `--confidence` 提交你对该结论的把握程度。0 表示毫无把握，1 表示完全确信。结合直接证据、反证和证据缺口选取数值，并在 `--probe-analysis` 中说明依据。
 - 有可核对的轨迹坐标时，用 `--evidence-ref` 逐个传入；缺证时在分析中说明。
 - 如能定位到具体根因对象，可补充 `--probe_object`、`--probe_type` 与 `--object-version`。
 - `--attribute-type` 表达问题性质。正向归因需要已知类别；其他结论可记录已知的外部错误类别，也可用 `unknown`。

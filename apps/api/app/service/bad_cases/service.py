@@ -30,6 +30,7 @@ from app.service.bad_cases.schemas import (
     ProbeReportReadModel,
 )
 from app.service.bad_cases.title import derive_title
+from app.service.evolution.attribution_confidence import reported_confidence
 
 logger = logging.getLogger(__name__)
 
@@ -637,6 +638,7 @@ class BadCaseService:
             updated_at=row.updated_at,
             from_bad_cases=source_ids,
             from_bad_cases_count=len(source_ids),
+            confidence=reported_confidence(row.confidence, row.report_warnings),
             warnings=tuple(warnings),
         )
         return ProbeReportLookup(model=model, warnings=tuple(warnings))

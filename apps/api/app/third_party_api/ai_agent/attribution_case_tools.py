@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from mcp.server import MCPServer
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 _EVIDENCE = (
     "input_badcase.json",
@@ -23,16 +23,17 @@ _EVIDENCE = (
 _PAGE_BYTES = 16_384
 
 
-class ReportFields(BaseModel):
-    """Analysis fields accepted by the platform writer. Paths and case ID belong to the server."""
+class LegacyReportFields(BaseModel):
+    """Analysis fields supported by frozen writers predating model confidence."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    probe_object: str
-    probe_type: Literal["skill", "agent", "knowledge"] = "skill"
+    probe_object: str | None = None
+    probe_type: Literal["skill", "agent", "knowledge"] | None = None
     object_version: str | None = None
     attribute_type: Literal["prompt", "model", "error", "flow", "context", "unknown"]
     conclusion: Literal["attributed", "non_target", "inconclusive"]
     root_cause: str
+    evidence_references: list[str] = Field(default_factory=list)
     probe_description: str
     probe_analysis: str
     detail_description: str | None = None
@@ -41,6 +42,17 @@ class ReportFields(BaseModel):
     proposal_change: str | None = None
     proposal_expected_behavior: str | None = None
     proposal_evaluation_plan: str | None = None
+
+
+class ReportFields(LegacyReportFields):
+    """Inputs to the current writer. Paths and case ID belong to the server."""
+
+    confidence: float = Field(
+        ge=0,
+        le=1,
+        allow_inf_nan=False,
+        description="Confidence in the chosen verdict given the case evidence.",
+    )
 
 
 class CaseTools:
@@ -83,7 +95,7 @@ class CaseTools:
         cursor = end - len(decoder.getstate()[0])
         return {"text": content, "next_offset": cursor if cursor < size else None}
 
-    def write_probe_report(self, report: ReportFields) -> str:
+    def write_probe_report(self, report: LegacyReportFields) -> str:
         """Call make_probe_report.py for this case and write probe_report.json with its receipt."""
         input_path = self.files["input_badcase.json"]
         writer = self.skill / "make_probe_report.py"
@@ -108,9 +120,12 @@ class CaseTools:
             "--output",
             str(output),
         ]
-        for name, value in report.model_dump(exclude_none=True).items():
+        for name, value in report.model_dump(
+            exclude_none=True, exclude={"evidence_references"}
+        ).items():
             flag = name if name in {"probe_type", "probe_object"} else name.replace("_", "-")
             args.append(f"--{flag}={value}")
+        args.extend(f"--evidence-ref={reference}" for reference in report.evidence_references)
         result = subprocess.run(  # noqa: S603 - the verified shim and both paths are platform-owned.
             args,
             cwd=self.work,
@@ -130,7 +145,14 @@ def create_server(directory: Path) -> MCPServer[Any]:
     tools = CaseTools(directory)
     server: MCPServer[Any] = MCPServer("attribution", log_level="WARNING")
     server.tool()(tools.read_evidence)
-    server.tool()(tools.write_probe_report)
+    if (tools.work / ".platform/model-confidence").is_file():
+
+        @server.tool()
+        def write_probe_report(report: ReportFields) -> str:
+            """Write the verdict and your confidence given the case evidence."""
+            return tools.write_probe_report(report)
+    else:
+        server.tool()(tools.write_probe_report)
     return server
 
 

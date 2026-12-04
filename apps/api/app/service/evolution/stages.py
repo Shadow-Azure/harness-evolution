@@ -30,6 +30,7 @@ from app.db.models.evolution import (
 )
 from app.errors import AppError, ErrorCode
 from app.service.bad_cases.feedback_schemas import AttributionReview, ReportFeedback
+from app.service.evolution.attribution_confidence import reported_confidence
 from app.service.evolution.attribution_contracts import AttributionConclusion
 from app.service.evolution.patch_source import PatchBundle
 from app.service.evolution.potential import (
@@ -1257,7 +1258,9 @@ def _v2_attribution_rows(
                 conclusion=cast(AttributionConclusion, record.conclusion),
                 description=record.probe_description,
                 source="cached" if candidate.is_cached else "fresh",
-                confidence=record.confidence,
+                confidence=reported_confidence(
+                    record.confidence, (record.report_payload or {}).get("warnings")
+                ),
                 member_id=None if object_level else record.member_id,
                 # Historical reports can predate the member backfill; keep their
                 # probe object name and category instead of turning them into
@@ -1296,7 +1299,7 @@ def _legacy_attribution_rows(facts: _RunFacts) -> list[StepAttributionRow]:
                 category=category,
                 description=first.probe_description,
                 source="fresh",
-                confidence=None,
+                confidence=reported_confidence(first.confidence, first.report_warnings),
             ),
         )
     return rows

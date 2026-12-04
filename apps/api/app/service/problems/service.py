@@ -302,6 +302,7 @@ class ProblemService:
             updated_at=probe.updated_at,
             from_bad_cases=list(probe.from_bad_cases),
             from_bad_cases_count=probe.from_bad_cases_count,
+            confidence=probe.confidence,
         )
 
     @staticmethod

@@ -77,11 +77,12 @@ class ProbeReportRow:
     updated_at: datetime
     workspace_id: str = "ws-default"
     conclusion: str = "attributed"
-    confidence: float = 0.8
+    confidence: float | None = None
     policy_version: str = "v1"
     attribution_engine: str = "legacy-probe-import"
     cache_key: str | None = None
     reused_count: int = 0
+    report_warnings: object = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,11 +177,6 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _float(value: object, fallback: float) -> float:
-    """Read a numeric column and degrade absent legacy-column values."""
-    return float(value) if isinstance(value, (int, float)) else fallback
-
-
 def _row_bad_case(mapping: RowMapping) -> BadCaseRow:
     """Convert one selected bad-case mapping into a boundary DTO."""
     return BadCaseRow(
@@ -213,6 +209,8 @@ def _row_analysis(mapping: RowMapping) -> BadCaseAnalysisRow:
 
 def _row_probe(mapping: RowMapping) -> ProbeReportRow:
     """Convert one selected root-cause mapping into a boundary DTO."""
+    payload = mapping.get("report_payload")
+    score = mapping.get("confidence")
     return ProbeReportRow(
         probe_id=mapping["probe_id"],
         session_id=mapping["session_id"],
@@ -226,7 +224,8 @@ def _row_probe(mapping: RowMapping) -> ProbeReportRow:
         updated_at=as_shanghai(mapping["updated_at"]),
         workspace_id=_text(mapping.get("workspace_id")) or "ws-default",
         conclusion=_text(mapping.get("conclusion")) or "attributed",
-        confidence=_float(mapping.get("confidence"), 0.8),
+        confidence=float(score) if isinstance(score, (int, float)) else None,
+        report_warnings=payload.get("warnings") if isinstance(payload, dict) else None,
         policy_version=_text(mapping.get("policy_version")) or "v1",
         attribution_engine=(_text(mapping.get("attribution_engine")) or "legacy-probe-import"),
         cache_key=_text(mapping.get("cache_key")),

@@ -42,7 +42,7 @@ def _row(
     object_version: str | None,
     attribute_type: str | None,
     conclusion: str,
-    confidence: float,
+    confidence: float | None,
     description: str,
     analysis: str,
     updated_at: datetime,
@@ -56,7 +56,14 @@ def _row(
         "object_version": object_version,
         "attribute_type": attribute_type,
         "conclusion": conclusion,
-        "confidence": confidence,
+        "confidence": 0.0 if confidence is None else confidence,
+        "report_payload": {
+            "target": {"objectType": probe_type, "objectName": probe_object, "objectVersion": object_version},
+            "conclusion": conclusion,
+            "category": attribute_type,
+            "analysis": {"summary": description, "reasoning": analysis},
+            "warnings": ["CONFIDENCE_NOT_REPORTED"] if confidence is None else [],
+        },
         "probe_description": description,
         "probe_analysis": analysis,
         "policy_version": "v2",
@@ -95,7 +102,7 @@ async def _seed(data_dir: Path, case_id: str, session_id: str) -> int:
                     object_version="2026.11.1",
                     attribute_type="flow",
                     conclusion="attributed",
-                    confidence=0.86,
+                    confidence=0.7345,
                     description=(
                         "检查清单技能把未完成项误判为通过；该 bad case 的结论"
                         "可追溯到 checklist-skill 的输出。"
@@ -115,7 +122,7 @@ async def _seed(data_dir: Path, case_id: str, session_id: str) -> int:
                     object_version="2026.11.2",
                     attribute_type=None,
                     conclusion="non_target",
-                    confidence=0.74,
+                    confidence=None,
                     description=(
                         "review-agent 的触发点在 bad case 之后，异常输入不由该"
                         "对象产生，因此记为非该对象问题。"

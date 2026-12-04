@@ -2359,7 +2359,7 @@ export interface components {
              */
             conclusion: "attributed" | "non_target" | "inconclusive";
             /** Confidence */
-            confidence: number;
+            confidence: number | null;
             /**
              * Createdat
              * Format: date-time
@@ -2503,7 +2503,7 @@ export interface components {
              */
             conclusion: "attributed" | "non_target" | "inconclusive";
             /** Confidence */
-            confidence: number;
+            confidence: number | null;
             /**
              * Createdat
              * Format: date-time
@@ -2875,6 +2875,8 @@ export interface components {
              * @enum {string}
              */
             conclusion: "attributed" | "non_target" | "inconclusive";
+            /** Confidence */
+            confidence?: number | null;
             detectionPoint?: components["schemas"]["AttributionPoint"] | null;
             /** Evidence */
             evidence?: components["schemas"]["AttributionEvidence"][];
@@ -5176,6 +5178,8 @@ export interface components {
         ProbeReport: {
             /** Attributetype */
             attributeType: ("model" | "prompt" | "error" | "flow" | "context") | null;
+            /** Confidence */
+            confidence?: number | null;
             /**
              * Createdat
              * Format: date-time
@@ -5732,7 +5736,7 @@ export interface components {
              */
             conclusion: "attributed" | "non_target" | "inconclusive";
             /** Confidence */
-            confidence: number;
+            confidence: number | null;
             /** Evidencereferences */
             evidenceReferences: string[];
             /** Summary */

@@ -185,6 +185,7 @@ async def test_other_error_evidence_shapes_stay_error(metadata: dict[str, object
     [
         {"conclusion": "maybe"},
         {"confidence": 1.5},
+        {"confidence": None},
         {"conclusion": "non_target", "category": "error"},
         {"conclusion": "attributed", "category": None},
     ],

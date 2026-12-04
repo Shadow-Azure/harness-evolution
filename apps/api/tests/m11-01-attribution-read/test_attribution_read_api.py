@@ -7,9 +7,10 @@ from hashlib import sha256
 from pathlib import Path
 
 import httpx
+import pytest
 import pytest_asyncio
 from pydantic import SecretStr
-from sqlalchemy import insert
+from sqlalchemy import insert, select, update
 
 from app.config import DatabaseDialect, Settings
 from app.db.base import Database
@@ -583,6 +584,70 @@ async def test_attribution_detail_returns_reasoning_and_trigger_compare(
     assert payload["warnings"] == []
 
 
+@pytest.mark.parametrize("missing", [False, True])
+async def test_all_report_reads_distinguish_a_missing_score_from_zero(
+    attribution_api: AttributionApiEnvironment, missing: bool
+) -> None:
+    env = attribution_api
+    async with env.database.transaction() as session:
+        condition = probe_reports.c.probe_id == PROBE_NEW
+        payload = dict(
+            (
+                await session.execute(select(probe_reports.c.report_payload).where(condition))
+            ).scalar_one()
+        )
+        payload["warnings"] = ["CONFIDENCE_NOT_REPORTED"] if missing else []
+        await session.execute(
+            update(probe_reports).where(condition).values(confidence=0.0, report_payload=payload)
+        )
+        await session.execute(
+            update(evolution_runs)
+            .where(evolution_runs.c.id == RUN_ID)
+            .values(progress_unit=4, attribution_engine="rule-v1")
+        )
+    expected = None if missing else 0.0
+    base = "/api/workspaces/ws-default"
+    detail_path = f"{base}/bad-cases/{CASE}/attributions"
+    detail = (
+        (await env.client.get(f"{detail_path}/{PROBE_NEW}", headers=env.admin))
+        .raise_for_status()
+        .json()
+    )
+    assert detail["confidence"] == detail["report"]["confidence"] == expected
+    assert any(w["code"] == "CONFIDENCE_NOT_REPORTED" for w in detail["warnings"]) == missing
+    page = (await env.client.get(detail_path, headers=env.admin)).raise_for_status().json()
+    assert (
+        next(item for item in page["items"] if item["attributionId"] == PROBE_NEW)["confidence"]
+        == expected
+    )
+    probe = (
+        (await env.client.get(f"/api/probes/{PROBE_NEW}", headers=env.admin))
+        .raise_for_status()
+        .json()
+    )
+    assert probe["confidence"] == expected
+    probes = (
+        (await env.client.get(f"/api/sessions/{SESSION}/probes", headers=env.admin))
+        .raise_for_status()
+        .json()
+    )
+    assert (
+        next(item for item in probes["items"] if item["probeId"] == PROBE_NEW)["confidence"]
+        == expected
+    )
+    step = (
+        (
+            await env.client.get(
+                f"{base}/evolution/runs/{RUN_ID}/steps/attribution", headers=env.admin
+            )
+        )
+        .raise_for_status()
+        .json()
+    )
+    row = next(row for row in step["payload"]["rows"] if row["attributionId"] == PROBE_NEW)
+    assert row["confidence"] == expected
+
+
 async def test_attribution_detail_exposes_evidence_warnings(
     attribution_api: AttributionApiEnvironment,
 ) -> None:
@@ -747,6 +812,7 @@ async def test_legacy_analysis_and_probe_reads_keep_working(
     assert analysis.json()["status"] == "analyzed_issue"
     assert probe.status_code == 200
     assert probe.json()["probeId"] == PROBE_OLD
+    assert probe.json()["confidence"] == 0.8
 
 
 def _candidate(

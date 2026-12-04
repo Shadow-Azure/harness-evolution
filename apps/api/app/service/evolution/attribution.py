@@ -27,6 +27,7 @@ from app.db.crud.attributions import (
 )
 from app.db.models.evolution import EvolutionRunRecord
 from app.service.evolution.attribution_confidence import (
+    CONFIDENCE_NOT_REPORTED,
     EvidenceSignals,
     attribution_confidence,
     extract_signals,
@@ -310,7 +311,7 @@ class AttributionResult:
 
     conclusion: AttributionConclusion
     category: AttributionCategory | None
-    confidence: float
+    confidence: float | None
     reason: str
     reasoning: str
     evidence_references: tuple[str, ...] = ()
@@ -328,7 +329,9 @@ class AttributionResult:
         """Reject conclusions that cannot satisfy the table's closed sets."""
         if self.conclusion not in {"attributed", "non_target", "inconclusive"}:
             raise ValueError(f"unknown attribution conclusion: {self.conclusion}")
-        if not 0.0 <= self.confidence <= 1.0:
+        if self.confidence is None and CONFIDENCE_NOT_REPORTED not in self.warnings:
+            raise ValueError("unscored attribution requires the missing-confidence warning")
+        if self.confidence is not None and not 0.0 <= self.confidence <= 1.0:
             raise ValueError(f"confidence must be within [0, 1]: {self.confidence}")
         if self.token_count < 0:
             raise ValueError("token_count must be non-negative")
@@ -699,6 +702,7 @@ def build_attribution_report(
         ),
         target_scope=resolved_scope,
         conclusion=result.conclusion,
+        confidence=result.confidence,
         category=result.category,
         introduction_point=AttributionPoint(
             occurred_at=item.object_trigger_at,
@@ -1378,7 +1382,8 @@ class AttributionRunner:
                             object_version=probe.object_version,
                             attribute_type=result.category,
                             conclusion=result.conclusion,
-                            confidence=result.confidence,
+                            # Historical snapshots use a non-null column and an explicit warning.
+                            confidence=0.0 if result.confidence is None else result.confidence,
                             probe_description=result.reason,
                             probe_analysis=result.reasoning,
                             policy_version=item.policy_version,
