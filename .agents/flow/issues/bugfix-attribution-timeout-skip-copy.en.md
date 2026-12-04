@@ -8,7 +8,7 @@ id: bugfix-111
 milestone: bugfix
 depends: []
 priority: P2
-status: in-progress
+status: done
 scope:
   - apps/api/app/config.py
   - apps/api/app/service/evolution/attribution.py
