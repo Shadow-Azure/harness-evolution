@@ -66,6 +66,7 @@ Harness-Decision-Rule: external-verdict
 RUN_IDS = (
     "run-v2-completed",
     "run-v2-blocked-attribution",
+    "run-v2-blocked-push",
     "run-v2-legacy",
     "run-v2-preparing",
 )
@@ -329,6 +330,32 @@ async def main() -> None:
                         retry_attempts=2,
                         next_retry_at=BASE + timedelta(hours=2),
                     ),
+                    {
+                        **_run(
+                            "run-v2-blocked-push",
+                            status="blocked",
+                            progress_unit=5,
+                            attribution_engine="rule-v1",
+                            stats=base_stats,
+                            created_by=admin_id,
+                            blocked_stage="push",
+                            error=(
+                                "push",
+                                "run branch publication failed: push fork preparation "
+                                "failed (HTTP 503: host temporarily unavailable)",
+                            ),
+                            retry_attempts=0,
+                            next_retry_at=BASE + timedelta(minutes=1),
+                        ),
+                        "branch_name": None,
+                        "workspace_path": None,
+                        "push_status": "failed",
+                        "pushed_at": None,
+                        "push_error": (
+                            "run branch publication failed: push fork preparation "
+                            "failed (HTTP 503: host temporarily unavailable)"
+                        ),
+                    },
                     _run(
                         "run-v2-legacy",
                         status="completed",
@@ -1017,6 +1044,30 @@ async def main() -> None:
                     "error_message": "归因引擎暂时不可用",
                     "error_detail": "retry token=<redacted>",
                     "created_at": BASE + timedelta(minutes=2),
+                },
+                {
+                    "run_id": "run-v2-blocked-push",
+                    "workspace_id": DEFAULT_WORKSPACE_ID,
+                    "seq": 1,
+                    "event_type": "run_blocked",
+                    "level": "warn",
+                    "stage": "push",
+                    "step_index": None,
+                    "cluster_id": None,
+                    "evolution_round_id": None,
+                    "job_id": "job-v2-blocked-push",
+                    "message": "run branch publication failed",
+                    "payload": None,
+                    "error_type": "RunBlocked",
+                    "error_message": (
+                        "run branch publication failed: push fork preparation "
+                        "failed (HTTP 503: host temporarily unavailable)"
+                    ),
+                    "error_detail": (
+                        "push fork preparation failed "
+                        "(HTTP 503: host temporarily unavailable)"
+                    ),
+                    "created_at": BASE + timedelta(minutes=1),
                 },
             ]
             await session.execute(insert(evolution_run_events), event_rows)

@@ -1,0 +1,87 @@
+{
+  "title": "Issue #795 push failure detail smoke",
+  "eyebrow": "Harness Evolution · run detail",
+  "summary": "The blocked push run detail renders the full fork-preparation cause and the next automatic retry in both the banner and the log panel. No UI code changed; the backend now supplies the detail.",
+  "meta": "2026-12-04 · macOS · Chromium (Playwright-style e2e runtime)",
+  "metrics": [
+    { "value": "2", "label": "Scenarios" },
+    { "value": "2", "label": "Passed" },
+    { "value": "0", "label": "Defects" }
+  ],
+  "facts": [
+    { "label": "Branch", "value": "agent/issue-push-blocked-c2104252e03b" },
+    { "label": "Base commit", "value": "d0b40b23" },
+    { "label": "Fixture", "value": "run-v2-blocked-push" },
+    { "label": "Viewport", "value": "1408 × 960" },
+    { "label": "Test", "value": "m10-06 blocked push keeps the provider cause and the next retry" }
+  ],
+  "matrix": {
+    "columns": ["#", "Scenario", "Result", "Detail", "Evidence"],
+    "rows": [
+      {
+        "id": "01",
+        "name": "Blocked push banner",
+        "status": { "kind": "pass", "label": "PASS" },
+        "detail": "Banner shows 推送（push）阶段阻塞, the HTTP 503 fork-preparation cause, 等待自动重试 and the retry action.",
+        "evidence": ["screenshots/01-after-blocked-push.png"]
+      },
+      {
+        "id": "02",
+        "name": "Blocked push log detail",
+        "status": { "kind": "pass", "label": "PASS" },
+        "detail": "The log panel keeps the same sanitized cause in the run_blocked event's error detail.",
+        "evidence": ["screenshots/02-after-blocked-push-logs.png"]
+      }
+    ]
+  },
+  "issues": [],
+  "screenshots": [
+    {
+      "src": "screenshots/01-after-blocked-push.png",
+      "alt": "Blocked push run detail with the provider cause and next retry",
+      "label": "01 · Banner",
+      "caption": "The existing blocked banner renders the detailed cause and the next automatic retry; the retry action is present.",
+      "variant": "wide"
+    },
+    {
+      "src": "screenshots/02-after-blocked-push-logs.png",
+      "alt": "Blocked push run log panel with the sanitized error detail",
+      "label": "02 · Log panel",
+      "caption": "The log panel carries the same sanitized error detail, so the run page has one story instead of a generic banner.",
+      "variant": "wide"
+    }
+  ],
+  "coverage": {
+    "columns": ["Area", "Coverage", "Conclusion", "Recommendation"],
+    "rows": [
+      {
+        "area": "Push failure propagation",
+        "coverage": "API unit",
+        "conclusion": "401/403 detail is retained with no retry; 503/network retries three times and then sets next_retry_at.",
+        "recommendation": "Keep."
+      },
+      {
+        "area": "Provider egress",
+        "coverage": "API unit",
+        "conclusion": "Proxy-first with one direct fallback is covered.",
+        "recommendation": "Keep."
+      },
+      {
+        "area": "Run detail banner and logs",
+        "coverage": "Browser e2e",
+        "conclusion": "Both surfaces render the detailed cause and next retry.",
+        "recommendation": "Keep the fixture as a regression scenario."
+      }
+    ]
+  },
+  "conclusion": {
+    "kind": "pass",
+    "label": "Ready",
+    "summary": "Both integration scenarios passed and no UI defect was found.",
+    "points": [
+      "The UI code is unchanged; the backend now supplies the detail and the retry deadline.",
+      "Production data was not used in the committed evidence."
+    ]
+  },
+  "footer": "Generated from a deterministic Chromium e2e run against run-v2-blocked-push."
+}

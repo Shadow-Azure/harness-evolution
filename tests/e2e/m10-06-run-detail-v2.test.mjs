@@ -1389,3 +1389,56 @@ test("m10-06 step 6 iteration renders every stored bundle patch file", async () 
     await page.close();
   }
 });
+
+test("m10-06 blocked push keeps the provider cause and the next retry", async () => {
+  const page = await createBrowserPage();
+  const violations = browserViolations(page.session);
+  try {
+    await installCookie(page, await currentLoginCookie());
+    await page.session.send("Emulation.setDeviceMetricsOverride", {
+      width: 1408,
+      height: 960,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await openRun(page, "run-v2-blocked-push");
+    const blocked = await waitForDocument(
+      page.session,
+      `(() => {
+        const banner = document.querySelector("[data-testid='blocked-banner']");
+        if (!banner) return null;
+        const text = banner.textContent ?? "";
+        if (!text.includes("push fork preparation failed (HTTP 503")) return null;
+        return {
+          banner: text,
+          nextRetry: Boolean(document.querySelector("[data-testid='next-retry-at']")),
+          retry: document.querySelector("[data-testid='run-retry']")?.textContent?.trim() ?? "",
+        };
+      })()`,
+      "blocked push detail",
+    );
+    assert.match(blocked.banner, /推送（push）阶段阻塞/);
+    assert.match(blocked.banner, /push fork preparation failed \(HTTP 503/);
+    assert.equal(blocked.nextRetry, true);
+    assert.equal(blocked.retry, "重试");
+    await screenshot(page, "11-after-blocked-push.png");
+
+    await evaluate(page, `document.querySelector("[data-testid='logs-tab']").click()`);
+    const logs = await waitForDocument(
+      page.session,
+      `(() => {
+        const panel = document.querySelector("[data-testid='run-log-panel']");
+        const text = panel?.textContent ?? "";
+        return text.includes("push fork preparation failed (HTTP 503") ? text : null;
+      })()`,
+      "push failure log detail",
+    );
+    assert.match(logs, /push fork preparation failed \(HTTP 503/);
+    await screenshot(page, "12-after-blocked-push-logs.png");
+
+    assert.deepEqual(violations, [], `${violations.join("\n")}\n\nVite:\n${webLogs}`);
+  } finally {
+    await page.session.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
+    await page.close();
+  }
+});
