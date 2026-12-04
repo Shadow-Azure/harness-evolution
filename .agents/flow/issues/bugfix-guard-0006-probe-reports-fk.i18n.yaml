@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-guard-0006-probe-reports-fk.md
-bugfix-guard-0006-probe-reports-fk.md: 034aec263ac2ec5750992d60ebce045fd55b3223
-bugfix-guard-0006-probe-reports-fk.en.md: 1ccbadce731d70635458c114d413a5368efd01b0
+bugfix-guard-0006-probe-reports-fk.md: a4cb992213d4620f642df2486dcf897a8c4c09c0
+bugfix-guard-0006-probe-reports-fk.en.md: c72e069f70a10bed480650ee19bf84e424a7d2d7
