@@ -126,6 +126,9 @@ export type EvolutionRunControl = components["schemas"]["EvolutionRunControl"];
 /** Running and history groups already ordered by the backend. */
 export type EvolutionRunList = components["schemas"]["EvolutionRunList"];
 
+/** One filtered, flat page of run cards for the production list page. */
+export type EvolutionRunPage = components["schemas"]["EvolutionRunPage"];
+
 /** Complete run detail shell with workspace and backend-owned step states. */
 export type EvolutionRunDetail = components["schemas"]["EvolutionRunDetail"];
 

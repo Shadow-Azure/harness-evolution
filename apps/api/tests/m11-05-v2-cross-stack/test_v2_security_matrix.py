@@ -610,5 +610,5 @@ async def test_foreign_ids_stay_invisible_inside_a_visible_workspace(
     assert {item["id"] for item in sessions.json()["items"]} == {SESSION_A}
     assert {item["badCaseId"] for item in bad_cases.json()["items"]} == {CASE_A}
     assert {item["id"] for item in targets.json()["items"]} == {TARGET_A}
-    assert {card["runId"] for card in runs.json()["running"] + runs.json()["history"]} == {RUN_A}
+    assert {card["runId"] for card in runs.json()["items"]} == {RUN_A}
     assert cases.json()["total"] == 0

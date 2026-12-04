@@ -10,7 +10,7 @@ import type {
   EvolutionRunControl,
   EvolutionRunEventLevel,
   EvolutionRunEventPage,
-  EvolutionRunList,
+  EvolutionRunPage,
   PotentialPreviewRequest,
   PotentialPreviewResult,
   ProbeQueryRequest,
@@ -52,16 +52,37 @@ export function resumeEvolutionRun(workspaceId: string, runId: string): Promise<
   );
 }
 
+/** Optional filters and page cursor for the production run list. */
+export interface EvolutionRunsQuery {
+  from?: string;
+  to?: string;
+  status?: "all" | "active" | "paused" | "done" | "failed";
+  object?: string;
+  policy?: "all" | "default" | "custom";
+  page?: number;
+  pageSize?: number;
+}
+
 /**
- * Read backend-grouped evolution runs owned by one workspace.
+ * Read one filtered, flat page of evolution runs owned by one workspace.
  * @param workspaceId Route workspace identifier.
- * @returns Running and history groups.
+ * @param query Creation-time, status, object, policy, and page filters.
+ * @returns The requested run card page and its filterable object names.
  */
 export function listEvolutionRuns(
   workspaceId: string,
-): Promise<EvolutionRunList> {
-  return request<EvolutionRunList>(
-    workspaceEvolutionPath(workspaceId, "/runs"),
+  query: EvolutionRunsQuery = {},
+): Promise<EvolutionRunPage> {
+  const parameters = new URLSearchParams();
+  if (query.from) parameters.set("from", query.from);
+  if (query.to) parameters.set("to", query.to);
+  if (query.status && query.status !== "all") parameters.set("status", query.status);
+  if (query.object) parameters.set("object", query.object);
+  if (query.policy && query.policy !== "all") parameters.set("policy", query.policy);
+  parameters.set("page", String(query.page ?? 1));
+  parameters.set("pageSize", String(query.pageSize ?? 10));
+  return request<EvolutionRunPage>(
+    workspaceEvolutionPath(workspaceId, `/runs?${parameters.toString()}`),
   );
 }
 

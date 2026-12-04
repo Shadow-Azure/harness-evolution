@@ -978,7 +978,8 @@ V1 的 `POST /api/evolution/probes/query` 进入兼容期，V2 页面不调用�
 
 > 创建 run 的 body 增加 `policy` 与 `cacheEnabled`（见 §4.20）；新 run 的 `steps` 为七步（§3.6），进度公式 `5+M+1`。历史 V1 run 只在服务端映射为同一 DTO，前端不维护第二套步骤 schema。
 
-- `GET /api/evolution/runs` → `{ "running": [RunCard], "history": [RunCard] }`（后端分组；`preparing/running/blocked` 归 running，终态归 history）
+- `GET /api/evolution/runs` → `{ "running": [RunCard], "history": [RunCard] }`（后端分组；`preparing/running/blocked` 归 running，终态归 history）。该兼容入口保持原形状，供既有调用方使用。
+- `GET /api/workspaces/{wid}/evolution/runs?from=&to=&status=&object=&policy=&page=&pageSize=` → `{ "items": [RunCard], "total": 0, "page": 1, "pageSize": 10, "objects": [] }`。`from/to` 为 `createdAt` 自然日闭区间；`status` ∈ `all|active|paused|done|failed`，其中 `active` 含 `preparing/running/blocked`、`paused` 取 `controlState=paused`、`done` 含 `completed/interrupted`、`failed` 只含失败；`object` 匹配运行快照成员名（多成员命中任一）；`policy` ∈ `all|default|custom`；`pageSize` 默认 10、允许 1..50，越界页收敛到最后一页；`objects` 是该空间全部运行的去重成员名，供对象筛选下拉使用。
 
 ```json
 {

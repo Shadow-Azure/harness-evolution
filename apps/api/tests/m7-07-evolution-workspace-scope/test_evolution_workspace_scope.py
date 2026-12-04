@@ -381,7 +381,7 @@ async def test_runs_steps_events_and_retry_cannot_cross_workspaces(
         headers=_bearer(scope.space_admin_token),
     )
 
-    run_ids = {item["runId"] for group in ("running", "history") for item in listing.json()[group]}
+    run_ids = {item["runId"] for item in listing.json()["items"]}
     assert run_ids == {"run-a", "run-a-blocked"}
     assert {
         item["runId"] for group in ("running", "history") for item in legacy_listing.json()[group]

@@ -242,12 +242,12 @@ test("m5 run detail exposes seven steps, candidate state, blocked state and fina
     });
     await waitForDocument(
       page.session,
-      `Boolean(document.querySelector("[data-run-id='run-running'] .run-card-link"))`,
-      "running run card",
+      `Boolean(document.querySelector("[data-run-id='run-running']"))`,
+      "running run row",
     );
     await evaluate(
       page,
-      `document.querySelector("[data-run-id='run-running'] .run-card-link").click()`,
+      `document.querySelector("[data-run-id='run-running']").click()`,
     );
     const running = await waitForDocument(
       page.session,

@@ -291,7 +291,7 @@ async function pollRun(runId) {
   let last = null;
   while (Date.now() < deadline) {
     const response = await requireApi(`/api/workspaces/${workspaceId}/evolution/runs`);
-    const cards = [...(response.body.running ?? []), ...(response.body.history ?? [])];
+    const cards = response.body.items ?? [];
     const card = cards.find((item) => item.runId === runId);
     if (card) {
       last = card;

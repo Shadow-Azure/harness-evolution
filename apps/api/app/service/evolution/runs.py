@@ -51,7 +51,10 @@ EvolutionRunBlockedStage = Literal[
     "eval",
     "attribution",
 ]
+RunListStatus = Literal["all", "active", "paused", "done", "failed"]
+RunListPolicy = Literal["all", "default", "custom"]
 _RUNNING_STATUSES = frozenset({"preparing", "running", "blocked"})
+_TERMINAL_STATUSES = frozenset({"completed", "failed", "interrupted"})
 _RUN_STAGE_LABELS = (
     "第 1/7 步 · 选择范围中…",
     "第 2/7 步 · Session 关联中…",
@@ -242,6 +245,16 @@ class EvolutionRunList(IdentityModel):
 
     running: list[EvolutionRunCard]
     history: list[EvolutionRunCard]
+
+
+class EvolutionRunPage(IdentityModel):
+    """One filtered, flat page of run cards for the production list page."""
+
+    items: list[EvolutionRunCard]
+    total: int
+    page: int
+    page_size: int
+    objects: list[str]
 
 
 class EvolutionRunStore(Protocol):
@@ -454,6 +467,45 @@ def _card(summary: EvolutionRunSummaryRecord) -> EvolutionRunCard:
     )
 
 
+def _card_object_names(card: EvolutionRunCard) -> set[str]:
+    """Return every member name frozen into one run snapshot."""
+    members = card.targets or [card.target]
+    return {member.name for member in members}
+
+
+def _list_status(card: EvolutionRunCard) -> Literal["active", "paused", "done", "failed"]:
+    """Map the public status and control state to one list filter bucket."""
+    if card.status == "failed":
+        return "failed"
+    if card.control_state == "paused":
+        return "paused"
+    if card.status in _TERMINAL_STATUSES:
+        return "done"
+    return "active"
+
+
+def _matches_list_filters(
+    card: EvolutionRunCard,
+    *,
+    from_date: date | None,
+    to_date: date | None,
+    run_status: RunListStatus,
+    object_name: str | None,
+    policy: RunListPolicy,
+) -> bool:
+    """Return whether one card satisfies every active list filter."""
+    day = card.created_at.date()
+    if from_date is not None and day < from_date:
+        return False
+    if to_date is not None and day > to_date:
+        return False
+    if run_status != "all" and _list_status(card) != run_status:
+        return False
+    if object_name is not None and object_name not in _card_object_names(card):
+        return False
+    return policy == "all" or card.policy.preset == policy
+
+
 def _detail_steps(
     summary: EvolutionRunSummaryRecord,
 ) -> list[EvolutionRunStep]:
@@ -530,6 +582,56 @@ class EvolutionRunService:
         return EvolutionRunList(
             running=[card for card in cards if card.status in _RUNNING_STATUSES],
             history=[card for card in cards if card.status not in _RUNNING_STATUSES],
+        )
+
+    async def list_page(
+        self,
+        *,
+        workspace_ids: Sequence[str] | None = None,
+        from_date: date | None = None,
+        to_date: date | None = None,
+        run_status: RunListStatus = "all",
+        object_name: str | None = None,
+        policy: RunListPolicy = "all",
+        page: int = 1,
+        page_size: int = 10,
+    ) -> EvolutionRunPage:
+        """Return one flat, filtered page of cards ordered by creation time."""
+        if workspace_ids is None:
+            summaries = await self._store.list_summaries()
+        else:
+            summaries = await self._store.list_summaries(workspace_ids=workspace_ids)
+        cards = sorted(
+            (_card(summary) for summary in summaries),
+            key=lambda card: card.created_at,
+            reverse=True,
+        )
+        objects = sorted(
+            {name for card in cards for name in _card_object_names(card)},
+        )
+        filtered = [
+            card
+            for card in cards
+            if _matches_list_filters(
+                card,
+                from_date=from_date,
+                to_date=to_date,
+                run_status=run_status,
+                object_name=object_name,
+                policy=policy,
+            )
+        ]
+        total = len(filtered)
+        size = min(max(page_size, 1), 50)
+        pages = max(1, math.ceil(total / size))
+        current = min(max(page, 1), pages)
+        start = (current - 1) * size
+        return EvolutionRunPage(
+            items=filtered[start : start + size],
+            total=total,
+            page=current,
+            page_size=size,
+            objects=objects,
         )
 
     async def detail(

@@ -12,6 +12,7 @@ const props = defineProps<{
   run: EvolutionRunControl;
   canManage: boolean;
   operationLabel?: string | null;
+  compact?: boolean;
 }>();
 const queryClient = useQueryClient();
 const pending = ref(false);
@@ -50,18 +51,19 @@ async function changeControl(): Promise<void> {
 <template>
   <div
     class="run-control"
+    :class="{ compact }"
     @click.stop
     @keydown.stop
   >
     <span
-      v-if="control.controlState === 'pause_requested'"
+      v-if="!compact && control.controlState === 'pause_requested'"
       class="control-note"
       role="status"
     >
       暂停中 · 正在中断：{{ operationLabel || '当前操作' }}…
     </span>
     <span
-      v-else-if="control.controlState === 'paused'"
+      v-else-if="!compact && control.controlState === 'paused'"
       class="control-note"
       role="status"
     >
@@ -94,4 +96,7 @@ async function changeControl(): Promise<void> {
 .control-button:disabled { cursor: default; opacity: 0.6; }
 .control-button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .control-error { flex-basis: 100%; color: var(--red); font-size: 12px; }
+.run-control.compact { flex-wrap: nowrap; }
+.run-control.compact .control-button { padding: 1px 9px; border-radius: 6px; font-size: 11px; }
+.run-control.compact .control-error { position: absolute; top: 100%; right: 0; z-index: 3; width: max-content; max-width: 260px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-card); box-shadow: var(--shadow-card); }
 </style>
