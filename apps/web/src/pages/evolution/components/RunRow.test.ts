@@ -193,7 +193,22 @@ describe("RunRow", () => {
     ]);
 
     await wrapper.get(".run-row").trigger("keydown", { key: "Enter" });
-    expect(wrapper.emitted("open")).toHaveLength(2);
+    await wrapper.get(".run-row").trigger("keydown", { key: " " });
+    expect(wrapper.emitted("open")).toHaveLength(3);
+    wrapper.unmount();
+  });
+
+  it("opens the failed tooltip on focus and closes it on Escape", async () => {
+    const wrapper = mountRow({
+      status: "failed",
+      error: { stage: "eval", message: "sandbox timeout", at: "2026-10-19T18:42:00+08:00" },
+    });
+    const trigger = wrapper.get(".badge.error-trigger");
+
+    await trigger.trigger("focus");
+    expect(wrapper.get(".badge-tooltip").classes()).toContain("is-open");
+    await trigger.trigger("keydown", { key: "Escape" });
+    expect(wrapper.get(".badge-tooltip").classes()).not.toContain("is-open");
     wrapper.unmount();
   });
 
