@@ -741,12 +741,14 @@ class EvolutionPrepareService:
                     stage=disposition.blocked_stage,
                     message=detail,
                     error_stage=disposition.error_stage,
+                    retry_attempts=run.retry_attempts,
                     next_retry_at=retry_at,
                 )
                 raise RunBlocked(
                     "run branch publication failed",
                     stage=disposition.blocked_stage,
                     error_stage=disposition.error_stage,
+                    retry_attempts=run.retry_attempts,
                     next_retry_at=retry_at,
                     detail=detail,
                 ) from None

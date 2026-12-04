@@ -46,12 +46,12 @@ def _service(workspaces: object) -> EvolutionPrepareService:
     )
 
 
-def _run() -> Any:
+def _run(retry_attempts: int = 0) -> Any:
     """Return the minimal run facts consumed by workspace preparation."""
     return SimpleNamespace(
         id="run-push-retry",
         repo_url="https://github.com/acme/widgets.git",
-        retry_attempts=0,
+        retry_attempts=retry_attempts,
     )
 
 
@@ -80,6 +80,7 @@ async def test_terminal_push_failure_keeps_the_cause_and_skips_retry() -> None:
     service._runs.mark_blocked.assert_awaited_once()  # type: ignore[attr-defined]
     kwargs = service._runs.mark_blocked.await_args.kwargs  # type: ignore[attr-defined]
     assert kwargs["next_retry_at"] is None
+    assert kwargs["retry_attempts"] == 0
     assert "HTTP 401" in kwargs["message"]
 
 
@@ -111,4 +112,42 @@ async def test_transient_push_failure_retries_three_times_then_backs_off(
     assert abs((blocked.value.next_retry_at - expected).total_seconds()) < 10
     kwargs = service._runs.mark_blocked.await_args.kwargs  # type: ignore[attr-defined]
     assert kwargs["next_retry_at"] == blocked.value.next_retry_at
+    assert kwargs["retry_attempts"] == 0
     assert "HTTP 503" in kwargs["message"]
+
+
+@pytest.mark.parametrize(
+    ("attempts", "delay_minutes"),
+    [(0, 1), (1, 5), (2, 15), (3, None)],
+)
+async def test_backoff_follows_the_design_ladder_and_keeps_the_attempt_count(
+    monkeypatch: pytest.MonkeyPatch,
+    attempts: int,
+    delay_minutes: int | None,
+) -> None:
+    """The run keeps its retry counter and uses the frozen 1/5/15-minute ladder."""
+    error = GitOperationError(
+        "push fork preparation failed (HTTP 503: host temporarily unavailable)",
+        stage="push",
+        retryable=True,
+    )
+    service = _service(_RaisingWorkspaces(error))
+
+    async def wait() -> None:
+        return None
+
+    monkeypatch.setattr(service, "_wait_before_push_retry", wait)
+
+    with pytest.raises(RunBlocked) as blocked:
+        await service._prepare_workspace(_run(attempts), _job())
+
+    assert blocked.value.retry_attempts == attempts
+    kwargs = service._runs.mark_blocked.await_args.kwargs  # type: ignore[attr-defined]
+    assert kwargs["retry_attempts"] == attempts
+    if delay_minutes is None:
+        assert blocked.value.next_retry_at is None
+        assert kwargs["next_retry_at"] is None
+        return
+    expected = now_shanghai() + timedelta(minutes=delay_minutes)
+    assert blocked.value.next_retry_at is not None
+    assert abs((blocked.value.next_retry_at - expected).total_seconds()) < 10
