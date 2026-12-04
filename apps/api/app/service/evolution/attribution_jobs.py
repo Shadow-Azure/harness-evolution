@@ -66,6 +66,8 @@ class AttributionJobObservation(IdentityModel):
     evidence_skip_reasons: dict[str, int] = Field(default_factory=dict)
     evidence_skips: list[AttributionSkippedCaseView] = Field(default_factory=list)
     evidence_skips_truncated: int = 0
+    object_level_attributed: int = 0
+    object_level_skipped: int = 0
 
 
 class AttributionJobView(IdentityModel):
@@ -278,6 +280,8 @@ class AttributionJobService:
                 if isinstance(row, Mapping)
             ),
             evidence_skips_truncated=int(terminal.result.get("evidenceSkipsTruncated", 0)),
+            object_level_attributed=int(terminal.result.get("objectLevelAttributed", 0)),
+            object_level_skipped=int(terminal.result.get("objectLevelSkipped", 0)),
         )
 
     async def submit_scheduled(self, run_id: str) -> JobSubmission:
@@ -350,6 +354,8 @@ class AttributionJobService:
                 for item in summary.evidence_skips
             ],
             "evidenceSkipsTruncated": summary.evidence_skips_truncated,
+            "objectLevelAttributed": summary.object_level_attributed,
+            "objectLevelSkipped": summary.object_level_skipped,
         }
 
     async def history(self, run_id: str) -> AttributionJobList:
@@ -452,6 +458,8 @@ class AttributionJobService:
             },
             evidence_skips=list(result.get("evidenceSkips") or []),
             evidence_skips_truncated=int(result.get("evidenceSkipsTruncated", 0)),
+            object_level_attributed=int(result.get("objectLevelAttributed", 0)),
+            object_level_skipped=int(result.get("objectLevelSkipped", 0)),
         )
         return AttributionJobView(
             job_id=job.id,

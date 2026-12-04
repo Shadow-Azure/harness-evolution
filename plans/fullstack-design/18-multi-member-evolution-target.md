@@ -233,7 +233,7 @@ run card 增加 `evolutionObjectId` 与 `evolutionObjectName`；七步 `StepRang
 
 ### 5.2 绑定归因
 
-`BindingWorker` 按进化对象领 claim：快照存 `members[]`（各自 version / revision / definitionKey / memberId）→ `MatchCondition` 带 `evolution_object_id` 与成员列表 → `list_object_events` 用 IN 查询，任一成员出现即关联 → `potential_cases` 用 `case.object_name ∈ 成员` → 每个 case 按自身对象查最新报告，缺的进同一批归因。候选写入 `(evolution_object_id, member_id)`；归因 manifest、缓存键与 `probe_reports` 写入同一对归属列。每个 case 在各自进化对象下独立成行、独立缓存，互不覆盖；失败整批记原因，重试沿用同一 `attribution_generation`，已完成 case 不重复。case 自身对象不是成员时，候选保持 `member_id=null`（对象级）；归因阶段不借用首成员，显式记为 `OBJECT_LEVEL_UNATTRIBUTED` 并跳过，不进入聚类；完整多成员 executor 留作后续。
+`BindingWorker` 按进化对象领 claim：快照存 `members[]`（各自 version / revision / definitionKey / memberId）→ `MatchCondition` 带 `evolution_object_id` 与成员列表 → `list_object_events` 用 IN 查询，任一成员出现即关联 → `potential_cases` 用 `case.object_name ∈ 成员` → 每个 case 按自身对象查最新报告，缺的进同一批归因。候选写入 `(evolution_object_id, member_id)`；归因 manifest、缓存键与 `probe_reports` 写入同一对归属列。每个 case 在各自进化对象下独立成行、独立缓存，互不覆盖；失败整批记原因，重试沿用同一 `attribution_generation`，已完成 case 不重复。case 自身对象不是成员时，候选保持 `member_id=null`（对象级）；归因阶段不借用首成员，而是进入 object scope：`AttributionInput` 以进化对象 id/name 为目标，携带全部成员的 `type:name@version`、`subDir` 与冻结定义摘要，执行器输出对象级结论（`member_id=null`、报告 manifest `scope=object`）。对象级报告按分类进入聚类；若证据明确指向某个成员，执行器可返回该成员的 `member_id` 并把报告标为成员级。对象级报告失败只写显式 skip，不阻塞成员级报告；单成员 run 仍走唯一成员的兼容路径。
 
 ### 5.3 启动与准备
 
@@ -262,7 +262,7 @@ run card 增加 `evolutionObjectId` 与 `evolutionObjectName`；七步 `StepRang
 
 ### 6.4 run 详情
 
-标题「配置名 N 个对象」；第 1 步展示成员与子目录、共享测试工程、改动范围；工作区折叠显示改动范围；第 2/3 步显示命中成员。
+标题「配置名 N 个对象」；第 1 步展示成员与子目录、共享测试工程、改动范围；工作区折叠显示改动范围；第 2/3 步显示命中成员。第 4 步按「进化对象 · 归因成员」展示：成员级报告标成员，对象级报告标「对象级」并保留分类与结论；无报告的对象级候选标「对象级 · 未归因」。运行列表卡片读取 `targets[]` 渲染全部成员 chip，旧数据回退 `target`。第 5/6 步的来源 case 沿用报告的成员/对象级归属，不把 case 自身对象当成成员。
 
 ### 6.5 原型截图
 

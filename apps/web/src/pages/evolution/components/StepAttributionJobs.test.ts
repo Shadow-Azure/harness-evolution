@@ -24,7 +24,7 @@ const step = {
   status: "active",
   clickable: true,
   payload: {
-    summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 0, objectLevel: 0 },
+    summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 0, objectLevel: 0, objectLevelAttributed: 0, objectLevelSkipped: 0 },
     rows: [],
   },
 } as EvolutionStepAttribution;
@@ -224,6 +224,78 @@ describe("attribution job observability", () => {
     wrapper.unmount();
   });
 
+  it("starts a missing attribution batch", async () => {
+    let started = 0;
+    server.use(
+      http.get(endpoint, () => HttpResponse.json({ items: [] })),
+      http.post(endpoint, () => {
+        started += 1;
+        return HttpResponse.json({ ...failedJob(), status: "queued", error: null }, { status: 202 });
+      }),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const wrapper = mount(StepAttribution, {
+      props: { wid: workspaceId, canWrite: true, step, run },
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+    });
+    await flushPromises();
+    await wrapper.get("button.primary").trigger("click");
+    await flushPromises();
+    expect(started).toBe(1);
+    queryClient.clear();
+    wrapper.unmount();
+  });
+
+  it("cancels a running batch and confirms the review", async () => {
+    let cancelled = 0;
+    let reviewed = 0;
+    const runningJob = { ...failedJob(), status: "running", error: null };
+    server.use(
+      http.get(endpoint, () => HttpResponse.json({ items: [runningJob] })),
+      http.post(`${endpoint}/job-failed/cancel`, () => {
+        cancelled += 1;
+        return HttpResponse.json({ ...runningJob, status: "cancelled" });
+      }),
+      http.post(`/api/workspaces/${workspaceId}/evolution/runs/${runId}/attribution-review`, () => {
+        reviewed += 1;
+        return HttpResponse.json({ phase: "review", included: 1, excluded: 0, version: 2 });
+      }),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const wrapper = mount(StepAttribution, {
+      props: { wid: workspaceId, canWrite: true, step, run },
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+    });
+    await flushPromises();
+    const cancel = wrapper.findAll("button").find((button) => button.text() === "取消");
+    expect(cancel).toBeTruthy();
+    await cancel!.trigger("click");
+    await flushPromises();
+    expect(cancelled).toBe(1);
+
+    await wrapper.setProps({
+      step: {
+        ...step,
+        payload: {
+          ...step.payload,
+          review: { phase: "review", included: 1, excluded: 0, version: 1 },
+        },
+      },
+    });
+    await flushPromises();
+    const confirm = wrapper.findAll("button").find((button) => button.text() === "确认并开始聚类");
+    expect(confirm).toBeTruthy();
+    await confirm!.trigger("click");
+    await flushPromises();
+    expect(reviewed).toBe(1);
+    queryClient.clear();
+    wrapper.unmount();
+  });
+
   it("describes object-level skips without claiming unavailable evidence", async () => {
     const job = {
       ...skippedJob(),
@@ -252,7 +324,7 @@ describe("attribution job observability", () => {
     const objectLevelStep = {
       ...step,
       payload: {
-        summary: { potential: 1, reused: 0, fresh: 0, nonTarget: 0, objectLevel: 1 },
+        summary: { potential: 1, reused: 0, fresh: 0, nonTarget: 0, objectLevel: 1, objectLevelAttributed: 0, objectLevelSkipped: 1 },
         rows: [
           {
             badCaseId: "case-object-level",

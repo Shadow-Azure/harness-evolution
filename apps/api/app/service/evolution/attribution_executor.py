@@ -15,14 +15,31 @@ EXECUTOR_OUTPUT_VERSION: Literal["attribution-executor-output/v1"] = (
 AGENT_SKILL_STUB_ENGINE = "agent-skill-stub-v1"
 
 
+class AttributionExecutorMember(IdentityModel):
+    """One frozen member identity available to an object-scope executor run."""
+
+    object_type: Literal["skill", "agent", "knowledge"]
+    object_name: str
+    object_version: str | None = None
+    object_revision: str | None = None
+    sub_dir: str | None = None
+
+
 class AttributionExecutorTarget(IdentityModel):
-    """Selected evolution object and its introduction coordinate."""
+    """Selected evolution object and its introduction coordinate.
+
+    ``scope="object"`` marks an evolution-object level analysis: ``object_name``
+    is the object identity (its id) and ``members`` carries every frozen member
+    definition instead of pretending one member owns the case.
+    """
 
     object_type: Literal["skill", "agent", "knowledge"]
     object_name: str
     object_version: str | None = None
     introduction_ref: str | None = None
     introduction_at: str | None = None
+    scope: Literal["member", "object"] = "member"
+    members: list[AttributionExecutorMember] = Field(default_factory=list)
 
 
 class AttributionExecutorBadCase(IdentityModel):
@@ -187,6 +204,7 @@ __all__ = [
     "AttributionExecutor",
     "AttributionExecutorBadCase",
     "AttributionExecutorContext",
+    "AttributionExecutorMember",
     "AttributionExecutorRequest",
     "AttributionExecutorResponse",
     "AttributionExecutorSkill",

@@ -5342,15 +5342,15 @@ function evRunModel(run) {
   potentialRows.forEach((row, idx) => {
     const h = v2Hash(run.id + row.c.id + run.target.name);
     const member = evReportMember(run, row);
-    row.attributionId = member ? `AR-${runShort}-${String(idx + 1).padStart(3, '0')}` : '';
+    row.attributionId = `AR-${runShort}-${String(idx + 1).padStart(3, '0')}`;
     const notObject = !evIsMember(run, row.c.objectName) && row.c.type === 'discovery' && (h % 4 === 0);
     const memberKey = member ? member.name : '__object__';
     const previous = !fixtureRun && evLatestReport.get(evReportCacheKey(row.c, memberKey, run.target.version));
     row.objectLevel = !member;
-    row.hasReport = member ? (!!previous || h % 2 === 0) : false;
-    row.reportSkill = previous?.skill || (member && row.hasReport ? evReportSkill(run, h) : null);
-    row.cached = member ? (run.cache !== false && row.hasReport) : false;
-    row.skipped = member ? (run.cache !== false && !row.hasReport) : true;
+    row.hasReport = member ? (!!previous || h % 2 === 0) : true;
+    row.reportSkill = previous?.skill || (row.hasReport ? evReportSkill(run, h) : null);
+    row.cached = run.cache !== false && row.hasReport;
+    row.skipped = !row.hasReport;
     row.conclusion = notObject ? 'not-object' : 'attributed';
     row.category = notObject ? '非该对象问题' : ['错误', 'prompt缺失某些提示词', '模型问题'][h % 3];
     row.confidence = 0.6 + (h % 35) / 100;
@@ -5522,14 +5522,7 @@ function evAttachReports(run) {
     const c = row.c;
     const member = evReportMember(run, row);
     const objectLevel = !member;
-    if (!member) {
-      row.report = null;
-      row.attributionId = '';
-      row.objectLevel = true;
-      row.skipped = true;
-      continue;
-    }
-    const memberKey = member.name;
+    const memberKey = member ? member.name : '__object__';
     const memberName = member ? member.name : evRunGroupName(run);
     const version = run.target.version;
     const key = evReportCacheKey(c, memberKey, version);
@@ -6178,7 +6171,7 @@ function evStepAttr(run) {
       <td class="attr-desc"><span title="${evEsc(r.c.detail)}">${evEsc(r.c.detail)}</span></td>
       <td>${r.objectLevel ? '<span class="v2-badge warn">对象级</span>' : (r.skipped ? '<span class="v2-badge warn">跳过</span>' : (r.cached ? '<span class="v2-badge">缓存</span>' : '<span class="v2-badge">重算</span>'))}</td>
       <td class="mono">${r.report ? (r.confidence * 100).toFixed(0) + '%' : '—'}</td>
-      <td class="af-review-status">${r.objectLevel ? '<span class="af-hint">未归因</span>' : afMembership(run, r)}</td>
+      <td class="af-review-status">${r.objectLevel && !r.report ? '<span class="af-hint">未归因</span>' : afMembership(run, r)}</td>
       <td>${r.report ? afVoteButtons(r.c, r.report, run) : '—'}</td>
     </tr>`;
   }).join('');
@@ -6186,7 +6179,8 @@ function evStepAttr(run) {
     <div class="sec-title">第 4 步 · 对象归因 <span class="sub">${memberCopy} · ${evEsc(run.target.version)} · Skill ${evEsc(evRunSkill(run))}</span></div>
     <div class="wz-stats" style="margin-bottom:10px">
       <span class="st"><b>${m.potentialRows.length}</b><span>潜在 bad case</span></span>
-      <span class="st"><b>${m.potentialRows.filter(row => row.objectLevel).length}</b><span>对象级未归因</span></span>
+      <span class="st"><b>${m.potentialRows.filter(row => row.objectLevel && row.report).length}</b><span>对象级已归因</span></span>
+      <span class="st"><b>${m.potentialRows.filter(row => row.objectLevel && !row.report).length}</b><span>对象级未归因</span></span>
       <span class="st accent"><b>${m.attributed.length}</b><span>可归因</span></span>
       <span class="st"><b>${m.notObject.length}</b><span>非该对象问题</span></span>
       <span class="st"><b>${m.reused}</b><span>复用缓存</span></span>
@@ -6196,7 +6190,7 @@ function evStepAttr(run) {
     ${evAttributionSummary(run)}
     ${afReviewBar(run)}
     <div class="af-table"><table class="rep"><thead><tr><th>来源 bad case</th><th>进化对象 · 归因成员</th><th>归因报告 ID</th><th>分类</th><th>问题现象/描述</th><th>结果来源</th><th>置信度</th><th>本次聚类</th><th>我的反馈</th></tr></thead><tbody>${rows || '<tr><td colspan="9" class="waiting">没有需要归因的潜在 bad case</td></tr>'}</tbody></table></div>
-    <p class="v2-note" style="margin-top:9px">「非该对象问题」是当前对象版本的一条归因结论，不修改 bad case 本身，也不影响它与其他对象的潜在关系。归因先按进化对象整体判定；结论能定位到成员时才标成员，否则标「对象级」，不借用其他成员。本次使用 ${evEsc(evRunSkill(run))}；缓存开启时复用每例最新完成报告，缺报告项跳过；关闭缓存时按本次所选 Skill 重算。</p>
+    <p class="v2-note" style="margin-top:9px">「非该对象问题」是当前对象版本的一条归因结论，不修改 bad case 本身，也不影响它与其他对象的潜在关系。归因先按进化对象整体判定；结论能定位到成员时才标成员，否则以对象级报告标「对象级」，输入包含全部成员定义，不借用其他成员。本次使用 ${evEsc(evRunSkill(run))}；缓存开启时复用每例最新完成报告，缺报告项跳过；关闭缓存时按本次所选 Skill 重算。</p>
   </div>`;
 }
 

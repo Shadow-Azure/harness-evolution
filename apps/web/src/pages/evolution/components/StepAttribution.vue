@@ -83,6 +83,14 @@ const objectLevelRows = computed(
 const objectLevelTotal = computed(
   () => summary.value.objectLevel || objectLevelRows.value.length,
 );
+const objectLevelAttributed = computed(
+  () =>
+    summary.value.objectLevelAttributed ||
+    objectLevelRows.value.filter((row) => row.attributionId !== "").length,
+);
+const objectLevelSkippedTotal = computed(() =>
+  Math.max(0, objectLevelTotal.value - objectLevelAttributed.value),
+);
 const skillLabel = computed(() => {
   const snapshot = props.run.attributionSkill;
   if (snapshot) return `${snapshot.key}@r${snapshot.revision}`;
@@ -104,9 +112,11 @@ const memberDistribution = computed<AttributionMemberBucket[]>(() => {
   const reportCounts = new Map<string, number>();
   const candidateCounts = new Map<string, number>();
   let objectLevelCandidates = 0;
+  let objectLevelReports = 0;
   for (const row of props.step.payload.rows) {
     if (row.objectLevel) {
       objectLevelCandidates += 1;
+      if (row.attributionId) objectLevelReports += 1;
       continue;
     }
     if (!row.memberName) continue;
@@ -137,7 +147,7 @@ const memberDistribution = computed<AttributionMemberBucket[]>(() => {
       key: "object-level",
       label: "对象级",
       objectLevel: true,
-      reports: 0,
+      reports: objectLevelReports,
       candidates: objectLevelCandidates,
     });
   }
@@ -188,7 +198,12 @@ function categoryLabel({
   objectLevel,
   source,
 }: StepAttributionRow): string {
-  if (objectLevel) return "对象级 · 未归因";
+  if (objectLevel) {
+    if (source === "skipped") return "对象级 · 未归因";
+    if (conclusion === "inconclusive") return "对象级 · 证据不足";
+    if (conclusion === "non_target" || (!conclusion && !category)) return "对象级 · 非该对象问题";
+    return `对象级 · ${attributionCategory(category)}`;
+  }
   if (source === "skipped") return "跳过";
   if (conclusion === "inconclusive") return "证据不足";
   if (conclusion === "non_target" || (!conclusion && !category)) return "非该对象问题";
@@ -286,7 +301,8 @@ async function cancelJob(jobId: string): Promise<void> {
     <div class="wz-stats">
       <span class="st"><b>{{ summary.potential }}</b><span>潜在 bad case</span></span>
       <span class="st accent"><b>{{ reportCount }}</b><span>已出报告</span></span>
-      <span class="st"><b>{{ objectLevelTotal }}</b><span>对象级未归因</span></span>
+      <span class="st"><b>{{ objectLevelAttributed }}</b><span>对象级已归因</span></span>
+      <span class="st"><b>{{ objectLevelSkippedTotal }}</b><span>对象级未归因</span></span>
       <span class="st"><b>{{ summary.reused }}</b><span>复用缓存</span></span>
       <span class="st"><b>{{ summary.fresh }}</b><span>本次新增</span></span>
       <span class="st"><b>{{ summary.nonTarget }}</b><span>非该对象问题</span></span>
@@ -364,6 +380,7 @@ async function cancelJob(jobId: string): Promise<void> {
       <div class="runtime-metrics">
         <span>完成 {{ latestJob.observation.completed }}/{{ latestJob.observation.total }}</span>
         <span>缓存 {{ latestJob.observation.reused }}</span>
+        <span>对象级 {{ latestJob.observation.objectLevelAttributed }}</span>
         <span>失败 {{ latestJob.observation.failed }}</span>
         <span>P95 {{ latestJob.observation.p95LatencyMs.toFixed(0) }}ms</span>
         <span>Token {{ latestJob.observation.tokenCount ?? "—" }}</span>
@@ -448,7 +465,7 @@ async function cancelJob(jobId: string): Promise<void> {
       class="object-level-note"
       data-testid="attribution-object-level-note"
     >
-      对象级 case 按进化对象关联，不借用成员定义，也不回退首成员；它们不会进入聚类。
+      对象级 case 按进化对象关联，输入包含全部成员定义，不借用单一成员，也不回退首成员；有报告的 case 按分类决定是否进入聚类。
     </p>
     <div
       v-if="step.payload.rows.length"
@@ -490,7 +507,7 @@ async function cancelJob(jobId: string): Promise<void> {
               <span
                 v-if="row.objectLevel"
                 class="object-level-chip"
-              >对象级 · 未归因</span>
+              >对象级 · {{ row.attributionId ? "已归因" : "未归因" }}</span>
               <span
                 v-else
                 class="evo-name"
@@ -542,7 +559,7 @@ async function cancelJob(jobId: string): Promise<void> {
               {{ confidenceLabel(row.confidence) }}
             </td>
             <td class="membership">
-              <template v-if="row.objectLevel">
+              <template v-if="row.objectLevel && !row.attributionId">
                 未归因
               </template>
               <template v-else-if="row.source === 'skipped'">
