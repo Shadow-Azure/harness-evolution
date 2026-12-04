@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { EvolutionRunList } from "@harness/contracts";
+import type { EvolutionRunPage } from "@harness/contracts";
 import { http, HttpResponse } from "msw";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
@@ -26,9 +26,12 @@ beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
-const response: EvolutionRunList = {
-  running: [],
-  history: [],
+const response: EvolutionRunPage = {
+  items: [],
+  total: 0,
+  page: 1,
+  pageSize: 10,
+  objects: [],
 };
 
 describe("evolution run API", () => {
@@ -47,20 +50,39 @@ describe("evolution run API", () => {
     ]);
   });
 
-  it("reads the workspace run list from the exact endpoint", async () => {
+  it("reads the workspace run list with filters and pagination", async () => {
     let method = "";
     let path = "";
+    let search = "";
     server.use(
       http.get(`/api/workspaces/${workspaceId}/evolution/runs`, ({ request }) => {
         method = request.method;
         path = new URL(request.url).pathname;
+        search = new URL(request.url).search;
         return HttpResponse.json(response);
       }),
     );
 
-    await expect(listEvolutionRuns(workspaceId)).resolves.toEqual(response);
+    await expect(listEvolutionRuns(workspaceId, {
+      from: "2026-11-01",
+      to: "2026-11-30",
+      status: "done",
+      object: "Explore",
+      policy: "custom",
+      page: 2,
+      pageSize: 10,
+    })).resolves.toEqual(response);
     expect(method).toBe("GET");
     expect(path).toBe(`/api/workspaces/${workspaceId}/evolution/runs`);
+    expect(new URLSearchParams(search)).toEqual(new URLSearchParams({
+      from: "2026-11-01",
+      to: "2026-11-30",
+      status: "done",
+      object: "Explore",
+      policy: "custom",
+      page: "2",
+      pageSize: "10",
+    }));
   });
 
   it("reads one run step from the key-specific workspace endpoint", async () => {

@@ -1,20 +1,36 @@
-import { useQuery } from "@tanstack/vue-query";
+import { keepPreviousData, useQuery } from "@tanstack/vue-query";
 import { computed, toValue, type MaybeRefOrGetter } from "vue";
 
-import { listEvolutionRuns } from "../api/evolutionRuns";
+import {
+  listEvolutionRuns,
+  type EvolutionRunsQuery,
+} from "../api/evolutionRuns";
 import { queryKeys } from "../api/queryKeys";
 
+const ACTIVE_STATUSES = new Set(["preparing", "running", "blocked"]);
+
 /**
- * Read the backend-owned evolution run-list projection of one workspace.
+ * Read the filtered, server-paged evolution run list of one workspace.
  * @param workspaceId Workspace route identifier.
- * @returns Query state for the grouped run list.
+ * @param query Creation-time, status, object, policy, and page filters.
+ * @returns Query state for the flat run list page.
  */
-export function useEvolutionRuns(workspaceId: MaybeRefOrGetter<string>) {
+export function useEvolutionRuns(
+  workspaceId: MaybeRefOrGetter<string>,
+  query: MaybeRefOrGetter<EvolutionRunsQuery> = {},
+) {
   return useQuery({
-    queryKey: computed(() => queryKeys.evolutionRuns(toValue(workspaceId))),
-    queryFn: () => listEvolutionRuns(toValue(workspaceId)),
+    queryKey: computed(() => [
+      ...queryKeys.evolutionRuns(toValue(workspaceId)),
+      toValue(query),
+    ]),
+    queryFn: () => listEvolutionRuns(toValue(workspaceId), toValue(query)),
     enabled: computed(() => toValue(workspaceId).length > 0),
-    refetchInterval: (query) => query.state.data?.running.some(run => run.controlState === "pause_requested")
-      ? 1_000 : query.state.data?.running.length ? 15_000 : false,
+    placeholderData: keepPreviousData,
+    refetchInterval: (result) => {
+      const items = result.state.data?.items ?? [];
+      if (items.some(run => run.controlState === "pause_requested")) return 1_000;
+      return items.some(run => ACTIVE_STATUSES.has(run.status)) ? 15_000 : false;
+    },
   });
 }

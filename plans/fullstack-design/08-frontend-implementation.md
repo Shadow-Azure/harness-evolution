@@ -613,27 +613,25 @@ Index.vue（grid: 340px 1fr）
 ## 8. 自进化列表页（`pages/evolution/Index.vue`）
 
 ```text
-Index.vue
-├── PageHeader.vue（标题 + 启动按钮）
-├── RunGroup.vue（"正在执行"）
-│   └── RunCard.vue × N（进度条 + 阶段文案）
-├── RunGroup.vue（"历史记录"）
-│   └── RunCard.vue × N（badge + 运行配置 meta + best vs 初始 + Δ + 接纳数）
+Index.vue（筛选/页码状态 + 查询）
+├── PageHeader（标题 + 启动按钮 + 对象配置入口）
+├── RunList.vue（列表卡：标题/说明 + 四类筛选 + 重置 + 列表 + 总数/分页）
+│   └── RunRow.vue × N（约 80px 紧凑行：主区 + 右侧 344px 统计）
+│       └── RunControl.vue（compact，暂停/继续）
 └── LaunchWizard.vue（Modal，打开时挂载）
 ```
 
-- 分组与排序由后端给（`running` / `history`），前端不重排。
-- 卡片右上显示 `createdAt` 及可用的运行控制操作；创建人保留在 DTO，不在列表渲染。
-- `run-meta` 依次为对象版本 chip、时间窗、工作空间 chip、`默认潜在策略` / `自定义潜在策略`、`复用缓存` / `不复用缓存`，随后是模型 chip；策略与缓存分别取 `run.policy.preset` 与 `run.cacheEnabled`。
-- 工作空间名来自 auth store 的当前路由空间，列表本就按空间过滤，卡片 DTO 不重复空间信息；空间名缺失时按空串处理，不伪造名称。
-- 进度条：`progress.percent` 直接用；阶段文案 `progress.stageLabel` 直接用（后端算）。
-- `failed` / `interrupted` 的 run 显示红色/橙色状态徽章 + `error.message` 摘要（tooltip），点击进入详情并定位"执行日志"。
-- 空态："当前没有正在执行的自进化"。
-- 滚动归属：工作区壳层固定 `main.workspace-main` 的高度并隐藏溢出，列表根节点 `.run-list-page` 以全宽 `height: 100%; overflow-y: auto` 承担页级滚动；左右内边距取 `max(24px, calc((100% - 1080px) / 2 + 24px))`，滚动条落在窗口右缘、内容列保持 1080px 框架。列表网格以 `align-content: start` 让页头、分组和空提示按内容高度从顶部排列，剩余高度留在滚动容器底部；空列表与少量记录不得拉伸空卡或相邻间距。≤640px 时随壳层回到文档滚动。
+- 列表把进行中与历史混排，按创建时间倒序；默认每页 10 条，前端不重排、不二次统计。`useEvolutionRuns(workspaceId, query)` 把 `from/to/status/object/policy/page/pageSize` 放进 query key，请求工作空间接口 `GET /api/workspaces/{wid}/evolution/runs`；响应为 `{ items, total, page, pageSize, objects }`。
+- 筛选头：两个日期输入（`createdAt` 自然日闭区间）、状态下拉（正在执行含准备中/运行中/已阻塞、已暂停、已完成含已中断、失败）、对象下拉（接口返回的去重成员名，多成员运行命中任一）、策略下拉（默认/自定义）与「重置」。任一筛选变化把页码重置为 1；无命中显示「没有匹配的运行」与重置提示；底部显示「共 N 条 · 第 X / Y 页」和上一页/下一页。
+- 行结构：主区依次为标题与状态徽标、对象 chip + 对象数 + 时间段 + 工作空间 + 策略 + 缓存、进度条或终评；右侧固定 344px，首行是 `createdAt` 与 compact `RunControl`，其下是 3 列 × 2 行的六项统计。标题单行省略并用 `title` 保留全文；对象与开启的缓存保留 chip，空间、策略与「不复用缓存」用中性纯文本。
+- 创建人保留在 DTO，不在列表渲染。工作空间名来自 auth store 的当前路由空间；缺失时按空串处理，不伪造名称。状态徽标与 tooltip 复用原语义：`failed` / `interrupted` 显示红/橙徽章 + `error.message` tooltip，点击徽章不触发行跳转，点击行进入详情。
+- 进度条：`progress.percent` 直接用；阶段文案 `progress.stageLabel` 直接用（后端算）。终评行展示 `final.bestScore`、`initScore`、Δ 与 `progress.accepted / stats.clusters`；`final` 为空时显示「终评数据暂不可用」，cluster-only 显示专用文案，失败行不塌陷。
+- 空态与加载：首屏 loading 用共享骨架；筛选/翻页期间保留上一页数据（`keepPreviousData`），不闪回骨架。接口错误用共享 ErrorState + 重试，保留页头。
+- 滚动归属：工作区壳层固定 `main.workspace-main` 的高度并隐藏溢出，列表根节点 `.run-list-page` 以全宽 `height: 100%; overflow-y: auto` 承担页级滚动；左右内边距取 `max(24px, calc((100% - 1080px) / 2 + 24px))`，滚动条落在窗口右缘、内容列保持 1080px 框架。列表网格以 `align-content: start` 让页头、列表卡和空提示按内容高度从顶部排列，剩余高度留在滚动容器底部；空列表与少量记录不得拉伸列表卡或行间距。≤640px 时随壳层回到文档滚动，筛选栏换行且不产生横向溢出。
 
 ### 8.1 运行暂停与继续
 
-列表卡片标题行与运行详情页头复用 `RunControl.vue`，沿原型 `btn` / `btn primary`、圆角、间距及状态 token：运行时显示「暂停」；请求受理显示「暂停中」并禁用按钮，说明「正在中断：<步骤>」，步骤不可用时回退「当前操作」；确认后显示「已暂停」和「继续执行」，说明进度已保留及已提交的外部评测可能继续运行。暂停的运行保留在活动分组、保留进度条和已到达步骤，停止活动脉冲。原型可使用 `runcontrol=running|pause_requested|paused` 固定展示状态。
+列表行右侧与运行详情页头复用 `RunControl.vue`（列表传 `compact`，只保留按钮与错误气泡），沿原型 `btn` / `btn primary`、圆角、间距及状态 token：运行时显示「暂停」；请求受理显示「暂停中」并禁用按钮；确认后显示「继续执行」。详情页保留「正在中断：<步骤>」和「已暂停 · 进度已保留…」说明；暂停的运行保留在列表、保留进度条和已到达步骤，停止活动脉冲。原型可使用 `runcontrol=running|pause_requested|paused` 固定展示状态。
 
 控件仅对当前空间管理员或全局管理员显示，按钮可用性使用服务端 `canPause/canResume`；只读成员可看状态。点击卡片内动作不触发详情导航，提交期间禁用重复动作；接口失败保留原状态并显示错误，冲突时刷新服务端事实。响应先展示权威控制状态，再失效列表、详情查询；`run.event` 的三个控制事件同步刷新。等待确认时 REST fallback 每秒刷新，活动/已暂停运行每 15 秒兜底，终态停止刷新。刷新、跳转和继续均复用原 run ID 与冻结输入。
 

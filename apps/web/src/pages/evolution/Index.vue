@@ -1,18 +1,23 @@
 <script setup lang="ts">
 import { useQueryClient } from "@tanstack/vue-query";
-import { computed, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import type { EvolutionRunsQuery } from "../../api/evolutionRuns";
+import { queryKeys } from "../../api/queryKeys";
 import ErrorState from "../../components/ui/ErrorState.vue";
 import LoadingSkeleton from "../../components/ui/LoadingSkeleton.vue";
-import { queryKeys } from "../../api/queryKeys";
 import { useEvolutionRuns } from "../../composables/useEvolutionRuns";
 import { useWorkspaceId } from "../../composables/useWorkspaceId";
 import { workspacePath } from "../../router/workspace";
 import { useAuthStore } from "../../stores/auth";
 import { canManageWorkspace } from "../../utils/workspaceDisplay";
 import LaunchWizard from "./components/LaunchWizard.vue";
-import RunGroup from "./components/RunGroup.vue";
+import RunList from "./components/RunList.vue";
+import {
+  DEFAULT_RUN_LIST_FILTERS,
+  type RunListFilters,
+} from "./components/runListFilters";
 import TargetConfigEntry from "./targets/components/TargetConfigEntry.vue";
 
 defineOptions({ name: "EvolutionPage" });
@@ -26,20 +31,61 @@ const canManage = computed(() => canManageWorkspace(auth.workspaceById(workspace
 const workspaceName = computed(
   () => auth.workspaceById(workspaceId.value)?.name ?? "",
 );
-const { data, error, isPending, refetch } = useEvolutionRuns(workspaceId);
+const filters = reactive<RunListFilters>({ ...DEFAULT_RUN_LIST_FILTERS });
+const requestedPage = ref(1);
+const runQuery = computed<EvolutionRunsQuery>(() => ({
+  from: filters.from || undefined,
+  to: filters.to || undefined,
+  status: filters.status,
+  object: filters.object === "all" ? undefined : filters.object,
+  policy: filters.policy,
+  page: requestedPage.value,
+  pageSize: 10,
+}));
+const { data, error, isPending, refetch } = useEvolutionRuns(
+  workspaceId,
+  runQuery,
+);
+const runs = computed(() => data.value?.items ?? []);
+const total = computed(() => data.value?.total ?? 0);
+const objects = computed(() => data.value?.objects ?? []);
+const currentPage = computed(() => data.value?.page ?? requestedPage.value);
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / 10)));
 const focusCaseId = computed(() => {
   const value = route.query.case;
   return typeof value === "string" && value ? value : null;
 });
 const wizardOpen = ref(Boolean(focusCaseId.value));
-const running = computed(() => data.value?.running ?? []);
-const history = computed(() => data.value?.history ?? []);
 
 watch(focusCaseId, (caseId) => {
   if (caseId) {
     wizardOpen.value = true;
   }
 });
+
+/**
+ * Apply one filter value and return to the first page.
+ * @param key Filter field name.
+ * @param value Raw input or select value.
+ */
+function setFilter(key: keyof RunListFilters, value: string): void {
+  filters[key] = value as never;
+  requestedPage.value = 1;
+}
+
+/** Clear every filter and return to the first page. */
+function resetFilters(): void {
+  Object.assign(filters, DEFAULT_RUN_LIST_FILTERS);
+  requestedPage.value = 1;
+}
+
+/**
+ * Move the server-paged run list to one page.
+ * @param page One-based target page.
+ */
+function setPage(page: number): void {
+  requestedPage.value = Math.max(1, page);
+}
 
 /**
  * Close the wizard and drop the one-shot focus-case query.
@@ -132,24 +178,22 @@ async function openRun(path: string): Promise<void> {
       message="自进化运行读取失败，请重试"
       @retry="retry"
     />
-    <template v-else>
-      <RunGroup
-        :wid="workspaceId"
-        :workspace-name="workspaceName"
-        kind="running"
-        :can-manage="canManage"
-        :runs="running"
-        @open="openRun"
-      />
-      <RunGroup
-        :wid="workspaceId"
-        :workspace-name="workspaceName"
-        kind="history"
-        :can-manage="canManage"
-        :runs="history"
-        @open="openRun"
-      />
-    </template>
+    <RunList
+      v-else
+      :wid="workspaceId"
+      :runs="runs"
+      :total="total"
+      :page="currentPage"
+      :page-count="pageCount"
+      :objects="objects"
+      :filters="filters"
+      :workspace-name="workspaceName"
+      :can-manage="canManage"
+      @open="openRun"
+      @page="setPage"
+      @reset="resetFilters"
+      @filter="setFilter"
+    />
   </section>
 
   <LaunchWizard
@@ -164,6 +208,7 @@ async function openRun(path: string): Promise<void> {
 <style scoped>
 .run-list-page {
   display: grid;
+  grid-auto-rows: max-content;
   gap: 14px;
 }
 

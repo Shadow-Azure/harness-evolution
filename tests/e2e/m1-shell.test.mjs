@@ -409,7 +409,7 @@ test("m1-shell exposes the prototype navigation, demo state, and clean responsiv
         if (
           location.pathname !== "${workspaceBase}/evolution" ||
           !document.querySelector("[data-testid='evolution-run-list']") ||
-          !document.body.textContent.includes("当前没有正在执行的自进化")
+          !document.body.textContent.includes("没有匹配的运行")
         ) {
           return null;
         }
@@ -558,8 +558,7 @@ test("m1-shell opens the direct Evolution run-list URL", async () => {
         const page = document.querySelector("[data-testid='evolution-run-list']");
         if (
           !page ||
-          !page.textContent.includes("当前没有正在执行的自进化") ||
-          !page.textContent.includes("暂无历史记录")
+          !page.textContent.includes("没有匹配的运行")
         ) return null;
         const bounds = page.getBoundingClientRect();
         return {

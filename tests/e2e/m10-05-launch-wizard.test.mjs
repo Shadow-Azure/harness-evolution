@@ -415,7 +415,7 @@ test("m10-05 four-step wizard previews and exits into both run routes", async ()
     });
     await waitForDocument(
       page.session,
-      `document.body.textContent.includes("当前没有正在执行的自进化")`,
+      `document.body.textContent.includes("没有匹配的运行")`,
       "empty run list",
     );
 
@@ -639,7 +639,7 @@ test("m10-05 launch wizard rejects a ref git cannot find", async () => {
     });
     await waitForDocument(
       page.session,
-      `document.body.textContent.includes("当前没有正在执行的自进化") ||
+      `document.body.textContent.includes("没有匹配的运行") ||
         Boolean(document.querySelector("[data-testid='open-launch-wizard']"))`,
       "evolution page",
     );

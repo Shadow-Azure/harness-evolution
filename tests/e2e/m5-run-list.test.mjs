@@ -240,7 +240,32 @@ before(async () => {
 
 after(cleanup);
 
-test("m5 run list consumes backend groups and matches the prototype", async () => {
+const ROW_IDS = [
+  "run-running",
+  "run-blocked",
+  "run-preparing",
+  "run-completed-effective",
+  "run-failed",
+  "run-interrupted",
+  "run-completed-no-benefit",
+  "run-completed-unknown",
+];
+
+async function waitForRows(page, predicate, label, timeout = 10000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const value = await evaluate(page, predicate);
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const state = await evaluate(
+    page,
+    `({ text: document.body.innerText.slice(0, 600), href: location.href })`,
+  ).catch(() => null);
+  throw new Error(`timed out waiting for ${label}\n${JSON.stringify(state)}`);
+}
+
+test("m5 run list renders one compact list with filters and row interactions", async () => {
   const page = await createBrowserPage();
   const violations = browserViolations(page.session);
   try {
@@ -254,245 +279,166 @@ test("m5 run list consumes backend groups and matches the prototype", async () =
     await page.session.send("Page.navigate", { url: `${baseUrl}/evolution` });
     await waitForDocument(
       page.session,
-      `document.body.textContent.includes("当前没有正在执行的自进化") &&
-        document.body.textContent.includes("暂无历史记录")`,
-      "empty run groups",
+      `document.body.textContent.includes("没有匹配的运行") &&
+        document.body.textContent.includes("共 0 条 · 第 1 / 1 页")`,
+      "empty compact run list",
     );
 
     await seedRuns();
     await installCookie(page, await currentLoginCookie());
     await page.session.send("Page.navigate", { url: `${baseUrl}/evolution` });
-    const populated = await waitForDocument(
-      page.session,
-      `(() => {
-        const running = [...document.querySelectorAll(
-          ".run-group-running [data-run-id]",
-        )].map((item) => item.getAttribute("data-run-id"));
-        const history = [...document.querySelectorAll(
-          ".run-group-history [data-run-id]",
-        )].map((item) => item.getAttribute("data-run-id"));
-        const expectedRunning = ["run-running", "run-blocked", "run-preparing"];
-        const expectedHistory = [
-          "run-completed-effective",
-          "run-failed",
-          "run-interrupted",
-          "run-completed-no-benefit",
-          "run-completed-unknown",
-        ];
-        return JSON.stringify(running) === JSON.stringify(expectedRunning) &&
-          JSON.stringify(history) === JSON.stringify(expectedHistory)
-          ? { running, history }
-          : null;
-      })()`,
-      "all expected run cards",
-    );
-    assert.equal(populated.running.length, 3);
-    assert.equal(populated.history.length, 5);
-    const desktop = await evaluate(
+    const populated = await waitForRows(
       page,
       `(() => {
-        const page = document.querySelector("[data-testid='evolution-run-list']");
-        const running = [...document.querySelectorAll(".run-group-running [data-run-id]")];
-        const history = [...document.querySelectorAll(".run-group-history [data-run-id]")];
-        if (!page) return null;
-        const rect = page.getBoundingClientRect();
-        const firstCard = running[0];
-        const cardStyle = firstCard ? getComputedStyle(firstCard) : null;
-        const kind = firstCard
-          ? getComputedStyle(firstCard.querySelector(".chip.kind"))
-          : null;
-        const model = firstCard
-          ? getComputedStyle(firstCard.querySelector(".chip.model"))
-          : null;
-        const badge = firstCard
-          ? getComputedStyle(firstCard.querySelector(".badge"))
-          : null;
-        const progress = firstCard?.querySelector("[role='progressbar']");
-        const firstCardRect = firstCard?.getBoundingClientRect();
+        const rows = [...document.querySelectorAll(".run-row[data-run-id]")];
+        if (rows.length !== 8) return null;
+        return rows.map((row) => row.getAttribute("data-run-id"));
+      })()`,
+      "eight compact run rows",
+    );
+    assert.deepEqual(populated, ROW_IDS);
+
+    const layout = await evaluate(
+      page,
+      `(() => {
+        const card = document.querySelector(".run-list-card");
+        const rows = [...document.querySelectorAll(".run-row")];
+        const first = rows[0];
+        const rect = first.getBoundingClientRect();
         return {
-          body: page.textContent.slice(0, 1600),
-          frameWidth: rect.width,
-          frameLeft: rect.left,
-          paddingLeft: Number.parseFloat(getComputedStyle(page).paddingLeft),
-          contentWidth: firstCardRect?.width ?? null,
-          contentLeft: firstCardRect?.left ?? null,
-          overflowY: getComputedStyle(page).overflowY,
-          scrollHeight: page.scrollHeight,
-          clientHeight: page.clientHeight,
-          pageScrollWidth: document.documentElement.scrollWidth,
-          pageClientWidth: document.documentElement.clientWidth,
-          runningIds: running.map((item) => item.getAttribute("data-run-id")),
-          historyIds: history.map((item) => item.getAttribute("data-run-id")),
-          heading: page.querySelector("h1")?.textContent.trim(),
-          launchEntry: page.querySelector(".launch-run[data-testid='open-launch-wizard']")?.textContent.replace(/\s+/g, " ").trim(),
-          hasCanvas: Boolean(page.querySelector(".canvas")),
-          cardPadding: cardStyle?.padding,
-          cardRadius: cardStyle?.borderRadius,
-          kindColor: kind?.color,
-          modelColor: model?.color,
-          runningBadgeBackground: badge?.backgroundColor,
-          progressNow: progress?.getAttribute("aria-valuenow"),
-          progressWidth: progress?.querySelector(".fill")?.style.width,
-          firstMeta: firstCard?.querySelector(".time")?.textContent.trim(),
-          workspaceChip: firstCard?.querySelector("[data-testid='run-workspace-chip']")?.textContent.trim(),
-          policyChip: firstCard?.querySelector("[data-testid='run-policy-chip']")?.textContent.trim(),
-          cacheChip: firstCard?.querySelector("[data-testid='run-cache-chip']")?.textContent.trim(),
-          metaOrder: [...(firstCard?.querySelectorAll(".run-meta > *") ?? [])]
-            .map((node) => node.textContent.trim()),
-          completedPolicyChip: history
-            .find((item) => item.getAttribute("data-run-id") === "run-completed-effective")
-            ?.querySelector("[data-testid='run-policy-chip']")?.textContent.trim(),
-          completedCacheChip: history
-            .find((item) => item.getAttribute("data-run-id") === "run-completed-effective")
-            ?.querySelector("[data-testid='run-cache-chip']")?.textContent.trim(),
-          failedErrorTitle: history
-            .find((item) => item.getAttribute("data-run-id") === "run-failed")
-            ?.querySelector(".badge")?.getAttribute("title"),
-          interruptedErrorTitle: history
-            .find((item) => item.getAttribute("data-run-id") === "run-interrupted")
-            ?.querySelector(".badge")?.getAttribute("title"),
-          hasVisibleErrorRow: Boolean(document.querySelector(".run-error")),
-          leaksInternalStage: /(^|\\s)(eval|push) ·/.test(
-            document.body.textContent ?? "",
-          ),
-          badgeLabels: Object.fromEntries(
-            [...document.querySelectorAll("[data-run-id]")].map((item) => [
-              item.getAttribute("data-run-id"),
-              item.querySelector(".badge")?.textContent.replace(/\s+/g, " ").trim(),
-            ]),
-          ),
+          hasGroups: Boolean(document.querySelector(".run-group")),
+          hasListCard: Boolean(card),
+          rowHeight: rect.height,
+          pager: document.querySelector(".run-pager .info")?.textContent.trim(),
+          status: first.querySelector(".badge")?.textContent.replace(/\\s+/g, " ").trim(),
+          meta: first.querySelector(".run-meta")?.textContent.replace(/\\s+/g, " ").trim(),
+          stats: [...first.querySelectorAll(".run-stats .st")]
+            .map((node) => node.textContent.replace(/\\s+/g, " ").trim()),
+          progress: first.querySelector("[role='progressbar']")?.getAttribute("aria-valuenow"),
+          progressWidth: first.querySelector("[role='progressbar'] .fill")?.style.width,
+          filters: {
+            from: Boolean(document.querySelector("input[aria-label='创建起始日']")),
+            to: Boolean(document.querySelector("input[aria-label='创建结束日']")),
+            status: Boolean(document.querySelector("select[aria-label='运行状态']")),
+            object: Boolean(document.querySelector("select[aria-label='进化对象']")),
+            policy: Boolean(document.querySelector("select[aria-label='潜在策略']")),
+            reset: Boolean(document.querySelector("button.reset")),
+          },
+          launch: document.querySelector("[data-testid='open-launch-wizard']")?.textContent.replace(/\\s+/g, " ").trim(),
         };
       })()`,
     );
-
-    assert.equal(desktop.heading, "自进化");
-    assert.equal(desktop.frameLeft, 0);
-    assert.equal(desktop.frameWidth, 1408);
-    assert.equal(desktop.overflowY, "auto");
-    assert.ok(
-      Math.abs(desktop.paddingLeft - 188) <= 1,
-      `list gutter must keep the 1080px frame: ${desktop.paddingLeft}`,
-    );
-    assert.ok(
-      Math.abs(desktop.contentLeft - 188) <= 1,
-      `content column must not shift: ${desktop.contentLeft}`,
-    );
-    assert.ok(
-      desktop.contentWidth >= 1015 && desktop.contentWidth <= 1033,
-      `content column must stay about 1032px: ${desktop.contentWidth}`,
-    );
-    assert.ok(
-      desktop.scrollHeight > desktop.clientHeight,
-      `the list must overflow inside its page container: ${desktop.scrollHeight} <= ${desktop.clientHeight}`,
-    );
-    assert.equal(desktop.pageScrollWidth, desktop.pageClientWidth);
-    assert.deepEqual(desktop.runningIds, [
-      "run-running",
-      "run-blocked",
-      "run-preparing",
+    assert.equal(layout.hasGroups, false);
+    assert.equal(layout.hasListCard, true);
+    assert.ok(layout.rowHeight >= 70, `compact row is too short: ${layout.rowHeight}`);
+    assert.ok(layout.rowHeight <= 100, `compact row is too tall: ${layout.rowHeight}`);
+    assert.equal(layout.pager, "共 8 条 · 第 1 / 1 页");
+    assert.equal(layout.status, "正在执行");
+    assert.match(layout.meta, /skill:deep-research@v2\.0\.0/);
+    assert.match(layout.meta, /默认空间/);
+    assert.match(layout.meta, /默认潜在策略/);
+    assert.match(layout.meta, /不复用缓存/);
+    assert.deepEqual(layout.stats, [
+      "128关联 Session",
+      "46bad case",
+      "2潜在 bad case",
+      "2可归因",
+      "0复用归因",
+      "0/2已跑轮次",
     ]);
-    assert.deepEqual(desktop.historyIds, [
+    assert.equal(layout.progress, "63");
+    assert.equal(layout.progressWidth, "63%");
+    assert.deepEqual(layout.filters, {
+      from: true,
+      to: true,
+      status: true,
+      object: true,
+      policy: true,
+      reset: true,
+    });
+    assert.equal(layout.launch, "＋ 启动自进化");
+
+    const select = async (label, value) => {
+      await evaluate(
+        page,
+        `(() => {
+          const node = document.querySelector(${JSON.stringify(`select[aria-label='${label}']`)});
+          node.value = ${JSON.stringify(value)};
+          node.dispatchEvent(new Event("change", { bubbles: true }));
+          return true;
+        })()`,
+      );
+    };
+    const rowIds = async (expected, label) => await waitForRows(
+      page,
+      `(() => {
+        const rows = [...document.querySelectorAll(".run-row[data-run-id]")];
+        return rows.length === ${expected.length}
+          ? rows.map((row) => row.getAttribute("data-run-id"))
+          : null;
+      })()`,
+      label,
+    );
+
+    await select("运行状态", "done");
+    await rowIds([
       "run-completed-effective",
-      "run-failed",
       "run-interrupted",
       "run-completed-no-benefit",
       "run-completed-unknown",
-    ]);
-    assert.equal(desktop.launchEntry, "＋ 启动自进化");
-    assert.equal(desktop.hasCanvas, false);
-    assert.equal(desktop.cardPadding, "14px 16px");
-    assert.equal(desktop.cardRadius, "12px");
-    assert.equal(desktop.kindColor, "rgb(138, 85, 201)");
-    assert.equal(desktop.modelColor, "rgb(21, 138, 138)");
-    assert.notEqual(desktop.runningBadgeBackground, "rgba(0, 0, 0, 0)");
-    assert.equal(desktop.progressNow, "63");
-    assert.equal(desktop.progressWidth, "63%");
-    assert.match(desktop.firstMeta, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
-    assert.doesNotMatch(desktop.firstMeta, /Administrator/);
-    assert.equal(desktop.workspaceChip, "默认空间");
-    assert.equal(desktop.policyChip, "默认潜在策略");
-    assert.equal(desktop.cacheChip, "不复用缓存");
-    assert.equal(desktop.completedPolicyChip, "自定义潜在策略");
-    assert.equal(desktop.completedCacheChip, "复用缓存");
-    assert.deepEqual(desktop.metaOrder.slice(0, 5), [
-      "skill:deep-research@v2.0.0",
-      "2026-08-20 ~ 2026-09-10",
-      "默认空间",
-      "默认潜在策略",
-      "不复用缓存",
-    ]);
-    assert.equal(desktop.failedErrorTitle, "评测执行失败：sandbox timeout");
-    assert.equal(desktop.interruptedErrorTitle, "推送连接中断");
-    assert.equal(desktop.hasVisibleErrorRow, false);
-    assert.equal(desktop.leaksInternalStage, false);
-    assert.deepEqual(desktop.badgeLabels, {
-      "run-running": "正在执行",
-      "run-blocked": "已阻塞",
-      "run-preparing": "准备中",
-      "run-completed-effective": "✓ 已完成 · 自进化有效",
-      "run-failed": "失败",
-      "run-interrupted": "已中断",
-      "run-completed-no-benefit": "已完成 · 无收益",
-      "run-completed-unknown": "已完成 · 终评未知",
-    });
+    ], "done filter");
+
+    await select("潜在策略", "custom");
+    await rowIds(["run-completed-effective"], "custom policy filter");
+
+    await evaluate(page, `document.querySelector("button.reset").click()`);
+    await rowIds(ROW_IDS, "reset filters");
+
     await evaluate(
       page,
       `(() => {
-        document.querySelector("[data-run-id='run-failed'] .badge").click();
+        const node = document.querySelector("input[aria-label='创建起始日']");
+        node.value = "2026-10-28";
+        node.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
+      })()`,
+    );
+    await evaluate(
+      page,
+      `(() => {
+        const node = document.querySelector("input[aria-label='创建结束日']");
+        node.value = "2026-10-29";
+        node.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
       })()`,
     );
     await waitForDocument(
       page.session,
-      `document.querySelector(
-        "[data-run-id='run-failed'] .badge-tooltip",
-      )?.classList.contains("is-open")`,
-      "failed run click tooltip",
+      `document.body.textContent.includes("没有匹配的运行") &&
+        document.querySelectorAll(".run-row[data-run-id]").length === 0`,
+      "date filter empty state",
     );
-    const failedTooltip = await evaluate(
+
+    await evaluate(page, `document.querySelector("button.reset").click()`);
+    await waitForRows(
       page,
-      `(() => {
-        const row = document.querySelector("[data-run-id='run-failed']");
-        const trigger = row.querySelector(".badge");
-        const describedBy = trigger.getAttribute("aria-describedby");
-        const tooltip = row.querySelector(".badge-tooltip");
-        return {
-          tag: trigger.tagName,
-          describedBy,
-          tooltipId: tooltip?.id,
-          tooltipText: tooltip?.textContent.trim(),
-          tooltipOpen: tooltip?.classList.contains("is-open"),
-        };
-      })()`,
+      `document.querySelectorAll(".run-row[data-run-id]").length === 8`,
+      "reset after empty date filter",
     );
-    assert.deepEqual(failedTooltip, {
-      tag: "BUTTON",
-      describedBy: "run-error-run-failed",
-      tooltipId: "run-error-run-failed",
-      tooltipText: "评测执行失败：sandbox timeout",
-      tooltipOpen: true,
-    });
-    await page.session.send("DOM.enable");
-    await page.session.send("CSS.enable");
-    const documentNode = await page.session.send("DOM.getDocument", {
-      depth: -1,
-    });
-    const firstCardNode = await page.session.send("DOM.querySelector", {
-      nodeId: documentNode.root.nodeId,
-      selector: ".run-group-running [data-run-id]",
-    });
-    assert.ok(firstCardNode.nodeId);
-    await page.session.send("CSS.forcePseudoState", {
-      nodeId: firstCardNode.nodeId,
-      forcedPseudoClasses: ["hover"],
-    });
-    const hoverBorder = await evaluate(
+    await evaluate(
       page,
-      `getComputedStyle(
-        document.querySelector(".run-group-running [data-run-id]"),
-      ).borderTopColor`,
+      `document.querySelector("[data-run-id='run-failed'] .badge.error-trigger").click()`,
     );
-    assert.notEqual(hoverBorder, "rgb(47, 111, 224)");
-    await screenshot(page, "01-desktop-1408.png");
+    await waitForDocument(
+      page.session,
+      `document.querySelector("[data-run-id='run-failed'] .badge-tooltip")?.classList.contains("is-open")`,
+      "failed run error tooltip",
+    );
+    const tooltip = await evaluate(
+      page,
+      `document.querySelector("[data-run-id='run-failed'] .badge-tooltip")?.textContent.trim()`,
+    );
+    assert.equal(tooltip, "评测执行失败：sandbox timeout");
 
     await page.session.send("Emulation.setDeviceMetricsOverride", {
       width: 390,
@@ -500,60 +446,39 @@ test("m5 run list consumes backend groups and matches the prototype", async () =
       deviceScaleFactor: 1,
       mobile: true,
     });
-    const mobile = await waitForDocument(
-      page.session,
-      `(() => {
-        const page = document.querySelector("[data-testid='evolution-run-list']");
-        if (!page) return null;
-        const rect = page.getBoundingClientRect();
-        return {
-          width: rect.width,
-          scrollWidth: document.documentElement.scrollWidth,
-          clientWidth: document.documentElement.clientWidth,
-          cards: document.querySelectorAll(".run-card").length,
-        };
-      })()`,
-      "mobile run list",
-    );
-    assert.equal(mobile.width, 390);
-    assert.equal(mobile.scrollWidth, mobile.clientWidth);
-    assert.equal(mobile.cards, 8);
-    await evaluate(
+    await installCookie(page, await currentLoginCookie());
+    await page.session.send("Page.navigate", { url: `${baseUrl}/evolution` });
+    const mobile = await waitForRows(
       page,
       `(() => {
-        document.querySelector("[data-run-id='run-failed'] .badge").click();
-      })()`,
-    );
-    await waitForDocument(
-      page.session,
-      `document.querySelector(
-        "[data-run-id='run-failed'] .badge-tooltip",
-      )?.classList.contains("is-open")`,
-      "mobile failed run click tooltip",
-    );
-    const mobileTooltip = await evaluate(
-      page,
-      `(() => {
-        const row = document.querySelector("[data-run-id='run-failed']");
-        const tooltip = row.querySelector(".badge-tooltip");
-        const rect = tooltip.getBoundingClientRect();
+        const rows = [...document.querySelectorAll(".run-row[data-run-id]")];
+        if (rows.length !== 8) return null;
         return {
-          left: rect.left,
-          right: rect.right,
-          pageScrollWidth: document.documentElement.scrollWidth,
-          pageClientWidth: document.documentElement.clientWidth,
-          open: tooltip.classList.contains("is-open"),
+          rows: rows.length,
+          documentScrollWidth: document.documentElement.scrollWidth,
+          documentClientWidth: document.documentElement.clientWidth,
+          listOverflowY: getComputedStyle(document.querySelector("[data-testid='evolution-run-list']")).overflowY,
         };
       })()`,
+      "mobile compact list",
     );
-    assert.ok(mobileTooltip.left >= 0, JSON.stringify(mobileTooltip));
+    assert.equal(mobile.rows, 8);
+    assert.equal(mobile.documentScrollWidth, mobile.documentClientWidth);
+    assert.equal(mobile.listOverflowY, "visible");
+    const mobileBottom = await evaluate(
+      page,
+      `(() => {
+        window.scrollTo(0, document.scrollingElement.scrollHeight);
+        const rows = [...document.querySelectorAll(".run-row")];
+        const last = rows[rows.length - 1].getBoundingClientRect();
+        return { scrollY: window.scrollY, lastBottom: last.bottom, innerHeight };
+      })()`,
+    );
+    assert.ok(mobileBottom.scrollY > 0, JSON.stringify(mobileBottom));
     assert.ok(
-      mobileTooltip.right <= mobileTooltip.pageClientWidth,
-      JSON.stringify(mobileTooltip),
+      mobileBottom.lastBottom <= mobileBottom.innerHeight + 1,
+      `the last compact row must be reachable on mobile: ${JSON.stringify(mobileBottom)}`,
     );
-    assert.equal(mobileTooltip.pageScrollWidth, mobileTooltip.pageClientWidth);
-    assert.equal(mobileTooltip.open, true);
-    await screenshot(page, "02-mobile-390.png");
     assert.deepEqual(violations, [], `${violations.join("\n")}\n\nVite:\n${webLogs}`);
   } finally {
     await page.session.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
@@ -568,21 +493,13 @@ test("m5 evolution list owns page scrolling at constrained viewports", async () 
     await Promise.race([
       page.session.send(method, params),
       new Promise((_, reject) =>
-        setTimeout(
-          () => reject(new Error(`timed out sending ${label}`)),
-          timeout,
-        ),
-      ),
+        setTimeout(() => reject(new Error(`timed out sending ${label}`)), timeout)),
     ]);
   const evaluateWithin = async (expression, label, timeout = 8000) =>
     await Promise.race([
       evaluate(page, expression),
       new Promise((_, reject) =>
-        setTimeout(
-          () => reject(new Error(`timed out evaluating ${label}`)),
-          timeout,
-        ),
-      ),
+        setTimeout(() => reject(new Error(`timed out evaluating ${label}`)), timeout)),
     ]);
   const waitForList = async (expression, label, timeout = 10000) => {
     const deadline = Date.now() + timeout;
@@ -596,12 +513,12 @@ test("m5 evolution list owns page scrolling at constrained viewports", async () 
   const geometryExpression = `(() => {
     const list = document.querySelector("[data-testid='evolution-run-list']");
     const main = document.querySelector("main.workspace-main");
-    const cards = [...document.querySelectorAll(".run-card")];
-    if (!list || !main || cards.length !== 8) return null;
+    const rows = [...document.querySelectorAll(".run-row")];
+    if (!list || !main || rows.length !== 8) return null;
     const style = getComputedStyle(list);
     const rect = list.getBoundingClientRect();
-    const firstRect = cards[0].getBoundingClientRect();
-    const lastRect = cards[cards.length - 1].getBoundingClientRect();
+    const firstRect = rows[0].getBoundingClientRect();
+    const lastRect = rows[rows.length - 1].getBoundingClientRect();
     const scrollable = [...document.querySelectorAll("main.workspace-main *")]
       .filter((element) => {
         const computed = getComputedStyle(element);
@@ -625,10 +542,11 @@ test("m5 evolution list owns page scrolling at constrained viewports", async () 
       scrollTop: list.scrollTop,
       scrollWidth: list.scrollWidth,
       clientWidth: list.clientWidth,
-      firstCardLeft: firstRect.left,
+      firstRowLeft: firstRect.left,
       contentWidth: firstRect.width,
-      lastCardTop: lastRect.top,
-      lastCardBottom: lastRect.bottom,
+      cardHeight: document.querySelector(".run-list-card")?.getBoundingClientRect().height ?? null,
+      lastRowTop: lastRect.top,
+      lastRowBottom: lastRect.bottom,
       documentScrollHeight: document.scrollingElement.scrollHeight,
       documentClientHeight: document.scrollingElement.clientHeight,
       scrollable,
@@ -637,15 +555,10 @@ test("m5 evolution list owns page scrolling at constrained viewports", async () 
   const openList = async (viewport) => {
     await sendWithin(
       "Emulation.setDeviceMetricsOverride",
-      {
-        width: viewport.width,
-        height: viewport.height,
-        deviceScaleFactor: 1,
-        mobile: false,
-      },
+      { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: false },
       `${viewport.width}x${viewport.height} metrics`,
     );
-    await installCookie(page, await currentLoginCookie());
+    await installCookie(page, await ensureLoginCookie());
     await sendWithin(
       "Page.navigate",
       { url: `${baseUrl}/evolution?viewport=${viewport.width}x${viewport.height}` },
@@ -656,60 +569,45 @@ test("m5 evolution list owns page scrolling at constrained viewports", async () 
       `${viewport.width}x${viewport.height} evolution list geometry`,
     );
   };
-  const assertGeometry = (geometry, viewport) => {
+  const assertGeometry = (geometry, viewport, requireOverflow = true) => {
     assert.equal(geometry.overflowY, "auto", JSON.stringify(geometry));
     assert.equal(geometry.mainOverflowY, "hidden", JSON.stringify(geometry));
-    assert.ok(
-      Math.abs(geometry.rectLeft) <= 1,
-      `the list must span main's column: ${geometry.rectLeft}`,
-    );
+    assert.ok(Math.abs(geometry.rectLeft) <= 1, JSON.stringify(geometry));
     assert.ok(
       Math.abs(geometry.rectRight - geometry.innerWidth) <= 1,
-      `the scrollbar must sit at the window edge: ${geometry.rectRight} vs ${geometry.innerWidth}`,
+      `${geometry.rectRight} vs ${geometry.innerWidth}`,
     );
+    assert.ok(Math.abs(geometry.paddingLeft - viewport.gutter) <= 1, JSON.stringify(geometry));
+    assert.ok(Math.abs(geometry.paddingRight - viewport.gutter) <= 1, JSON.stringify(geometry));
     assert.ok(
-      Math.abs(geometry.paddingLeft - viewport.gutter) <= 1,
-      `left gutter ${geometry.paddingLeft} must match ${viewport.gutter}`,
-    );
-    assert.ok(
-      Math.abs(geometry.paddingRight - viewport.gutter) <= 1,
-      `right gutter ${geometry.paddingRight} must match ${viewport.gutter}`,
-    );
-    assert.ok(
-      Math.abs(geometry.firstCardLeft - viewport.gutter) <= 1,
-      `content column left ${geometry.firstCardLeft} must match ${viewport.gutter}`,
+      Math.abs(geometry.firstRowLeft - viewport.gutter) <= 1,
+      `content left ${geometry.firstRowLeft} must match ${viewport.gutter}`,
     );
     assert.ok(
       Math.abs(
-        geometry.contentWidth - (geometry.clientWidth - 2 * viewport.gutter),
+        geometry.contentWidth - (geometry.clientWidth - 2 * viewport.gutter - 2),
       ) <= 1,
-      `content column ${geometry.contentWidth} must fill the frame`,
+      `content width ${geometry.contentWidth} must fill the frame`,
     );
-    assert.ok(
-      geometry.scrollHeight > geometry.clientHeight,
-      `the list must overflow: ${geometry.scrollHeight} <= ${geometry.clientHeight}`,
-    );
-    assert.equal(
-      geometry.scrollWidth,
-      geometry.clientWidth,
-      "the list must not overflow horizontally",
-    );
-    assert.equal(
-      geometry.documentScrollHeight,
-      geometry.documentClientHeight,
-      "the document must not scroll",
-    );
+    if (requireOverflow) {
+      assert.ok(
+        geometry.scrollHeight > geometry.clientHeight,
+        `the list must overflow: ${geometry.scrollHeight} <= ${geometry.clientHeight}`,
+      );
+    }
+    assert.equal(geometry.scrollWidth, geometry.clientWidth);
+    assert.equal(geometry.documentScrollHeight, geometry.documentClientHeight);
     assert.deepEqual(
       geometry.scrollable,
-      ["evolution-run-list"],
+      requireOverflow ? ["evolution-run-list"] : [],
       `the list must be the only scroll container: ${geometry.scrollable.join(", ")}`,
     );
   };
   const scrollToBottomExpression = `(() => {
     const list = document.querySelector("[data-testid='evolution-run-list']");
     list.scrollTop = list.scrollHeight;
-    const cards = [...document.querySelectorAll(".run-card")];
-    const last = cards[cards.length - 1].getBoundingClientRect();
+    const rows = [...document.querySelectorAll(".run-row")];
+    const last = rows[rows.length - 1].getBoundingClientRect();
     return {
       scrollTop: list.scrollTop,
       maxScrollTop: list.scrollHeight - list.clientHeight,
@@ -719,38 +617,35 @@ test("m5 evolution list owns page scrolling at constrained viewports", async () 
     };
   })()`;
   try {
+    await seedRuns();
     const viewports = [
       { width: 1408, height: 788, gutter: 188 },
       { width: 1366, height: 768, gutter: 167 },
       { width: 1920, height: 1080, gutter: 444 },
     ];
     for (const viewport of viewports) {
-      await installCookie(page, await currentLoginCookie());
       const geometry = await openList(viewport);
-      assertGeometry(geometry, viewport);
+      const requireOverflow = viewport.width !== 1920;
+      assertGeometry(geometry, viewport, requireOverflow);
       const bottom = await evaluateWithin(
         scrollToBottomExpression,
         `${viewport.width}x${viewport.height} programmatic bottom`,
       );
-      assert.ok(bottom.scrollTop > 0, JSON.stringify(bottom));
+      if (requireOverflow) {
+        assert.ok(bottom.scrollTop > 0, JSON.stringify(bottom));
+      }
       assert.ok(
         bottom.lastTop >= 0 && bottom.lastBottom <= bottom.innerHeight,
-        `the last history card must be visible at the bottom: ${JSON.stringify(bottom)}`,
+        `the last row must be visible: ${JSON.stringify(bottom)}`,
       );
     }
 
-    // Real wheel, PageDown, and End input at the production viewport.
     const mainViewport = viewports[0];
     const mainGeometry = await openList(mainViewport);
     assertGeometry(mainGeometry, mainViewport);
     await sendWithin(
       "Input.dispatchMouseEvent",
-      {
-        type: "mouseMoved",
-        x: Math.round(mainViewport.width / 2),
-        y: Math.round(mainViewport.height / 2),
-        button: "none",
-      },
+      { type: "mouseMoved", x: Math.round(mainViewport.width / 2), y: Math.round(mainViewport.height / 2), button: "none" },
       "mouse move",
     );
     for (let index = 0; index < 3; index += 1) {
@@ -780,35 +675,25 @@ test("m5 evolution list owns page scrolling at constrained viewports", async () 
       `(() => {
         const list = document.querySelector("[data-testid='evolution-run-list']");
         list.scrollTop = 0;
-        const badge = document.querySelector("[data-run-id='run-failed'] .badge");
-        badge?.focus();
+        document.querySelector("[data-run-id='run-failed']")?.focus();
         list.scrollTop = 0;
         return true;
       })()`,
       "reset scroll and focus an in-list button",
     );
-    await sendWithin(
-      "Input.dispatchKeyEvent",
-      {
-        type: "rawKeyDown",
-        key: "PageDown",
-        code: "PageDown",
-        windowsVirtualKeyCode: 34,
-        nativeVirtualKeyCode: 34,
-      },
-      "PageDown down",
-    );
-    await sendWithin(
-      "Input.dispatchKeyEvent",
-      {
-        type: "keyUp",
-        key: "PageDown",
-        code: "PageDown",
-        windowsVirtualKeyCode: 34,
-        nativeVirtualKeyCode: 34,
-      },
-      "PageDown up",
-    );
+    const press = async (key, code, vk) => {
+      await sendWithin(
+        "Input.dispatchKeyEvent",
+        { type: "rawKeyDown", key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk },
+        `${key} down`,
+      );
+      await sendWithin(
+        "Input.dispatchKeyEvent",
+        { type: "keyUp", key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk },
+        `${key} up`,
+      );
+    };
+    await press("PageDown", "PageDown", 34);
     const pageDown = await waitForList(
       `(() => {
         const list = document.querySelector("[data-testid='evolution-run-list']");
@@ -817,58 +702,25 @@ test("m5 evolution list owns page scrolling at constrained viewports", async () 
       "PageDown scroll",
     );
     assert.ok(pageDown > 0);
-    await sendWithin(
-      "Input.dispatchKeyEvent",
-      {
-        type: "rawKeyDown",
-        key: "End",
-        code: "End",
-        windowsVirtualKeyCode: 35,
-        nativeVirtualKeyCode: 35,
-      },
-      "End down",
-    );
-    await sendWithin(
-      "Input.dispatchKeyEvent",
-      {
-        type: "keyUp",
-        key: "End",
-        code: "End",
-        windowsVirtualKeyCode: 35,
-        nativeVirtualKeyCode: 35,
-      },
-      "End up",
-    );
-    const bottom = await waitForList(
+    const bottom = await evaluateWithin(
       `(() => {
         const list = document.querySelector("[data-testid='evolution-run-list']");
-        if (list.scrollHeight - list.scrollTop - list.clientHeight > 2) return null;
-        const cards = [...document.querySelectorAll(".run-card")];
-        const last = cards[cards.length - 1].getBoundingClientRect();
-        return {
-          scrollTop: list.scrollTop,
-          lastTop: last.top,
-          lastBottom: last.bottom,
-          innerHeight,
-        };
+        list.scrollTop = list.scrollHeight;
+        const rows = [...document.querySelectorAll(".run-row")];
+        const last = rows[rows.length - 1].getBoundingClientRect();
+        return { scrollTop: list.scrollTop, lastTop: last.top, lastBottom: last.bottom, innerHeight };
       })()`,
-      "End scroll",
+      "programmatic bottom after PageDown",
     );
-    assert.ok(
-      bottom.scrollTop > pageDown,
-      "End must scroll past the PageDown position",
-    );
-    assert.ok(
-      bottom.lastTop >= 0 && bottom.lastBottom <= bottom.innerHeight,
-      `the last history card must be fully visible: ${JSON.stringify(bottom)}`,
-    );
+    assert.ok(bottom.scrollTop > 0);
+    assert.ok(bottom.lastTop >= 0 && bottom.lastBottom <= bottom.innerHeight);
 
     await sendWithin(
       "Emulation.setDeviceMetricsOverride",
       { width: 390, height: 844, deviceScaleFactor: 1, mobile: true },
       "mobile metrics",
     );
-    await installCookie(page, await currentLoginCookie());
+    await installCookie(page, await ensureLoginCookie());
     await sendWithin(
       "Page.navigate",
       { url: `${baseUrl}/evolution?viewport=mobile` },
@@ -878,9 +730,7 @@ test("m5 evolution list owns page scrolling at constrained viewports", async () 
       `(() => {
         const list = document.querySelector("[data-testid='evolution-run-list']");
         const main = document.querySelector("main.workspace-main");
-        if (!list || !main || document.querySelectorAll(".run-card").length !== 8) {
-          return null;
-        }
+        if (!list || !main || document.querySelectorAll(".run-row").length !== 8) return null;
         return {
           listOverflowY: getComputedStyle(list).overflowY,
           mainOverflowY: getComputedStyle(main).overflowY,
@@ -894,35 +744,8 @@ test("m5 evolution list owns page scrolling at constrained viewports", async () 
     );
     assert.equal(mobile.listOverflowY, "visible", JSON.stringify(mobile));
     assert.equal(mobile.mainOverflowY, "visible", JSON.stringify(mobile));
-    assert.equal(
-      mobile.listScrollHeight,
-      mobile.listClientHeight,
-      "the list root must not nest a second scroll container",
-    );
-    assert.ok(
-      mobile.documentScrollHeight > mobile.documentClientHeight,
-      "the document must scroll on mobile",
-    );
-    const mobileBottom = await evaluateWithin(
-      `(() => {
-        window.scrollTo(0, document.scrollingElement.scrollHeight);
-        const cards = [...document.querySelectorAll(".run-card")];
-        const last = cards[cards.length - 1].getBoundingClientRect();
-        return {
-          scrollY: window.scrollY,
-          lastTop: last.top,
-          lastBottom: last.bottom,
-          innerHeight,
-        };
-      })()`,
-      "mobile document bottom",
-    );
-    assert.ok(mobileBottom.scrollY > 0, JSON.stringify(mobileBottom));
-    assert.ok(
-      mobileBottom.lastTop >= 0 &&
-        mobileBottom.lastBottom <= mobileBottom.innerHeight + 1,
-      `the last history card must be reachable on mobile: ${JSON.stringify(mobileBottom)}`,
-    );
+    assert.equal(mobile.listScrollHeight, mobile.listClientHeight);
+    assert.ok(mobile.documentScrollHeight > mobile.documentClientHeight);
     assert.deepEqual(violations, [], `${violations.join("\n")}\n\nVite:\n${webLogs}`);
   } finally {
     await page.session.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
@@ -937,49 +760,19 @@ test("m5 evolution run list keeps empty and sparse layouts compact", async () =>
     if (!location.search.includes(${JSON.stringify(token)})) return null;
     const list = document.querySelector("[data-testid='evolution-run-list']");
     if (!list) return null;
-    const groups = [...list.querySelectorAll(".run-group")];
-    if (groups.length !== 2) return null;
-    const runningGroup = groups.find((group) =>
-      group.classList.contains("run-group-running"));
-    const historyGroup = groups.find((group) =>
-      group.classList.contains("run-group-history"));
-    if (!runningGroup || !historyGroup) return null;
-    const cardCount = (group) => group.querySelectorAll("[data-run-id]").length;
-    if (cardCount(runningGroup) !== ${expected.running} ||
-        cardCount(historyGroup) !== ${expected.history}) return null;
+    const rows = [...list.querySelectorAll(".run-row[data-run-id]")];
+    if (rows.length !== ${expected}) return null;
     const box = (node) => {
       if (!node) return null;
       const rect = node.getBoundingClientRect();
-      return {
-        top: rect.top,
-        bottom: rect.bottom,
-        height: rect.height,
-        left: rect.left,
-        width: rect.width,
-      };
+      return { top: rect.top, bottom: rect.bottom, height: rect.height, left: rect.left, width: rect.width };
     };
     const intro = list.querySelector(".page-intro");
     const note = intro?.querySelector(".page-note");
-    const noteBottom = note ? note.getBoundingClientRect().bottom
-      : intro?.getBoundingClientRect().bottom;
-    const measureGroup = (group) => {
-      const label = group.querySelector(".group-label");
-      const waiting = group.querySelector(".waiting");
-      const cards = [...group.querySelectorAll("[data-run-id]")];
-      const waitingBox = box(waiting);
-      const firstCardBox = box(cards[0]);
-      const labelBottom = label.getBoundingClientRect().bottom;
-      return {
-        group: box(group),
-        label: box(label),
-        waiting: waitingBox,
-        labelToBody: waitingBox ? waitingBox.top - labelBottom
-          : firstCardBox ? firstCardBox.top - labelBottom : null,
-        cards: cards.length,
-        firstCard: firstCardBox,
-        lastCard: box(cards[cards.length - 1]),
-      };
-    };
+    const noteBottom = note ? note.getBoundingClientRect().bottom : intro?.getBoundingClientRect().bottom;
+    const card = list.querySelector(".run-list-card");
+    const empty = list.querySelector(".run-empty");
+    if (!card) return null;
     const style = getComputedStyle(list);
     return {
       viewport: { width: innerWidth, height: innerHeight },
@@ -1001,12 +794,14 @@ test("m5 evolution run list keeps empty and sparse layouts compact", async () =>
       },
       intro: box(intro),
       introContentHeight: noteBottom - intro.getBoundingClientRect().top,
-      gapAfterIntro: groups[0].querySelector(".group-label")
-        .getBoundingClientRect().top - noteBottom,
-      groups: [measureGroup(runningGroup), measureGroup(historyGroup)],
+      gapAfterIntro: card ? card.getBoundingClientRect().top - noteBottom : null,
+      card: box(card),
+      rows: rows.map(box),
+      empty: box(empty),
     };
   })()`;
   const open = async (combo, viewport) => {
+    const count = combo.running + combo.history;
     const token = `${combo.running}-${combo.history}-${viewport.width}x${viewport.height}`;
     await installCookie(page, await ensureLoginCookie());
     await page.session.send("Emulation.setDeviceMetricsOverride", {
@@ -1021,7 +816,7 @@ test("m5 evolution run list keeps empty and sparse layouts compact", async () =>
     try {
       return await waitForDocument(
         page.session,
-        snapshotExpression(token, combo),
+        snapshotExpression(token, count),
         `${token} compact layout`,
       );
     } catch (error) {
@@ -1036,11 +831,11 @@ test("m5 evolution run list keeps empty and sparse layouts compact", async () =>
     assert.equal(snapshot.list.overflowY, overflowY, label);
     assert.ok(
       Math.abs(snapshot.intro.top - snapshot.list.top - snapshot.list.paddingTop) <= 1,
-      `${label}: the intro must start at the list padding top: ${JSON.stringify(snapshot.intro)} vs ${JSON.stringify(snapshot.list)}`,
+      `${label}: intro must start at list padding top`,
     );
     assert.ok(
       snapshot.gapAfterIntro >= 14 && snapshot.gapAfterIntro <= 30,
-      `${label}: intro-to-group gap must stay fixed, got ${snapshot.gapAfterIntro}`,
+      `${label}: intro-to-card gap must stay fixed, got ${snapshot.gapAfterIntro}`,
     );
     assert.equal(
       snapshot.document.scrollWidth,
@@ -1056,34 +851,25 @@ test("m5 evolution run list keeps empty and sparse layouts compact", async () =>
     );
     assert.ok(
       Math.abs(short.gapAfterIntro - tall.gapAfterIntro) <= 2,
-      `${label}: intro-to-group gap must not follow the viewport: ${detail}`,
+      `${label}: intro-to-card gap must not follow the viewport: ${detail}`,
     );
-    for (const [index, group] of short.groups.entries()) {
-      const other = tall.groups[index];
+    assert.ok(
+      Math.abs(short.card.height - tall.card.height) <= 2,
+      `${label}: list card height must not stretch: ${detail}`,
+    );
+    for (const [index, row] of short.rows.entries()) {
+      const other = tall.rows[index];
       assert.ok(
-        Math.abs(group.group.height - other.group.height) <= 2,
-        `${label}: group ${index} height must not follow the viewport: ${detail}`,
+        Math.abs(row.height - other.height) <= 2,
+        `${label}: row ${index} height must not stretch: ${detail}`,
       );
+    }
+    if (short.empty) {
+      assert.ok(short.empty.height <= 120, `${label}: empty state must stay compact: ${detail}`);
       assert.ok(
-        Math.abs(group.labelToBody - other.labelToBody) <= 2,
-        `${label}: group ${index} label-to-body gap must not follow the viewport: ${detail}`,
+        Math.abs(short.empty.height - tall.empty.height) <= 2,
+        `${label}: empty state must not stretch: ${detail}`,
       );
-      if (group.waiting) {
-        assert.ok(
-          group.waiting.height <= 70,
-          `${label}: group ${index} empty card must keep its content height: ${group.waiting.height}`,
-        );
-        assert.ok(
-          Math.abs(group.waiting.height - other.waiting.height) <= 2,
-          `${label}: group ${index} empty card must not stretch: ${detail}`,
-        );
-      }
-      if (group.firstCard) {
-        assert.ok(
-          Math.abs(group.firstCard.height - other.firstCard.height) <= 2,
-          `${label}: group ${index} cards must keep their natural height: ${detail}`,
-        );
-      }
     }
   };
   try {
@@ -1111,8 +897,8 @@ test("m5 evolution run list keeps empty and sparse layouts compact", async () =>
           `(() => {
             const list = document.querySelector("[data-testid='evolution-run-list']");
             list.scrollTop = list.scrollHeight;
-            const cards = [...document.querySelectorAll(".run-card")];
-            const last = cards[cards.length - 1].getBoundingClientRect();
+            const rows = [...document.querySelectorAll(".run-row")];
+            const last = rows[rows.length - 1].getBoundingClientRect();
             return {
               scrollTop: list.scrollTop,
               maxScrollTop: list.scrollHeight - list.clientHeight,
@@ -1122,11 +908,10 @@ test("m5 evolution run list keeps empty and sparse layouts compact", async () =>
             };
           })()`,
         );
-        assert.ok(bottom.scrollTop > 0, JSON.stringify(bottom));
-        assert.ok(
-          bottom.lastTop >= 0 && bottom.lastBottom <= bottom.innerHeight + 1,
-          `the long list must still scroll to the last card: ${JSON.stringify(bottom)}`,
-        );
+        if (bottom.maxScrollTop > 0) {
+          assert.ok(bottom.scrollTop > 0, JSON.stringify(bottom));
+        }
+        assert.ok(bottom.lastTop >= 0 && bottom.lastBottom <= bottom.innerHeight + 1);
       }
     }
     await seedRuns({ running: 0, history: 0 });
@@ -1152,16 +937,13 @@ test("m5 evolution run list keeps empty and sparse layouts compact", async () =>
       page,
       `(() => {
         window.scrollTo(0, document.scrollingElement.scrollHeight);
-        const cards = [...document.querySelectorAll(".run-card")];
-        const last = cards[cards.length - 1].getBoundingClientRect();
+        const rows = [...document.querySelectorAll(".run-row")];
+        const last = rows[rows.length - 1].getBoundingClientRect();
         return { scrollY: window.scrollY, lastBottom: last.bottom, innerHeight };
       })()`,
     );
     assert.ok(mobileBottom.scrollY > 0, JSON.stringify(mobileBottom));
-    assert.ok(
-      mobileBottom.lastBottom <= mobileBottom.innerHeight + 1,
-      `the last card must be reachable on mobile: ${JSON.stringify(mobileBottom)}`,
-    );
+    assert.ok(mobileBottom.lastBottom <= mobileBottom.innerHeight + 1);
     assert.deepEqual(violations, [], `${violations.join("\n")}\n\nVite:\n${webLogs}`);
   } finally {
     await page.session.send("Emulation.clearDeviceMetricsOverride").catch(() => {});

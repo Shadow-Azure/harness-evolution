@@ -239,3 +239,48 @@ async def test_run_list_returns_both_empty_groups_for_an_empty_database(
         assert response.json() == {"running": [], "history": []}
     finally:
         await admin.aclose()
+
+
+async def test_workspace_run_page_filters_paginates_and_keeps_legacy_list(
+    run_api: tuple[httpx.AsyncClient, httpx.AsyncClient],
+) -> None:
+    """The workspace page intersects filters, clamps pages, and leaves legacy groups."""
+    admin, member = run_api
+    base = f"/api/workspaces/{DEFAULT_WORKSPACE_ID}/evolution/runs"
+
+    first = await admin.get(base, params={"page": 1, "pageSize": 1})
+    done = await admin.get(base, params={"status": "done"})
+    active = await admin.get(base, params={"status": "active"})
+    custom = await admin.get(base, params={"policy": "custom"})
+    object_match = await admin.get(base, params={"object": "deep-research"})
+    empty_window = await admin.get(
+        base,
+        params={"from": "2026-10-28", "to": "2026-10-29"},
+    )
+    clamped = await admin.get(base, params={"page": 99, "pageSize": 1})
+    legacy = await admin.get("/api/evolution/runs")
+    invalid_size = await member.get(base, params={"pageSize": 0})
+    invalid_status = await member.get(base, params={"status": "unknown"})
+
+    assert first.status_code == 200
+    body = first.json()
+    assert body["total"] == 2
+    assert body["page"] == 1
+    assert body["pageSize"] == 1
+    assert body["objects"] == ["deep-research"]
+    assert [item["runId"] for item in body["items"]] == ["run-running"]
+    assert [item["runId"] for item in done.json()["items"]] == ["run-completed"]
+    assert [item["runId"] for item in active.json()["items"]] == ["run-running"]
+    assert [item["runId"] for item in custom.json()["items"]] == ["run-completed"]
+    assert [item["runId"] for item in object_match.json()["items"]] == [
+        "run-running",
+        "run-completed",
+    ]
+    assert empty_window.json()["items"] == []
+    assert empty_window.json()["total"] == 0
+    assert clamped.json()["page"] == 2
+    assert [item["runId"] for item in clamped.json()["items"]] == ["run-completed"]
+    assert [item["runId"] for item in legacy.json()["running"]] == ["run-running"]
+    assert [item["runId"] for item in legacy.json()["history"]] == ["run-completed"]
+    assert invalid_size.status_code == 422
+    assert invalid_status.status_code == 422
