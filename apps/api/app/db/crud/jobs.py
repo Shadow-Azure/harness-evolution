@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from typing import Any, cast
 
-from sqlalchemy import and_, func, insert, or_, select, update
+from sqlalchemy import and_, exists, insert, or_, select, update
 from sqlalchemy.engine import CursorResult
 
 from app.db.base import Database
@@ -444,20 +444,31 @@ class JobRepository:
         """
         if not kinds:
             return []
-        recency = (
-            func.row_number()
-            .over(
-                partition_by=(job_runs.c.kind, job_runs.c.ref_id),
-                order_by=(job_runs.c.created_at.desc(), job_runs.c.id.desc()),
-            )
-            .label("recency")
+        newer = job_runs.alias("newer")
+        same_ref = or_(
+            and_(newer.c.ref_id.is_(None), job_runs.c.ref_id.is_(None)),
+            newer.c.ref_id == job_runs.c.ref_id,
         )
-        ranked = select(*job_runs.c, recency).where(job_runs.c.kind.in_(tuple(kinds))).subquery()
-        statement = select(ranked).where(
-            ranked.c.recency == 1,
-            ranked.c.status == "interrupted",
-            ranked.c.cancel_requested.is_(False),
-            ranked.c.attempt < ranked.c.max_attempts,
+        statement = select(job_runs).where(
+            job_runs.c.kind.in_(tuple(kinds)),
+            job_runs.c.status == "interrupted",
+            job_runs.c.cancel_requested.is_(False),
+            job_runs.c.attempt < job_runs.c.max_attempts,
+            ~exists(
+                select(1)
+                .select_from(newer)
+                .where(
+                    newer.c.kind == job_runs.c.kind,
+                    same_ref,
+                    or_(
+                        newer.c.created_at > job_runs.c.created_at,
+                        and_(
+                            newer.c.created_at == job_runs.c.created_at,
+                            newer.c.id > job_runs.c.id,
+                        ),
+                    ),
+                )
+            ),
         )
         async with self._database.session() as session:
             rows = (await session.execute(statement)).mappings().all()

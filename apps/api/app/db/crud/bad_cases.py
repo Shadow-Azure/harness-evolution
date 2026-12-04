@@ -6,9 +6,9 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Protocol, cast
 
-from sqlalchemy import Select, and_, case, func, select, true
+from sqlalchemy import Select, and_, case, select, true
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import DBAPIError, OperationalError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -331,42 +331,25 @@ class BadCaseRepository:
             (legacy == "analyzed_nonissue", "non_target"),
         )
         # Count a case once, using its most recent completed result across objects.
-        ranked = (
-            select(
-                verdict.label("verdict"),
-                func.row_number()
-                .over(
-                    partition_by=scope.c.bad_case_id,
-                    order_by=(
-                        verdict.is_(None),
-                        bad_case_analysis.c.updated_at.desc(),
-                        bad_case_analysis.c.id.desc(),
-                    ),
-                )
-                .label("rank"),
+        rows_statement = select(
+            scope.c.bad_case_id,
+            verdict.label("verdict"),
+            bad_case_analysis.c.updated_at,
+            bad_case_analysis.c.id,
+        ).select_from(
+            scope.outerjoin(
+                bad_case_analysis, scope.c.bad_case_id == bad_case_analysis.c.bad_case_id
+            ).outerjoin(
+                probe_reports,
+                and_(
+                    probe_reports.c.probe_id == bad_case_analysis.c.probe_id,
+                    report_scope,
+                ),
             )
-            .select_from(
-                scope.outerjoin(
-                    bad_case_analysis, scope.c.bad_case_id == bad_case_analysis.c.bad_case_id
-                ).outerjoin(
-                    probe_reports,
-                    and_(
-                        probe_reports.c.probe_id == bad_case_analysis.c.probe_id,
-                        report_scope,
-                    ),
-                )
-            )
-            .subquery()
         )
         try:
             async with self._database.session() as session:
-                rows = (
-                    await session.execute(
-                        select(ranked.c.verdict, func.count())
-                        .where(ranked.c.rank == 1)
-                        .group_by(ranked.c.verdict)
-                    )
-                ).all()
+                rows = (await session.execute(rows_statement)).all()
         except (OperationalError, ProgrammingError, DBAPIError) as exc:
             code = classify_external_failure(exc)
             if code is ErrorCode.EXTERNAL_READ_FORBIDDEN:
@@ -392,10 +375,23 @@ class BadCaseRepository:
                 issue=0,
                 non_issue=0,
             )
+        best: dict[str, tuple[tuple[bool, float, str], str | None]] = {}
+        for case_id, verdict_value, updated_at, analysis_id in rows:
+            verdict_text = cast(str | None, verdict_value)
+            updated_at_value = cast(datetime | None, updated_at)
+            analysis_id_text = cast(str | None, analysis_id)
+            updated_rank = (
+                updated_at_value.timestamp() if updated_at_value is not None else float("-inf")
+            )
+            rank = (verdict_text is not None, updated_rank, analysis_id_text or "")
+            key = cast(str, case_id)
+            current = best.get(key)
+            if current is None or rank > current[0]:
+                best[key] = (rank, verdict_text)
         counts: dict[str, int] = {}
-        for status, count in rows:
-            if isinstance(count, int):
-                counts[str(status)] = count
+        for _, verdict_value in best.values():
+            status_key = str(verdict_value)
+            counts[status_key] = counts.get(status_key, 0) + 1
         issue = counts.get("attributed", 0)
         non_issue = counts.get("non_target", 0)
         total = sum(counts.values())
