@@ -8,7 +8,7 @@ id: bugfix-113
 milestone: bugfix
 depends: []
 priority: P2
-status: in-progress
+status: done
 scope:
   - apps/api/**
   - .github/workflows/**

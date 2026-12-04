@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-mysql57-window-function-compat.md
-bugfix-mysql57-window-function-compat.md: 72ce1f70eec969af9636c7cb11dd1d2fa0f22e60
-bugfix-mysql57-window-function-compat.en.md: e528324f3a0079f09066c7ef61f4837188b27b86
+bugfix-mysql57-window-function-compat.md: af4bfc293ed793dcb58f961f34b921c893c17de4
+bugfix-mysql57-window-function-compat.en.md: a78cb9aa223d599b659124c167b57e0fc87557fe
