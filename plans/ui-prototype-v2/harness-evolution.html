@@ -647,6 +647,23 @@
 .evo-app .member-summary .ms-item b { font-family: var(--mono); font-size: 12px; color: var(--text); }
 .evo-app .member-summary .ms-sub { color: var(--text-faint); font-size: 10.5px; }
 .evo-app .member-summary .ms-total { margin-left: auto; color: var(--text-faint); font-size: 10.5px; }
+/* 归因失败：部分失败只提示并继续，失败 case 保留独立行与可展开原因。 */
+.evo-app .wz-stats .st.attr-failed b { color: var(--red); }
+.evo-app .attr-failure-banner { display: flex; align-items: flex-start; gap: 10px; margin: 10px 0 2px; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--orange) 40%, transparent); border-left: 3px solid var(--orange); border-radius: 8px; background: color-mix(in srgb, var(--orange) 7%, transparent); font-size: 11.5px; color: var(--text-dim); }
+.evo-app .attr-failure-banner .v2-badge.failed { flex-shrink: 0; }
+.evo-app .attr-failure-banner .txt { flex: 1; line-height: 1.6; }
+.evo-app .attr-failure-banner b { color: var(--text); }
+.evo-app .rep tr.attr-failure-row > td { background: color-mix(in srgb, var(--red) 4%, transparent); vertical-align: top; }
+.evo-app .rep td.attr-failure-cell { max-width: 340px; }
+.evo-app .attr-failure summary { display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--red); font-weight: 650; list-style: none; }
+.evo-app .attr-failure summary::-webkit-details-marker { display: none; }
+.evo-app .attr-failure summary .caret { color: var(--text-faint); font-size: 9px; }
+.evo-app .attr-failure-detail { margin-top: 7px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-card); color: var(--text-dim); font-size: 10.5px; line-height: 1.7; }
+.evo-app .attr-failure-detail > div { display: flex; gap: 8px; }
+.evo-app .attr-failure-detail b { flex: 0 0 56px; color: var(--text-faint); font-weight: 500; }
+.evo-app .attr-failure-detail .v { min-width: 0; overflow-wrap: anywhere; }
+.evo-app .attr-failure-detail code { font-family: var(--mono); font-size: 10px; color: var(--text-dim); }
+.evo-app .attr-failure-detail .sanitized { color: var(--text-faint); font-size: 9.5px; margin-top: 4px; }
 .evo-app .member-inline { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .evo-app .evo-member { white-space: nowrap; }
 .evo-app .evo-member .cell-sub { display: block; margin-top: 2px; color: var(--text-faint); font-size: 10px; }
@@ -1680,6 +1697,11 @@
   .attr-pager button:disabled { color: var(--text-faint); cursor: not-allowed; }
   .attr-empty { padding: 6px 5px 7px; font-size: 10px; line-height: 1.55; color: var(--text-faint); }
   .attr-empty button { border: 0; background: none; padding: 0; font: inherit; color: var(--blue); cursor: pointer; }
+  .attr-failure-note { margin: 3px 2px 5px; padding: 7px 8px; border: 1px solid color-mix(in srgb, var(--orange) 40%, transparent); border-left: 3px solid var(--orange); border-radius: 6px; background: color-mix(in srgb, var(--orange) 6%, transparent); }
+  .attr-failure-note .afn-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .attr-failure-note .afn-head b { font-size: 10.5px; color: var(--red); font-weight: 650; }
+  .attr-failure-note .afn-detail { margin-top: 4px; font-size: 10px; line-height: 1.55; color: var(--text-dim); }
+  .attr-failure-note .afn-meta { margin-top: 3px; font-size: 9px; color: var(--text-faint); font-family: var(--mono); overflow-wrap: anywhere; }
   .ed-objects { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
   .ed-fact-line { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
   .attr-trigger { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
@@ -2368,6 +2390,26 @@ function attributionsFor(c) {
   return [...reports.values()];
 }
 function allAttributionsForWorkspace(wsId) { return casesForWorkspace(wsId).flatMap(attributionsFor); }
+/* 失败原因文案固定，页面只展示映射后的固定文案与脱敏 detail。 */
+const EV_FAILURE_REASON_COPY = {
+  timeout: '归因执行超时（上限 1200 秒）',
+  provider_error: 'Provider 调用失败',
+  report_invalid: '归因报告校验失败',
+  evidence_unavailable: '案例证据不可用',
+  unknown: '归因执行失败',
+};
+function evFailureReasonCopy(reason) { return EV_FAILURE_REASON_COPY[reason] || EV_FAILURE_REASON_COPY.unknown; }
+/* bad case 详情只展示最近一次归因失败；失败标注来自 run 的候选失败记录。 */
+function latestAttributionFailureFor(c) {
+  if (!c) return null;
+  for (const run of window.EV_RUNS || []) {
+    if (run.workspace !== c.workspace || run.preparing) continue;
+    for (const row of run.model.potentialRows) {
+      if (row.c.id === c.id && row.failure) return { failure: row.failure, run };
+    }
+  }
+  return null;
+}
 
 window.USERS = USERS;
 window.WORKSPACES = WORKSPACES;
@@ -2376,6 +2418,8 @@ window.casesForSession = casesForSession;
 window.casesForWorkspace = casesForWorkspace;
 window.caseById = caseById;
 window.attributionsFor = attributionsFor;
+window.latestAttributionFailureFor = latestAttributionFailureFor;
+window.evFailureReasonCopy = evFailureReasonCopy;
 window.allAttributionsForWorkspace = allAttributionsForWorkspace;
 window.v2Clock = v2Clock;
 
@@ -5102,6 +5146,16 @@ function ErrorApp({ sid, budget, initialCaseId, initialTab, initialAtId, initial
                 ${isOpen ? html`
                   <div className="attr-list">
                     <div className="attr-list-title">归因分析 · 按进化对象</div>
+                    ${(() => {
+                      const hit = window.latestAttributionFailureFor ? window.latestAttributionFailureFor(c) : null;
+                      if (!hit) return null;
+                      const f = hit.failure;
+                      return html`<div className="attr-failure-note" data-attr-failure=${c.id}>
+                        <div className="afn-head"><span className="v2-badge failed">最近一次归因失败</span><b>${window.evFailureReasonCopy ? window.evFailureReasonCopy(f.reason) : f.reason}</b></div>
+                        <div className="afn-detail">${f.detail}</div>
+                        <div className="afn-meta">${f.member ? "成员 " + f.member : "对象级"} · ${f.errorType} · 第 ${f.attempt} 次 · ${f.startedAt} → ${f.finishedAt} · ${hit.run.title}</div>
+                      </div>`;
+                    })()}
                     ${visibleAts.length ? visibleAts.map(a => {
                       const vm = v2AttrVersionMeta(a);
                       return html`
@@ -5525,6 +5579,36 @@ function evReportCacheKey(c, objectName, version) {
 function evReportMember(run, row) {
   return evRunMembers(run).find(m => m.name === row.c.objectName) || null;
 }
+/* 失败原因文案固定，detail 只展示脱敏摘要（不含堆栈 / Prompt / Session 正文）。 */
+function evCaseFailure(run, row, spec) {
+  const member = spec.member
+    ? evRunMembers(run).find(item => item.name === spec.member) || null
+    : evReportMember(run, row);
+  return {
+    badCaseId: row.c.id,
+    caseTitle: row.c.title,
+    member: member ? member.name : null,
+    memberKind: member ? member.kind : null,
+    objectName: row.c.objectName,
+    reason: ['timeout', 'provider_error', 'report_invalid', 'evidence_unavailable', 'unknown'].includes(spec.reason) ? spec.reason : 'unknown',
+    errorType: spec.errorType || 'Error',
+    detail: spec.detail || '',
+    attempt: Number.isFinite(spec.attempt) ? spec.attempt : 1,
+    durationMs: Number.isFinite(spec.durationMs) ? spec.durationMs : 0,
+    startedAt: spec.startedAt || '',
+    finishedAt: spec.finishedAt || '',
+    jobId: spec.jobId || '',
+  };
+}
+/* 只把失败标在匹配的潜在 case 行上；该行不生成报告，也不进入聚类。 */
+function evApplyCaseFailures(run, specs) {
+  for (const spec of specs || []) {
+    const row = run.model.potentialRows.find(item =>
+      (spec.badCaseId && item.c.id === spec.badCaseId) ||
+      (spec.caseTitle && item.c.title === spec.caseTitle));
+    if (row) row.failure = evCaseFailure(run, row, spec);
+  }
+}
 function evBuildMemberReport(run, row, member, index) {
   const c = row.c;
   const objectLevel = !member;
@@ -5561,7 +5645,7 @@ function evBuildMemberReport(run, row, member, index) {
 function evAttachReports(run) {
   const members = evRunMembers(run);
   for (const row of run.model.potentialRows) {
-    if (run.preparing || row.skipped) { row.reports = []; row.report = null; continue; }
+    if (run.preparing || row.skipped || row.failure) { row.reports = []; row.report = null; continue; }
     const own = evReportMember(run, row);
     // 一个 bad case 可以同时由多个成员贡献证据：发现型 case 没有自身的成员，
     // 按成员逐一评估；演示数据把“发现型且已归因”的 case 同时归到两个成员，
@@ -5582,6 +5666,8 @@ function evAttachReports(run) {
   run.model.attributed = run.model.potentialRows.filter(row => (row.reports || []).some(report => report.conclusion === 'attributed'));
   run.model.notObject = run.model.potentialRows.filter(row => !(row.reports || []).some(report => report.conclusion === 'attributed'));
   run.model.multiMemberCases = run.model.potentialRows.filter(row => (row.reports || []).length > 1).length;
+  run.model.failures = run.model.potentialRows.filter(row => row.failure);
+  run.model.failed = run.model.failures.length;
 }
 
 function evMakeRun(cfg) {
@@ -5618,6 +5704,7 @@ function evMakeRun(cfg) {
     evalStatus: cfg.preparing ? 'pending' : (cfg.progress === 8 ? 'completed' : 'evaluating'),
   };
   run.model = evRunModel(run);
+  evApplyCaseFailures(run, cfg.attributionFailures);
   evAttachReports(run);
   evBuildClusters(run, run.reviewRequired ? [] : run.model.attributedReports);
   if (cfg.progress === 8) run.progress = evTotal(run);
@@ -5696,6 +5783,14 @@ const EV_RUNS = [
     target: { kind: 'skill', name: 'deep-research', version: 'v2.4.0' },
     targets: [{ kind: 'skill', name: 'deep-research' }, { kind: 'skill', name: 'code-review' }],
     window: ['2026-10-12', '2026-11-09'], createdAt: '2026-11-09 21:40', progress: 3, cache: true, reviewRequired: true,
+    /* 归因部分失败样例：一个成员级 case 超时，其余报告保留并继续，run 不 blocked。 */
+    attributionFailures: [{
+      caseTitle: '输出未按 schema 返回', member: 'code-review', reason: 'timeout',
+      errorType: 'TimeoutError',
+      detail: '归因 Skill 运行超过 1200 秒上限后被中止；原始输出与异常堆栈未保留。',
+      attempt: 1, durationMs: 1222000, startedAt: '23:03:20', finishedAt: '23:23:42',
+      jobId: 'job-01M9298056Q3HMDW37Z6HCCPKD',
+    }],
   }),
   evMakeRun({
     id: 'EV-20261106-02', workspace: 'ws-harness', title: 'Explore v1.5.0 自进化',
@@ -5903,10 +5998,11 @@ function evAttributionSummary(run) {
   const stats = evAttributionStats(run);
   const reports = stats.reduce((total, item) => total + item.reports, 0);
   const multi = run.model.multiMemberCases || 0;
+  const failed = (run.model.failures || []).length;
   return `<div class="member-summary" data-ev-attribution-summary>
     <span class="ms-label">归因成员分布</span>
     ${stats.map(item => `<span class="ms-item" data-member="${evEsc(item.member ? item.member.name : '__object__')}">${evAttributionChip(item.member)}<b>${item.reports}</b><span>条报告</span><span class="ms-sub">${item.candidates} 条候选</span></span>`).join('')}
-    <span class="ms-total">${reports} 条报告 / ${run.model.potentialRows.length} 条潜在 case · ${multi} 条 case 产出多成员报告 · 潜在关联在进化对象级</span>
+    <span class="ms-total">${reports} 条报告 / ${run.model.potentialRows.length} 条潜在 case · ${multi} 条 case 产出多成员报告 · ${failed ? `${failed} 个 case 归因失败 · ` : ''}潜在关联在进化对象级</span>
   </div>`;
 }
 function evMemberForCase(run, caseId) {
@@ -5971,6 +6067,7 @@ function evRunCard(run) {
         <span class="sep">·</span>
         <span class="plain">${run.policy === 'default' ? '默认潜在策略' : '自定义潜在策略'}</span>
         ${run.cache ? '<span class="chip model">复用缓存</span>' : '<span class="plain">不复用缓存</span>'}
+        ${(m.failures || []).length ? `<span class="v2-badge failed">归因失败 ${m.failures.length}</span>` : ''}
       </div>
       ${tail}
     </div>
@@ -6214,14 +6311,56 @@ function evStepPotential(run) {
   </div>`;
 }
 
+function evCaseFailureRow(run, row) {
+  const f = row.failure;
+  const member = f.member ? evRunMembers(run).find(item => item.name === f.member) || null : null;
+  const started = evEsc(f.startedAt || '—');
+  const finished = evEsc(f.finishedAt || '—');
+  const duration = f.durationMs ? `${(f.durationMs / 1000).toFixed(1)}s` : '—';
+  return `<tr class="attr-failure-row" data-ev-attribution-failure="${evEsc(row.c.id)}">
+    <td class="mono attr-source">${evCaseLink(row.c)}<span class="cell-sub">case 对象：${evEsc(row.c.objectName)}</span></td>
+    <td class="evo-member">${evAttributionChip(member)}<span class="cell-sub">归因成员</span></td>
+    <td class="mono">—</td>
+    <td><span class="v2-badge failed">归因失败</span></td>
+    <td class="attr-failure-cell"><details class="attr-failure" open data-ev-failure-details data-case="${evEsc(row.c.id)}">
+      <summary><span>${evEsc(evFailureReasonCopy(f.reason))}</span><span class="caret">▾</span></summary>
+      <div class="attr-failure-detail">
+        <div><b>成员</b><span class="v">${member ? `${member.kind}:${evEsc(member.name)}` : '对象级'}</span></div>
+        <div><b>错误类型</b><span class="v"><code>${evEsc(f.errorType)}</code></span></div>
+        <div><b>脱敏 detail</b><span class="v">${evEsc(f.detail)}</span></div>
+        <div><b>尝试次数</b><span class="v">第 ${f.attempt} 次</span></div>
+        <div><b>起止时间</b><span class="v mono">${started} → ${finished}（${duration}）</span></div>
+        <div><b>Job</b><span class="v"><code>${evEsc(f.jobId)}</code></span></div>
+        <div class="sanitized">只展示脱敏摘要，不含原始异常堆栈 / Prompt / Session 正文。</div>
+      </div>
+    </details></td>
+    <td><span class="v2-badge failed">失败</span></td>
+    <td class="mono">—</td>
+    <td><span class="af-hint">不进入聚类</span></td>
+    <td><button class="btn sm" data-action="ev-retry-attribution" data-id="${run.id}" title="只补失败 case，成功报告不重跑">重试</button></td>
+  </tr>`;
+}
+/* 归因部分失败横幅：明确“已保留其他报告并继续”，不是 blocked。 */
+function evAttributionFailureBanner(run) {
+  const failures = run.model.failures || [];
+  if (!failures.length) return '';
+  const reports = (run.model.attributedReports || []).length;
+  return `<div class="attr-failure-banner" data-ev-attribution-partial>
+    <span class="v2-badge failed">归因部分失败</span>
+    <div class="txt">本次有 <b>${failures.length}</b> 个 bad case 归因失败；已保留其余 <b>${reports}</b> 份报告并继续聚类，运行不会阻塞。失败 case 可在第 4 步重试，只补失败项。</div>
+    <button type="button" class="btn sm" data-action="ev-retry-attribution" data-id="${run.id}">重试失败 case</button>
+  </div>`;
+}
 function evStepAttr(run) {
   const m = run.model;
   const members = evRunMembers(run);
+  const failures = m.failures || [];
   const memberCopy = members.length > 1
     ? `本 run 含 ${members.length} 个成员：${members.map(member => evMemberChip(member)).join(' ')}`
     : evEsc(run.target.name);
   const reportRows = [];
   for (const row of m.potentialRows) {
+    if (row.failure) continue;
     const reports = row.reports || (row.report ? [row.report] : []);
     if (!reports.length) reportRows.push({ row, report: null, first: true, span: 1 });
     else reports.forEach((report, index) => reportRows.push({ row, report, first: index === 0, span: reports.length }));
@@ -6258,11 +6397,13 @@ function evStepAttr(run) {
       <span class="st"><b>${m.potentialRows.filter(row => !(row.reports || []).some(report => report.conclusion === 'attributed')).length}</b><span>非该对象 case</span></span>
       <span class="st"><b>${m.reused}</b><span>复用缓存</span></span>
       <span class="st"><b>${m.fresh}</b><span>本次新增</span></span>
+      <span class="st attr-failed"><b>${failures.length}</b><span>归因失败</span></span>
     </div>
+    ${evAttributionFailureBanner(run)}
     ${evAttributionSummary(run)}
     ${afReviewBar(run)}
-    <div class="af-table"><table class="rep"><thead><tr><th>来源 bad case</th><th>进化对象 · 归因成员</th><th>归因报告 ID</th><th>分类</th><th>问题现象/描述</th><th>结果来源</th><th>置信度</th><th>本次聚类</th><th>我的反馈</th></tr></thead><tbody>${rows || '<tr><td colspan="9" class="waiting">没有需要归因的潜在 bad case</td></tr>'}</tbody></table></div>
-    <p class="v2-note" style="margin-top:9px">每个成员独立评估并各产出一份报告：一个 bad case 可由多个成员共同贡献证据，因此同一 case 可以有多行报告；每份报告带自己的成员、分类与结论，并分别进入对应成员的聚类。对象级报告只在无法归属任何成员时出现，不借用首成员。本次使用 ${evEsc(evRunSkill(run))}；缓存按（case, 成员, 版本）复用。</p>
+    <div class="af-table"><table class="rep"><thead><tr><th>来源 bad case</th><th>进化对象 · 归因成员</th><th>归因报告 ID</th><th>分类</th><th>问题现象/描述</th><th>结果来源</th><th>置信度</th><th>本次聚类</th><th>我的反馈</th></tr></thead><tbody>${failures.map(row => evCaseFailureRow(run, row)).join('')}${rows || (failures.length ? '' : '<tr><td colspan="9" class="waiting">没有需要归因的潜在 bad case</td></tr>')}</tbody></table></div>
+    <p class="v2-note" style="margin-top:9px">每个成员独立评估并各产出一份报告：一个 bad case 可由多个成员共同贡献证据，因此同一 case 可以有多行报告；每份报告带自己的成员、分类与结论，并分别进入对应成员的聚类。对象级报告只在无法归属任何成员时出现，不借用首成员。归因失败的 case 保留独立失败行与原因，不写伪造报告、不进入聚类，也不会阻塞整批运行。本次使用 ${evEsc(evRunSkill(run))}；缓存按（case, 成员, 版本）复用。</p>
   </div>`;
 }
 
@@ -6606,7 +6747,16 @@ const EV_LOG_EVENTS = [
 
 /* 执行日志是详情页的独立页签，分页与级别过滤与生产一致。 */
 function evLogAllEvents(run) {
-  return run.preparing ? EV_LOG_EVENTS.slice(0, 3) : EV_LOG_EVENTS;
+  const events = run.preparing ? EV_LOG_EVENTS.slice(0, 3) : EV_LOG_EVENTS;
+  const failures = (run.model && run.model.failures) || [];
+  if (!failures.length) return events;
+  const reports = (run.model.attributedReports || []).length;
+  return [...events, {
+    seq: events.length + 1, time: '23:23:43', level: 'warn', stage: 'prepare', type: 'attribution_partial',
+    message: `归因部分失败：${failures.length} 个 case 失败，保留 ${reports} 份报告并继续聚类`,
+    dur: failures[0].durationMs ? `${(failures[0].durationMs / 1000).toFixed(1)}s` : '—',
+    error: `reason=${failures[0].reason} · errorType=${failures[0].errorType}\n${failures[0].detail}\n（已脱敏：不含异常堆栈、Prompt 与 Session 正文）`,
+  }];
 }
 function evLogPanel(run) {
   const all = evLogAllEvents(run);
@@ -7157,6 +7307,19 @@ document.addEventListener('click', async e => {
   else if (a === 'ev-refresh-step') {
     const run = EV_RUNS.find(r => r.id === el.dataset.id);
     if (run) { EV_STATE.selStep = 4; evRenderDetail(run.id); }
+  }
+  else if (a === 'ev-retry-attribution') {
+    const run = EV_RUNS.find(r => r.id === el.dataset.id);
+    if (!run) return;
+    for (const row of run.model.failures || []) {
+      delete row.failure;
+      row.skipped = false;
+      row.hasReport = true;
+      row.cached = false;
+    }
+    evAttachReports(run);
+    evRenderDetail(run.id);
+    if (window.V2 && window.V2.toast) window.V2.toast('已重新提交失败 case 的归因；成功报告不重跑');
   }
   else if (a === 'ev-advance') {
     const run = EV_RUNS.find(r => r.id === el.dataset.id);
