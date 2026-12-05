@@ -51,7 +51,7 @@ github:
 - 轨迹侧解析为每个 skill/agent 注入计算并持久化行指纹前缀和列表（normalize 后逐行求行指纹再做多项式前缀和），落到 `agent_events.body_fingerprints` 新列。
 - 匹配统一为按序块匹配三条规则：块 0 锚定轨迹起点、中间块顺序枚举最早命中、末块锚定轨迹末行；**全部块命中 → 关联成立**；未知跨（分割行 + 实参展开）长度不限。
 - 老数据兼容：指纹列表无法从旧哈希推导（单向），靠 parser 版本 bump + `replay_scope=all` 全量重放回填；locator 不可达/缺失的会话永久走名称兜底；历史 run 快照与报告身份不追溯。
-- 总览版本桶键 = `(name, digest)`：flagged 成员对齐成功的事件 digest 归一为模板 digest 一桶、失败保留实例 digest；版本行新增 `occurrences`，前端按出现次数收拢显示。
+- 总览版本桶键 = `(name, digest)`：flagged 成员对齐成功的事件 digest 归一为模板 digest 一桶、失败保留实例 digest；版本行新增 `occurrences`，前端只展示已匹配版本，未匹配并入单一计数显示。
 - 双侧文档与设计章节同步；实现 PR 新增 Agent Note（两层算法参数、教义边界）并回填 `adr`。
 
 ## 设计依据
@@ -60,7 +60,7 @@ github:
 - [05 §4.18 总览与空间 Session 列表（V2）](../../../plans/fullstack-design/05-api-design.md#418-总览与空间-session-列表v2)：对象卡版本键与 `byVersion` 契约；本 issue 为版本行增加 `occurrences` 并改 flagged 成员的桶键。
 - [06 §7.5 V2 口径](../../../plans/fullstack-design/06-database-design.md#75-v2-口径空间--触发点--潜在--归因三态)：对象出现、触发点与三态口径；本 issue 不改三态，只改 Skill/Agent 事件的关联身份来源。
 - [07 §5.12 潜在匹配](../../../plans/fullstack-design/07-backend-implementation.md#512-潜在匹配serviceevolutionpotentialpy)：`PotentialMatcher` 的查询与 revision 过滤位置；块匹配落在同一过滤单点。
-- [08 §6 工作空间总览页](../../../plans/fullstack-design/08-frontend-implementation.md#6-工作空间总览页pagesoverviewindexvuev2)：单对象分析卡的版本分布与筛选；本 issue 增加 occurrences 收拢渲染。
+- [08 §6 工作空间总览页](../../../plans/fullstack-design/08-frontend-implementation.md#6-工作空间总览页pagesoverviewindexvuev2)：单对象分析卡的版本分布与筛选；本 issue 增加 occurrences 与未匹配计数渲染。
 - Agent Note [归因身份改为归一化 body hash 与后处理锚点](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/implemented/architecture/2026-11-18-body-hash-attribution-post-process.md)与[成员级名称匹配开关](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/implemented/architecture/2026-11-27-member-name-match-switch.md)：内容派生身份教义与 `matchByName` 语义；前缀指纹是内容派生身份的延伸，名称匹配仍只是显式出口。
 - 本 issue 取代 #776（两段式前缀指纹方案收敛为统一块模型，agents 与多分隔符纳入、分隔符改为可配置）；算法可行性已用真实技能 `pr-review`、`pr-review-fix` 与虚构多分隔符样例逐行真实计算复核。实现 PR 同步把语义补进 05/06/07/08 与 `docs/architecture`。
 
@@ -368,9 +368,9 @@ github:
 
 同一原型（`plans/ui-prototype-v2/harness-evolution.html`）、同一演示身份与工作空间（`?u=admin&ws=ws-harness`）、1440×900 视口、浅色主题。演示数据为打桩样例：单分隔符成员 report-writer 的 5 个版本（模板指纹桶出现 14 次、实例指纹出现 2 次以及 3 个出现 1 次的单次版本）。
 
-| 修改前（当前原型：5 个版本行逐条罗列，无 ×count、无收拢） | 修改后（本 issue：×count 标签 + 单次版本收拢为「其他」行 + 分隔符徽标） |
+| 修改前（当前原型：5 个版本行逐条罗列，无 ×count、无未匹配计数） | 修改后（本 issue：只列已匹配版本（×occ）+ 覆盖版本格显示未匹配计数 + 分隔符徽标） |
 | --- | --- |
-| [![修改前：5 个版本行逐条罗列](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-card.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-card.png) | [![修改后：×count 标签与单次版本收拢为其他行](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-card.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-card.png) |
+| [![修改前：5 个版本行逐条罗列](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-card.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-card.png) | [![修改后：已匹配版本逐条展示，未匹配并入单一计数](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-card.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-card.png) |
 
 启动向导第 1 步同步增加分隔符提示（检测到分隔符 → 说明启用前缀指纹关联与名称匹配建议；修改前无此提示）：
 
@@ -378,7 +378,7 @@ github:
 | --- | --- |
 | [![修改前：向导无分隔符提示](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-wizard.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-wizard.png) | [![修改后：向导显示分隔符提示](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-wizard.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-wizard.png) |
 
-原型对应改动：目标分析卡按 `occurrences` 收拢渲染（×count 标签、「其他 · N 个单次版本」聚合行、「覆盖版本」保持真实值、版本下拉保持全量、脚注注明收拢数量）；启动向导第 1 步对含分隔符成员渲染提示。截图由 `plans/ui-prototype-v2/evidence/unified-fingerprint/capture.mjs` 捕获（实现 PR 一并提交该脚本与截图）。
+原型对应改动：目标分析卡的版本分布只渲染已匹配版本（对齐成功 → 模板 digest，标签带 `×occ`）；未匹配实例指纹不单独成行，并入单一未匹配计数（「覆盖版本」统计格显示已匹配数并附「未匹配 N」小字，脚注注明未通过指纹对齐）；启动向导第 1 步对含分隔符成员渲染 info callout 提示（图标 + 标题 + 一行描述）。截图由 `plans/ui-prototype-v2/evidence/unified-fingerprint/capture.mjs` 捕获（实现 PR 一并提交该脚本与截图）。
 
 ## 实现内容
 
@@ -409,9 +409,9 @@ github:
 - 退化语义：指纹缺失（旧数据未回填）、空块导致锚缺失、或对齐失败时，成员 `matchByName` 开启则落名称匹配分支，未开启则不参与关联；降级原因进诊断字段。
 - 总览版本桶键 = `(name, digest)`：flagged 成员对齐成功的事件 digest 记为模板 digest，失败保留实例 digest；版本行契约新增 `occurrences`（事件出现次数）。
 
-### 前端：单次版本收拢
+### 前端：版本统计只计已匹配版本
 
-- `TargetDetailCard.vue` 按 `occurrences` 渲染：count>1 行单独展示（标签带 `×count`），count=1 行合并为「其他 · N 个单次版本」（计数与柱条合并、排最后）；「覆盖版本」保持真实值；版本筛选下拉保持全量。向导提示按契约字段渲染。
+- `TargetDetailCard.vue` 的版本分布只渲染已匹配版本（对齐成功 → 模板 digest，标签带 `×occ`）；未匹配的实例指纹不单独成行，并入单一未匹配计数——「覆盖版本」统计格显示已匹配版本数并附「未匹配 N」小字，脚注注明「未匹配 N 个实例指纹（未通过指纹对齐）」；版本筛选下拉保持全量。向导提示按契约字段渲染 info callout（图标 + 标题 + 一行描述）。
 
 ### 契约与文档
 
@@ -425,7 +425,7 @@ github:
 - `trajectory_payloads` 是回填的唯一原料且不存正文（只有 `content_hash` + `source_locator`，读侧按 locator 重拉）：`local_file` 要求原文件仍在（转录追加导致内容变长时按新内容重建并更新哈希，既有机制，`replay_scope=all` 放大触发面，属可接受的数据刷新）；`report_url`/`trajectory_api` 要求远端可达；`source_locator IS NULL` 的历史行永远无法回填（#769 已幂等补过一轮），只能名称兜底。回填尽力而为：`sync_runs` 进度、`MISSING_PAYLOAD_SOURCE` 与 waived 计数为可观测指标。
 - 重新处理是全自动全局重放：parser bump 使所有存量根 pending，一次重放统一补齐全部会话的指纹列表（与进化对象配置无关）；重放后下一次 launch / 总览聚合自动生效。旧 run 冻结快照无块结构，视为不 flagged，不追溯；获得新能力需重新 launch。
 - 指纹无法从旧 `definition_hash` 推导（单向），必须回原始正文重算——payload 可达性是回填的唯一前提。
-- 总览与历史归因链接：`TargetContentResolver` 冻结的一直是模板全文哈希，老报告 `object_version` 本就是模板 digest，归桶后天然对齐；回填窗口内未回填事件以实例 digest 成单次行、被收拢进「其他」，统计随回填推进漂移属预期，release note 写明。
+- 总览与历史归因链接：`TargetContentResolver` 冻结的一直是模板全文哈希，老报告 `object_version` 本就是模板 digest，归桶后天然对齐；回填窗口内未回填事件以实例 digest 计为未匹配（单一计数呈现），统计随回填推进漂移属预期，release note 写明。
 - 契约与表结构：只新增 nullable JSON 列与带默认值的响应字段，加法兼容；迁移复用 nullable 列模式，不重写历史行。
 - 升级时序：alembic 迁移 → 部署（parser bump + `replay_scope=all`）→ replay 分批回填并监控进度与缺失计数。回填窗口内不会产生错误关联，只会漏配或名称兜底；需要立即覆盖历史 session 的工作空间可开启 `matchByName`，回填后恢复精确能力，开关可再关。
 
@@ -435,13 +435,13 @@ github:
 2. 配置与目标侧：`HE_TEMPLATE_SEPARATOR`、resolver 分块与快照冻结、向导提示字段；契约生成与迁移测试。
 3. 匹配层：统一按序块匹配（删除 digest 分叉）与退化语义；扩展 m10-02、m13-01、bugfix-skill-name-match 测试（三场景命中、篡改拒配、贴边、开关矩阵）。
 4. 总览：版本发现挪到 snapshot 后、归模板桶、`occurrences` 契约与投影；扩展 m11-03/m11-04 测试。
-5. 前端：收拢渲染与提示渲染；组件测试。
+5. 前端：已匹配版本渲染与未匹配计数渲染、提示渲染；组件测试。
 6. 文档与 Agent Note；全部门禁；实现 PR（标题含 `(#N)`）。
 
 ## 依赖与交付边界
 
 - 依赖：m13-01（body hash 身份与 golden 测试）、bugfix-73（成员级 `matchByName` 降级前提）、bugfix-84（有界重放机制），均已 done。
-- 交付：两层指纹 helper 与列迁移、分隔符配置、分块冻结、统一块匹配、回填管理入口、总览归桶与 `occurrences`、前端收拢与提示、文档与 Agent Note。
+- 交付：两层指纹 helper 与列迁移、分隔符配置、分块冻结、统一块匹配、回填管理入口、总览归桶与 `occurrences`、前端已匹配渲染与未匹配计数、文档与 Agent Note。
 - 本 issue 取代 #776 的两段式方案；#776 的处置（关闭或标记取代）由维护者决定，不在本 issue 交付范围内。
 - 不改归因运行时的 Skill 冻结与打包身份，不改 `targetRevision`、缓存键与报告内容身份，不改 knowledge 的关联（skill/agent 统一，knowledge 不动），不实现 payload 反向对齐回填，不自动开启任何成员开关。
 
@@ -463,7 +463,7 @@ pnpm verify:docs
 - 三场景 fixture 断言：单分隔符（多行实参）→ 全部块命中、session 关联数不再为 0；无分隔符 → 单块头尾锚定命中（语义同旧精确匹配，golden 不变量测试全绿）；多分隔符 → 块 1 枚举命中且顺序约束生效（中间块内容错位时拒配）。
 - 负例断言：篡改任一非跨行 → 对应块指纹不等 → 拒配；无分隔符成员 body 任意一行被改 → 单块不等 → 拒配。
 - 退化断言：贴边（首/末行为分隔行）、指纹缺失 → `matchByName` 开 → 名称命中，关 → 不参与关联；向导提示字段正确。
-- 总览 fixture 断言：flagged 成员版本行为一行 `(name, 模板 digest)` 且 `occurrences` 正确；单次版本收拢行正确；「覆盖版本」真实值；下拉全量。
+- 总览 fixture 断言：flagged 成员版本行为一行 `(name, 模板 digest)` 且 `occurrences` 正确；未匹配计数正确；「覆盖版本」真实值；下拉全量。
 - 回放与管理入口断言：存量根重放后 `body_fingerprints` 非空且 `definition_hash` 不变；`source_locator` 为 NULL 的根记 `MISSING_PAYLOAD_SOURCE` 跳过；按 root 限定的手动回填只重放请求的根。
 - 契约与流程：`contract:check`、`verify:flow`、`verify:flow --diff`、`verify:docs` 全绿。
 
@@ -473,7 +473,7 @@ pnpm verify:docs
 2. 分隔符经 `HE_TEMPLATE_SEPARATOR` 配置（secrets → `.env`）生效，轨迹侧不感知；修改分隔符不触发重放。
 3. 全部块命中才关联成立；任一块失败即拒配；篡改与错位内容无法通过（位置钉死 + 整段指纹）。
 4. 退化场景（贴边、指纹缺失、对齐失败）严格按 `matchByName` 分流；launch 提示可见且不自动改开关。
-5. 总览：flagged 成员归模板桶一行、`occurrences` 正确；单次版本收拢为「其他」行；「覆盖版本」真实值；下拉全量。
+5. 总览：flagged 成员归模板桶一行、`occurrences` 正确；未匹配版本并入单一计数；「覆盖版本」真实值；下拉全量。
 6. 轨迹侧 `body_fingerprints` 落库且重放回填存量；不落任何注入正文或实参文本。
 7. 契约与生成类型同步；架构文档与 05/06/07/08 双语更新并重录配对；Agent Note 回填 `adr`。
 

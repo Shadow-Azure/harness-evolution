@@ -51,7 +51,7 @@ Design discussion evolution (2026-12-03 ~ 12-05): the body-hash break → 10-lin
 - Trace parsing computes and persists a line-fingerprint prefix-sum list for every skill/agent injection into the new `agent_events.body_fingerprints` column.
 - Unified matching as ordered block matching with three rules: block 0 anchored at the trace start, middle blocks enumerated in order taking the earliest hit, the last block anchored at the trace end; **all blocks matching → association succeeds**; the unknown spans (separator lines + expanded arguments) are unbounded.
 - Legacy data compatibility: fingerprint lists cannot be derived from old hashes (one-way), so backfill runs via parser version bump + `replay_scope=all` global replay; sessions with unreachable/missing locators permanently fall back to name matching; historical run snapshots and report identities are not retrofitted.
-- Overview bucket key = `(name, digest)`: flagged members normalize aligned events' digest to the template digest into one bucket, failures keep the instance digest; version rows gain `occurrences`, and the frontend collapses rows by occurrence count.
+- Overview bucket key = `(name, digest)`: flagged members normalize aligned events' digest to the template digest into one bucket, failures keep the instance digest; version rows gain `occurrences`, and the frontend renders only matched versions, folding unmatched ones into a single count.
 - Documentation and design sections updated on both languages; the implementation PR adds an Agent Note (two-level algorithm parameters, doctrine boundary) and backfills `adr`.
 
 ## Design authority
@@ -60,7 +60,7 @@ Design discussion evolution (2026-12-03 ~ 12-05): the body-hash break → 10-lin
 - [05 §4.18 Overview and workspace session list (V2)](../../../plans/fullstack-design/05-api-design.md#418-总览与空间-session-列表v2): the target card version key and `byVersion` contract; this issue adds `occurrences` to version rows and changes the bucket key for flagged members.
 - [06 §7.5 V2 semantics](../../../plans/fullstack-design/06-database-design.md#75-v2-口径空间--触发点--潜在--归因三态): object presence, trigger points, and the three-state attribution semantics; this issue changes neither the states nor the semantics, only the identity source for Skill/Agent events.
 - [07 §5.12 Potential matching](../../../plans/fullstack-design/07-backend-implementation.md#512-潜在匹配serviceevolutionpotentialpy): where `PotentialMatcher` queries and filters revisions; block matching lands in the same single filter point.
-- [08 §6 Workspace overview page](../../../plans/fullstack-design/08-frontend-implementation.md#6-工作空间总览页pagesoverviewindexvuev2): the target analysis card's version distribution and filter; this issue adds the occurrences-based collapse rendering.
+- [08 §6 Workspace overview page](../../../plans/fullstack-design/08-frontend-implementation.md#6-工作空间总览页pagesoverviewindexvuev2): the target analysis card's version distribution and filter; this issue adds occurrences and unmatched-count rendering.
 - Agent Notes [attribution identity moves to normalized body hash and post-process anchors](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/implemented/architecture/2026-11-18-body-hash-attribution-post-process.md) and [member-level name-match switch](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/implemented/architecture/2026-11-27-member-name-match-switch.md): the content-derived identity doctrine and the `matchByName` semantics; prefix fingerprints extend the content-derived doctrine and name matching remains an explicit fallback.
 - This issue supersedes #776 (the two-segment prefix-fingerprint scheme converges into the unified block model, adding agents, multi-separator support, and a configurable separator); algorithm feasibility was verified by walking the real Skills `pr-review`, `pr-review-fix`, and a fictional multi-separator sample line by line with genuinely computed fingerprints. The implementation PR folds the semantics into sections 05/06/07/08 and `docs/architecture`.
 
@@ -368,9 +368,9 @@ The event's prefix fingerprint list (15 valid values):
 
 Same prototype (`plans/ui-prototype-v2/harness-evolution.html`), same demo identity and workspace (`?u=admin&ws=ws-harness`), 1440×900 viewport, light theme. Demo data is stubbed: a single-separator member report-writer with 5 versions (the template fingerprint seen 14 times, an instance fingerprint seen twice, and three single-occurrence versions).
 
-| Before (current prototype: 5 version rows listed individually, no ×count, no collapse) | After (this issue: ×count labels + single-occurrence rows collapsed into an "others" row + separator badge) |
+| Before (current prototype: 5 version rows listed individually, no ×count, no unmatched count) | After (this issue: matched versions only (×occ) + covered-version cell showing the unmatched count + separator badge) |
 | --- | --- |
-| [![Before: 5 version rows listed individually](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-card.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-card.png) | [![After: ×count labels and single-occurrence collapse](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-card.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-card.png) |
+| [![Before: 5 version rows listed individually](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-card.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-card.png) | [![After: matched versions listed one by one, unmatched folded into a single count](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-card.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-card.png) |
 
 Launch wizard step 1 gains a separator hint (separator detected → prefix-fingerprint association and the name-matching suggestion; absent before):
 
@@ -378,7 +378,7 @@ Launch wizard step 1 gains a separator hint (separator detected → prefix-finge
 | --- | --- |
 | [![Before: wizard without separator hint](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-wizard.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-wizard.png) | [![After: wizard with separator hint](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-wizard.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-wizard.png) |
 
-Prototype changes: the target analysis card renders with `occurrences` collapse (×count labels, an "others · N single-occurrence versions" aggregate row, the covered-version stat keeping the true value, the version dropdown staying full, and the footnote noting the collapsed count); launch wizard step 1 renders the hint for separator-bearing members. Screenshots were captured by `plans/ui-prototype-v2/evidence/unified-fingerprint/capture.mjs` (the script and screenshots ship with the implementation PR).
+Prototype changes: the target analysis card's version distribution renders matched versions only (aligned → template digest, labels carry `×occ`); unmatched instance fingerprints are not separate rows — they fold into a single unmatched count (the covered-version stat cell shows the matched count with an "unmatched N" sub-line, and the footnote notes the failed fingerprint alignment); launch wizard step 1 renders an info callout for separator-bearing members (icon + title + one-line description). Screenshots were captured by `plans/ui-prototype-v2/evidence/unified-fingerprint/capture.mjs` (the script and screenshots ship with the implementation PR).
 
 ## Implementation
 
@@ -409,9 +409,9 @@ Prototype changes: the target analysis card renders with `occurrences` collapse 
 - Degradation semantics: missing fingerprints (legacy data not yet backfilled), anchor gaps from empty blocks, or a failed alignment — members with `matchByName` enabled fall into the name-matching branch, disabled members drop out; the degradation reason lands in diagnostic fields.
 - Overview bucket key = `(name, digest)`: flagged members record aligned events as the template digest, failures keep the instance digest; the version row contract gains `occurrences` (the digest's event count).
 
-### Frontend: single-occurrence collapse
+### Frontend: version stats count matched versions only
 
-- `TargetDetailCard.vue` renders by `occurrences`: count>1 rows standalone with `×count`; count=1 rows merge into one "others · N single-occurrence versions" row (counts and bars merged, sorted last); the covered-version stat keeps the true value; the version filter dropdown stays complete. The wizard renders flagged-member hints from the contract fields.
+- `TargetDetailCard.vue` renders matched versions only in the version distribution (aligned → template digest, labels carry `×occ`); unmatched instance fingerprints are not separate rows — they fold into a single unmatched count (the covered-version stat cell shows the matched count with an "unmatched N" sub-line, and the footnote notes the failed fingerprint alignment); the version filter dropdown stays complete. The wizard renders flagged-member info callouts (icon + title + one-line description) from the contract fields.
 
 ### Contracts and documentation
 
@@ -425,7 +425,7 @@ Compatibility doctrine: no destructive migration of existing data; after the upg
 - `trajectory_payloads` is the only raw material for backfill and stores no bytes (only `content_hash` + `source_locator`, refetched by locator on read): `local_file` requires the original file to still exist (append-only transcripts that grow rebuild events from the new content and update the hash — an existing mechanism whose trigger surface `replay_scope=all` enlarges, an acceptable data refresh); `report_url`/`trajectory_api` require the remote to remain reachable; legacy rows with `source_locator IS NULL` are treated as unresolved on read and can never be backfilled (the #769 startup tick already did one idempotent pass), so those sessions only get the name fallback. Backfill is best-effort: `sync_runs` progress, `MISSING_PAYLOAD_SOURCE`, and waived counts are the observable non-backfillable rate.
 - Reprocessing of legacy data is a fully automatic global replay: the parser version bump moves every existing root into pending and `replay_scope=all` replays them in one pass; the parser computes fingerprint lists uniformly for every skill/agent injection regardless of evolution-target configuration, so one replay refills every session. After replay, the next launch / overview aggregation picks the lists up automatically; old runs whose frozen snapshots lack the block structure are treated as not flagged and are not retrofitted — gaining the capability requires a fresh launch.
 - Fingerprints cannot be derived from old `definition_hash` values (one-way) and can only be recomputed from the original body — payload reachability is therefore the sole prerequisite for backfill.
-- Overview and historical attribution links: `TargetContentResolver` always froze the full-template hash, so old attribution reports already carry the template digest as `object_version` and align naturally with the new template bucket; inside the backfill window, not-yet-backfilled events appear as single-occurrence instance digests collapsed into "others", and statistics drift into the template bucket as replay progresses — expected drift, called out in the release note.
+- Overview and historical attribution links: `TargetContentResolver` always froze the full-template hash, so old attribution reports already carry the template digest as `object_version` and align naturally with the new template bucket; inside the backfill window, not-yet-backfilled events count as unmatched (a single count), and statistics drift as replay progresses — expected drift, called out in the release note.
 - Contracts and schema: only a nullable JSON column and default-valued response fields are added — additive for old web builds and old API consumers; the migration reuses the existing nullable-column pattern and rewrites no historical rows.
 - Upgrade sequence: alembic migration (nullable, short) → deploy the new code (parser bump + `replay_scope=all`) → replay backfills in batches while monitoring progress and missing counts. The guarantee inside the backfill window is that no wrong association can appear — only misses or the name fallback; workspaces that need legacy sessions covered immediately can enable `matchByName` and turn it back off once backfill restores precise capability.
 
@@ -435,13 +435,13 @@ Compatibility doctrine: no destructive migration of existing data; after the upg
 2. Configuration and target side: `HE_TEMPLATE_SEPARATOR`, resolver blocking and snapshot freezing, wizard preview hint fields; contract generation and migration tests.
 3. Matching layer: unified ordered block matching (dropping the digest fork) and degradation semantics; extend m10-02, m13-01, bugfix-skill-name-match tests (three-scenario hits, tamper rejection, edge cases, switch on/off matrix).
 4. Overview: version discovery after snapshot, template-digest folding, `occurrences` contract and projection; extend m11-03/m11-04 tests.
-5. Frontend: collapse rendering and hint rendering; component tests.
+5. Frontend: matched-version rendering and unmatched-count rendering; component tests.
 6. Documentation and Agent Note; run all gates; open the implementation PR (title contains `(#N)`).
 
 ## Dependencies and boundary
 
 - Dependencies: m13-01 (body-hash identity and golden tests), bugfix-73 (the member-level `matchByName` degradation prerequisite), bugfix-84 (bounded replay mechanism) — all done.
-- Delivers: the two-level fingerprint helper and column migration, separator configuration, blocking and snapshot freezing, unified block matching, the backfill management entry, overview folding and `occurrences`, frontend collapse and hints, documentation and the Agent Note.
+- Delivers: the two-level fingerprint helper and column migration, separator configuration, blocking and snapshot freezing, unified block matching, the backfill management entry, overview folding and `occurrences`, frontend matched-version rendering and unmatched count, documentation and the Agent Note.
 - This issue supersedes the two-segment scheme of #776; disposing of #776 (closing or marking superseded) is the maintainer's call and is not part of this issue's delivery.
 - Does not touch the attribution runtime's Skill freezing and packaging identity, `targetRevision`, cache keys, or report content identity; does not touch knowledge association (this issue unifies skill/agent only); does not implement payload re-alignment backfill; does not flip any member switch automatically.
 
@@ -463,7 +463,7 @@ pnpm verify:docs
 - Three-scenario fixture assertions: single separator (multi-line arguments) → all blocks hit and session association is no longer zero; no separator → the single block hits with head+tail anchors (semantics of the old exact match, golden invariant tests green); multi-separator → block 1 enumerates to its true position and the ordering constraint rejects misaligned content.
 - Negative assertions: tampering any non-span line → the corresponding block fingerprint differs → rejected; changing any line of a no-separator member's body → the single block differs → rejected.
 - Degradation assertions: edge separators, missing fingerprints → `matchByName` on → name hit, off → drops out of association; wizard hint fields correct.
-- Overview fixture assertions: the flagged member's version row is a single `(name, template digest)` with correct `occurrences`; single-occurrence versions collapse into the "others" row; the covered-version stat shows the true value; the dropdown stays complete.
+- Overview fixture assertions: the flagged member's version row is a single `(name, template digest)` with correct `occurrences`; the unmatched count is correct; the covered-version stat shows the true value; the dropdown stays complete.
 - Replay and management entry assertions: existing roots finish replay with non-empty `body_fingerprints` and unchanged `definition_hash`; roots with `source_locator IS NULL` record `MISSING_PAYLOAD_SOURCE` and are skipped; a root-limited manual backfill replays only the requested roots.
 - Contracts and flow: `contract:check`, `verify:flow`, `verify:flow --diff`, `verify:docs` all green.
 
@@ -473,7 +473,7 @@ pnpm verify:docs
 2. The separator takes effect via `HE_TEMPLATE_SEPARATOR` (secrets → `.env`) with the trace side unaware; changing the separator triggers no replay.
 3. Association requires every block to hit; any block failure rejects; tampered and misaligned content cannot pass (positions pinned + whole-segment fingerprints).
 4. Degenerate cases (edge separators, missing fingerprints, failed alignment) split strictly on the `matchByName` switch; the launch hint is visible and never flips switches automatically.
-5. Overview: the flagged member's bucket is a single `(name, template digest)` row with correct `occurrences`; single-occurrence versions collapse into the "others" row; the covered-version stat shows the true value; the dropdown stays complete.
+5. Overview: the flagged member's bucket is a single `(name, template digest)` row with correct `occurrences`; unmatched versions fold into a single count; the covered-version stat shows the true value; the dropdown stays complete.
 6. Trace-side `body_fingerprints` persists and replay backfills existing data; no injected body or argument text is ever stored.
 7. Contracts and generated types sync; architecture docs and sections 05/06/07/08 update in both languages with re-recorded pairing; the Agent Note backfills `adr`.
 
