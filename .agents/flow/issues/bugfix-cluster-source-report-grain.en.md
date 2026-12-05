@@ -63,6 +63,7 @@ Production `StepAttribution.vue` sets only `max-width: 320px` and `vertical-alig
 - [08 §10.3 step 5 clusters and severity](../../../plans/fullstack-design/08-frontend-implementation.md): report-first source table and the bad-case column.
 - [06 §5.4/§5.10 cluster ↔ attribution detail](../../../plans/fullstack-design/06-database-design.md): a cluster member is an attribution report.
 - [Agent Note: project cluster source rows from attribution reports](https://github.com/Shadow-Azure/harness-evolution/blob/main/.agents/notes/implemented/bug-fix/2026-12-05-cluster-source-attribution-reports.md): the existing step-5/6 report-row implementation and fallback boundary.
+- [08 §10.1 attribution deep links](../../../plans/fullstack-design/08-frontend-implementation.md): deep-link targets for the reported bad case and report ID.
 - V2 prototype `plans/ui-prototype-v2/harness-evolution.html`, functions `evStepAttr()` and `evClusterReportTable()`.
 
 ## Implementation
@@ -103,8 +104,8 @@ Before / after (same run `EV-20261118-07`, same 1500×837 viewport, same scroll 
 ## Verification
 
 ```sh
-# Prototype after (evidence in this PR)
-# open plans/ui-prototype-v2/harness-evolution.html?u=admin&page=evo&ws=ws-harness&step=3#/run/EV-20261118-07 at 1500×837
+# Prototype after (evidence in this issue)
+# open plans/ui-prototype-v2/harness-evolution.html?u=admin&page=evo&ws=ws-harness&step=3#/run/EV-20261118-07 at 1500x837
 # first row tr height should be about 54px; first column should be an attribution report ID
 
 # After the production fix

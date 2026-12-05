@@ -104,13 +104,13 @@ github:
 ## 独立验证
 
 ```sh
-# 原型 after（本 PR 的证据图）
-# 浏览器打开 plans/ui-prototype-v2/harness-evolution.html?u=admin&page=evo&ws=ws-harness&step=3#/run/EV-20261118-07
-# 同视口 1500×837，表格首行 tr 高度应约 54px，首列为归因报告 ID
+# Prototype after (evidence in this issue)
+# open plans/ui-prototype-v2/harness-evolution.html?u=admin&page=evo&ws=ws-harness&step=3#/run/EV-20261118-07 at 1500x837
+# first row tr height should be about 54px; first column should be an attribution report ID
 
-# 生产修复后
-# 打开 run 01M9297ZSHMEHCKZR4WB0AEXG7 第 4 步，同视口
-# 该行 tr 高度应不超过两行 + 展开按钮；首列为归因报告 ID
+# After the production fix
+# open run 01M9297ZSHMEHCKZR4WB0AEXG7 step 4 at the same viewport
+# that row should be at most two lines plus an expand button; first column should be the report ID
 ```
 
 - 原型当前：6 条报告行，`tr` 高度 54px；首列 `AR-0901-002` 等报告 ID；第五列 `上报 bad case`。
