@@ -406,7 +406,7 @@ Prototype changes: the target analysis card's version distribution renders match
   - Middle block k: enumerate i within `[cursor, L′ − remaining]`, take the earliest i with `range_T(i, i+cₖ) == fpₖ`, advance `cursor = i + cₖ`;
   - Last block tail anchor: `i = L′ − cₙ` (unique candidate), `range_T(i, L′) == fpₙ`;
   - All blocks hit → association succeeds; any block missing → the event does not associate.
-- Degradation semantics: missing fingerprints (legacy data not yet backfilled), anchor gaps from empty blocks, or a failed alignment — members with `matchByName` enabled fall into the name-matching branch, disabled members drop out; the degradation reason lands in diagnostic fields.
+- Degradation semantics: missing fingerprints (legacy data not yet backfilled), anchor gaps from empty blocks, or a failed alignment — members with `matchByName` enabled fall into the name-matching branch, disabled members drop out; the degradation reason stays observable in recorded run fields.
 - Overview bucket key = `(name, digest)`: flagged members record aligned events as the template digest, failures keep the instance digest; the version row contract gains `occurrences` (the digest's event count).
 
 ### Frontend: version stats count matched versions only
