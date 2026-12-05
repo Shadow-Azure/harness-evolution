@@ -828,6 +828,7 @@ erDiagram
 | `order_state` | `VARCHAR(16)` | NOT NULL | `comparable` / `unknown`；只描述触发点先后是否可比 |
 | `included` | BOOLEAN | NOT NULL | 是否命中策略 |
 | `included_reason` | `VARCHAR(16)` | NOT NULL | `self_report` / `after_object` / `both` / `policy_excluded` / `order_unknown` |
+| `attribution_failure` | JSON | NULL | 单个 included case 的 durable 归因失败标注；成功 case 与历史行为 NULL。camelCase：单成员用 `memberId`，联合归因用 `memberIds` + `members[]`；不新增报告行（迁移 0045，形状见下） |
 | `probe_id` | `VARCHAR(64)` | NULL FK → `probe_reports.probe_id` | 本次 run 关联的归因明细；API 映射为 `attributionId` |
 | `is_cached` | BOOLEAN | NOT NULL DEFAULT false | 本次是否走缓存 |
 | `created_at` | `DATETIME` | NOT NULL | — |
@@ -837,6 +838,9 @@ erDiagram
 - **Session 关联结果不单独建表**：关联 Session = 候选的 `DISTINCT session_id`；跳过的 Session 没有候选行，只进 `run.stats` 与步骤 payload。向导第 2 步与运行详情第 2 步都按同一推导查询。
 - **候选不存簇列**：簇成员是归因明细，「候选属于哪个簇」由 `candidate.probe_id → probe_cluster_probes.probe_cluster_id` 推导，避免两处冗余与不一致。
 - 候选行随 run 清理（`clean-runs` 级联）。
+- **失败标注形状**：`attribution_failure` 是 camelCase JSON。单成员失败写 `badCaseId`、`memberId`、`objectName`、`reason`、`errorType`、`detail`、`attempt`、`jobId`、`startedAt`、`finishedAt`、`durationMs`，`memberIds` 同时带该成员，`members` 为空；同一 case 的联合归因失败置 `memberId=null`，用 `memberIds[]` 与 `members[{memberId, objectName}]` 列出全部失败成员，保留最近一次尝试的 `detail`/时间，不伪造联合报告或 findings。`reason` 是封闭集合 `timeout` / `provider_error` / `report_invalid` / `evidence_unavailable` / `unknown`；多条失败原因不一致时存 `unknown`。`detail` 只存脱敏摘要（≤200 字符），不含堆栈、Prompt 或 Session 正文。
+- **失败标注语义**：标注只表示该 case 的归因尝试失败，不是报告：失败 case 没有 `probe_reports` 行，成功报告与历史行不变。读取侧在候选无报告且该列非空时生成第 4 步失败行；`stats.failed` 按 `included` 且该列非空的 distinct `bad_case_id` 计数。重试成功写报告后清空该列；历史行与旧 blocked run 没有该列值时按无失败读取。
+- **迁移与兼容**：`0045` 在 `evolution_run_candidates` 增加可空 `attribution_failure` JSON（SQLite batch / MySQL 直接加列，均按存在性守卫），不回填历史行；downgrade 只删列，成功与历史候选不受影响。
 
 ### 5.10 簇成员：复用 `probe_cluster_probes`，不另建表
 
@@ -1034,6 +1038,7 @@ V2 原位演进五张既有表、新增四张表，判断标准是**粒度（gra
 
 - `0021` 落地归因引擎需要的 run 快照列与 revision 宽度：补 `evolution_runs.potential_policy / cache_enabled / attribution_engine`（旧 run 取 `NULL / false / legacy-probe-import`），并把 `probe_reports.object_version` 从 64 扩到 96，使 `digest:<sha256>` 的 71 字符 identity 可直接落库；两步都按存在性守卫，可重复执行。
 - `0023a–0031` 是对象绑定归因的主线增量：`0023a` 建 Skill revision/绑定/run 快照，`0024a` 建影子评测与质量决策，`0025a` 补任务取消/重试租约，`0026a` 对齐 `bad_cases.trigger_line` 的兼容 revision，`0027` 建空间 Skill 包与默认绑定，`0028/0028a` 对齐 target revision 并补 V2 报告/执行清单字段，`0029` 补对象绑定、可恢复分析意图与报告溯源，`0030` 保存绑定批次的终态错误，`0031` 把旧分支 stamp 收敛到生产 schema。每个 revision 都按存在性判定，允许旧库从任一已发布 stamp 重入。
+- `0045` 为 `evolution_run_candidates` 增加可空 `attribution_failure` JSON，记录成员级归因的 per-case 失败标注（§5.9）；双方言按存在性守卫加列，不回填历史行，downgrade 只删列。
 
 - **幂等**：可重复执行（`WHERE NOT EXISTS` + 回填只看 NULL），SQLite 测试库与 MySQL 生产库都能二次跑。
 - **回滚**：删除新增列和外键，恢复 `bad_case_analysis` 的 `UNIQUE(bad_case_id)`。降级**有损**：一 case 多归因时只保留 `updated_at` 最新的一行，其余关联直接删除且不生成导出文件；`attribute_type` 的 NULL 会折成 `nonissue`。实际生产回滚以「回退应用版本 + 保留新结构」为主。

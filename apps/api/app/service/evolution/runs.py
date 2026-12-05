@@ -129,6 +129,7 @@ class EvolutionRunStats(IdentityModel):
     bad_cases: int = 0
     potential: int = 0
     attributed: int = 0
+    failed: int = 0
     reused: int = 0
     clusters: int = 0
     by_category: EvolutionRunAttributeStats
@@ -319,6 +320,7 @@ def _stats(summary: EvolutionRunSummaryRecord) -> EvolutionRunStats:
             bad_cases=bad_cases,
             potential=potential,
             attributed=potential,
+            failed=0,
             clusters=summary.cluster_count,
             by_category=category,
         )
@@ -328,6 +330,7 @@ def _stats(summary: EvolutionRunSummaryRecord) -> EvolutionRunStats:
         bad_cases=_non_negative_int(raw.get("badCases")),
         potential=_non_negative_int(raw.get("potential")),
         attributed=_non_negative_int(raw.get("attributed")) or used_probes,
+        failed=_non_negative_int(raw.get("failed")),
         reused=_non_negative_int(raw.get("reused")),
         clusters=summary.cluster_count,
         by_category=category,

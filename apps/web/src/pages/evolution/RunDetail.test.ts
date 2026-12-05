@@ -97,6 +97,7 @@ function run(overrides: Partial<EvolutionRunCard> = {}): EvolutionRunCard {
       attributed: 16,
       reused: 9,
       clusters: 2,
+      failed: 0,
       byCategory: {
         flow: 0,
         context: 0,
@@ -173,6 +174,7 @@ const attributionStep = {
       reports: 28,
       memberReports: 16,
       multiMemberCases: 0,
+      failed: 0,
     },
     rows: attributionRows,
   },
@@ -1254,6 +1256,7 @@ describe("evolution run detail page", () => {
                 attributed: 16,
                 reused: 9,
                 clusters: 1,
+                failed: 0,
                 byCategory: {
                   flow: 0,
                   context: 0,
@@ -1339,6 +1342,7 @@ describe("evolution run detail page", () => {
             reports: count,
             memberReports: count,
             multiMemberCases: 0,
+            failed: 0,
           },
           rows: attributionRows.slice(0, count).map((row, index) => ({
             ...row, category: index < 2 ? null : "flow", source: "fresh",
@@ -1363,7 +1367,7 @@ describe("evolution run detail page", () => {
     expect(wrapper.get(".type-inconclusive").text()).toBe("证据不足");
     expect(info.text()).toContain("非该对象 1");
     expect(info.text()).toContain("＝ 归因 2 · 报告 4 · 复用缓存 0 · 本次新增 2");
-    expect(wrapper.get(".wz-stats").text()).toContain("8潜在 bad case4归因报告0多成员 case4已出报告");
+    expect(wrapper.get(".wz-stats").text()).toContain("8潜在 bad case4归因报告0多成员 case0联合归因0多对象 case0未归因到成员4已出报告");
     expect(wrapper.findAll("tbody tr")).toHaveLength(4);
   });
 
@@ -1397,6 +1401,7 @@ describe("evolution run detail page", () => {
               reports: 2,
               memberReports: 2,
               multiMemberCases: 1,
+              failed: 0,
             },
             rows: [
               {
@@ -1716,6 +1721,7 @@ describe("evolution run detail page", () => {
                 attributed: 3,
                 reused: 0,
                 clusters: 0,
+                failed: 0,
                 byCategory: { model: 0, prompt: 0, error: 2, flow: 0, context: 0 },
               },
             }),
@@ -1743,6 +1749,7 @@ describe("evolution run detail page", () => {
               reports: 3,
               memberReports: 0,
               multiMemberCases: 0,
+              failed: 0,
             },
             rows: [
               {

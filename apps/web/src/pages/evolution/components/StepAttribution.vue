@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type {
+  AttributionCaseFailure,
   AttributionJobView,
   ReviewWrite,
   EvolutionRunCard,
@@ -17,6 +18,13 @@ import { queryKeys } from "../../../api/queryKeys";
 import { formatApiError } from "../../../app/apiError";
 import { useAttributionJobs } from "../../../composables/useAttributionJobs";
 import { attributionCategory } from "../../../utils/attributionCategory";
+import {
+  attributionFailureDetail,
+  attributionFailureDuration,
+  attributionFailureMemberNames,
+  attributionFailureReasonLabel,
+  attributionFailureTime,
+} from "../../../utils/attributionFailure";
 import { badCaseDeepLink } from "../../../utils/badCaseId";
 import { runTargets } from "../runDetail";
 
@@ -78,9 +86,82 @@ const targetLabel = computed(
   () => `${evolutionObjectLabel.value}@${props.run.target.version}`,
 );
 const reportRows = computed(
-  () => props.step.payload.rows.filter((row) => row.attributionId !== ""),
+  () =>
+    props.step.payload.rows.filter(
+      (row) => row.attributionId !== null && row.attributionId !== "",
+    ),
 );
 const reportCount = computed(() => reportRows.value.length);
+const failedCases = computed<AttributionCaseFailure[]>(
+  () => summary.value.failedCases ?? [],
+);
+const failedRowCount = computed(
+  () => props.step.payload.rows.filter((row) => isFailedRow(row)).length,
+);
+const failedCount = computed(() =>
+  Math.max(
+    summary.value.failed ?? 0,
+    failedCases.value.length,
+    failedRowCount.value,
+  ),
+);
+const canRetryFailedCases = computed(
+  () =>
+    failedCount.value > 0 &&
+    latestJob.value !== null &&
+    canWrite.value &&
+    props.step.status === "active" &&
+    latestJob.value.status !== "queued" &&
+    latestJob.value.status !== "running",
+);
+
+function isFailedRow(row: StepAttributionRow): boolean {
+  return row.source === "failed" || row.conclusion === "failed";
+}
+
+function failureMemberLabel(row: StepAttributionRow): string {
+  return attributionFailureMemberNames(
+    row.failure,
+    row.memberName ?? row.objectName ?? row.caseObjectName,
+  ).join(" · ");
+}
+
+function failureTimeRange(failure: AttributionCaseFailure | null | undefined): string {
+  return `${attributionFailureTime(failure?.startedAt)} → ${attributionFailureTime(
+    failure?.finishedAt,
+  )}（${attributionFailureDuration(failure?.durationMs ?? 0)}）`;
+}
+
+const jointRows = computed(() => props.step.payload.rows.filter((row) => row.joint));
+const jointCaseCount = computed(
+  () => summary.value.jointCases || jointRows.value.length,
+);
+const multiObjectCaseCount = computed(
+  () =>
+    summary.value.multiObjectCases ||
+    jointRows.value.filter((row) => (row.findings?.length ?? 0) > 1).length,
+);
+const unattributedCaseCount = computed(
+  () =>
+    summary.value.unattributedCases ||
+    jointRows.value.filter((row) => row.outcome === "unattributed").length,
+);
+
+function findingLabel(finding: NonNullable<StepAttributionRow["findings"]>[number]): string {
+  return finding.memberName || finding.objectName;
+}
+
+function findingRoleLabel(finding: NonNullable<StepAttributionRow["findings"]>[number]): string {
+  if (finding.role === "primary") return "主因";
+  if (finding.role === "contributing") return "次因";
+  return "非目标";
+}
+
+function jointClusteredCount(row: StepAttributionRow): number {
+  return (row.findings ?? []).filter(
+    (finding) => finding.memberId && finding.conclusion === "attributed",
+  ).length;
+}
 
 /** One bad case with every member report that points at it, in row order. */
 interface AttributionCaseGroup {
@@ -102,15 +183,24 @@ const caseGroups = computed<AttributionCaseGroup[]>(() => {
   }
   return groups;
 });
-/** The frozen review revision is the first row of each case group. */
+/** The frozen review revision is the first report row of each case group. */
 const frozenRevisionByCase = computed(() => {
   const revisions = new Map<string, string>();
   for (const group of caseGroups.value) {
-    const revision = group.rows[0]?.reportRevision;
+    const revision = group.rows.find((row) => row.reportRevision)?.reportRevision;
     if (revision) revisions.set(group.badCaseId, revision);
   }
   return revisions;
 });
+
+/** Count only real reports; a failed member row is not a report. */
+function groupReportCount(group: AttributionCaseGroup): number {
+  return group.rows.filter((row) => Boolean(row.attributionId)).length;
+}
+
+function groupFailureCount(group: AttributionCaseGroup): number {
+  return group.rows.filter((row) => isFailedRow(row)).length;
+}
 
 /** Only the frozen row can restore a case; secondary reports follow the case. */
 function canRestoreRow(row: StepAttributionRow): boolean {
@@ -131,7 +221,9 @@ const objectLevelTotal = computed(
 const objectLevelAttributed = computed(
   () =>
     summary.value.objectLevelAttributed ||
-    objectLevelRows.value.filter((row) => row.attributionId !== "").length,
+    objectLevelRows.value.filter(
+      (row) => row.attributionId !== null && row.attributionId !== "",
+    ).length,
 );
 const objectLevelSkippedTotal = computed(() =>
   Math.max(0, objectLevelTotal.value - objectLevelAttributed.value),
@@ -149,6 +241,7 @@ interface AttributionMemberBucket {
   key: string;
   label: string;
   objectLevel: boolean;
+  unattributed?: boolean;
   reports: number;
   candidates: number;
 }
@@ -157,8 +250,26 @@ const memberDistribution = computed<AttributionMemberBucket[]>(() => {
   const reportCounts = new Map<string, number>();
   const candidateCases = new Map<string, Set<string>>();
   const objectLevelCases = new Set<string>();
+  const unattributedCases = new Set<string>();
   let objectLevelReports = 0;
   for (const row of props.step.payload.rows) {
+    if (row.joint) {
+      const findings = row.findings ?? [];
+      if (!findings.length) {
+        unattributedCases.add(row.badCaseId);
+        continue;
+      }
+      for (const finding of findings) {
+        const name = finding.memberName || finding.objectName;
+        const cases = candidateCases.get(name) ?? new Set<string>();
+        cases.add(row.badCaseId);
+        candidateCases.set(name, cases);
+        if (finding.memberId && finding.conclusion === "attributed") {
+          reportCounts.set(name, (reportCounts.get(name) ?? 0) + 1);
+        }
+      }
+      continue;
+    }
     if (row.objectLevel) {
       objectLevelCases.add(row.badCaseId);
       if (row.attributionId) objectLevelReports += 1;
@@ -199,6 +310,16 @@ const memberDistribution = computed<AttributionMemberBucket[]>(() => {
       objectLevel: true,
       reports: objectLevelReports,
       candidates: objectLevelCases.size,
+    });
+  }
+  if (unattributedCases.size > 0) {
+    buckets.push({
+      key: "unattributed",
+      label: "未归因到成员",
+      objectLevel: false,
+      unattributed: true,
+      reports: 0,
+      candidates: unattributedCases.size,
     });
   }
   return buckets;
@@ -281,12 +402,11 @@ function evidenceSkipReasonLabel(reason: string): string {
   return labels[reason] ?? "取证不可用";
 }
 
-function categoryLabel({
-  category,
-  conclusion,
-  objectLevel,
-  source,
-}: StepAttributionRow): string {
+function categoryLabel(row: StepAttributionRow): string {
+  const { category, conclusion, objectLevel, source, failure } = row;
+  if (source === "failed" || conclusion === "failed") {
+    return `归因失败 · ${attributionFailureReasonLabel(failure?.reason)}`;
+  }
   if (objectLevel) {
     if (source === "skipped") return "对象级 · 未归因";
     if (conclusion === "inconclusive") return "对象级 · 证据不足";
@@ -299,12 +419,9 @@ function categoryLabel({
   return attributionCategory(category);
 }
 
-function categoryClass({
-  category,
-  conclusion,
-  objectLevel,
-  source,
-}: StepAttributionRow): string {
+function categoryClass(row: StepAttributionRow): string {
+  const { category, conclusion, objectLevel, source } = row;
+  if (source === "failed" || conclusion === "failed") return "type-failed";
   if (objectLevel) return "type-object-level";
   if (source === "skipped") return "type-skipped";
   if (conclusion === "inconclusive") return "type-inconclusive";
@@ -315,6 +432,7 @@ function categoryClass({
 function sourceLabel(source: StepAttributionRow["source"]): string {
   if (source === "cached") return "缓存";
   if (source === "skipped") return "跳过";
+  if (source === "failed") return "失败";
   return "新增";
 }
 
@@ -348,6 +466,18 @@ async function retryJob(jobId: string): Promise<void> {
   operationError.value = "";
   try {
     await attributionJobs.retry.mutateAsync(jobId);
+    await Promise.all([
+      query.invalidateQueries({
+        queryKey: queryKeys.evolutionRun(props.wid, props.run.runId),
+      }),
+      query.invalidateQueries({
+        queryKey: queryKeys.evolutionRunStep(
+          props.wid,
+          props.run.runId,
+          "attribution",
+        ),
+      }),
+    ]);
     ElMessage.success("归因任务已重新排队");
   } catch (error) {
     operationError.value = formatApiError(error, "重试归因任务失败").message;
@@ -380,7 +510,7 @@ async function cancelJob(jobId: string): Promise<void> {
             :key="member.name"
             class="member-chip"
           >{{ member.name }}</span>
-          · {{ run.target.version }} · Skill {{ skillLabel }}
+          · {{ run.target.version }} · 联合归因 {{ jointCaseCount }} 条 · Skill {{ skillLabel }}
         </template>
         <template v-else>
           每条结论只作用于 {{ targetLabel }}
@@ -397,6 +527,18 @@ async function cancelJob(jobId: string): Promise<void> {
         class="st"
         title="产出一份以上成员报告的 case 数。"
       ><b>{{ summary.multiMemberCases }}</b><span>多成员 case</span></span>
+      <span
+        class="st"
+        title="按 case 做整对象联合归因的条数。"
+      ><b>{{ jointCaseCount }}</b><span>联合归因</span></span>
+      <span
+        class="st"
+        title="联合归因中落到两个及以上成员的 case 数。"
+      ><b>{{ multiObjectCaseCount }}</b><span>多对象 case</span></span>
+      <span
+        class="st"
+        title="联合分析后证据无法归因到任何成员的 case 数；不进入聚类。"
+      ><b>{{ unattributedCaseCount }}</b><span>未归因到成员</span></span>
       <span class="st accent"><b>{{ reportCount }}</b><span>已出报告</span></span>
       <span
         class="st"
@@ -410,10 +552,43 @@ async function cancelJob(jobId: string): Promise<void> {
       <span class="st"><b>{{ summary.fresh }}</b><span>本次新增</span></span>
       <span class="st"><b>{{ summary.nonTarget }}</b><span>非该对象问题</span></span>
       <span
+        class="st"
+        :class="{ 'attr-failed': failedCount > 0 }"
+        data-testid="attribution-failed-count"
+        title="本次有 durable 失败标注的 case 数；失败 case 不写伪造报告，也不进入聚类。"
+      ><b>{{ failedCount }}</b><span>归因失败</span></span>
+      <span
         v-if="evidenceUnavailableSkipped"
         class="st warn"
         data-testid="attribution-skipped-count"
       ><b>{{ evidenceUnavailableSkipped }}</b><span>跳过 · 取证不可用</span></span>
+    </div>
+    <div
+      v-if="failedCount > 0"
+      class="skip-banner failure-banner"
+      data-testid="attribution-failure-banner"
+      role="status"
+    >
+      <span
+        class="skip-mark"
+        aria-hidden="true"
+      >!</span>
+      <div class="skip-copy">
+        <b>归因部分失败</b>
+        <p>
+          <span class="skip-line">本次有 {{ failedCount }} 个 bad case 归因失败；已保留其余 {{ reportCount }} 份报告并继续聚类，运行不会阻塞。</span>
+          <span class="skip-line">失败 case 不写伪造报告、不进入聚类；重试只补失败 case，已成功的报告不会重跑。</span>
+        </p>
+      </div>
+      <button
+        v-if="canRetryFailedCases && latestJob"
+        type="button"
+        class="btn primary failure-retry"
+        :disabled="mutating"
+        @click="retryJob(latestJob.jobId)"
+      >
+        重试失败 case
+      </button>
     </div>
     <div
       v-if="evidenceSkipped"
@@ -638,8 +813,11 @@ async function cancelJob(jobId: string): Promise<void> {
           >
             <tr
               v-for="(row, rowIndex) in group.rows"
-              :key="row.badCaseId + row.attributionId"
-              :class="{ 'multi-report-row': group.rows.length > 1 }"
+              :key="`${row.badCaseId}:${rowIndex}`"
+              :class="{
+                'multi-report-row': group.rows.length > 1,
+                'attr-failure-row': isFailedRow(row),
+              }"
             >
               <td
                 v-if="rowIndex === 0"
@@ -660,14 +838,43 @@ async function cancelJob(jobId: string): Promise<void> {
                   class="case-object-note"
                 >case 对象：{{ row.caseObjectName }}</span>
                 <span
-                  v-if="group.rows.length > 1"
+                  v-if="groupReportCount(group) > 1"
                   class="member-report-badge"
-                >{{ group.rows.length }} 份成员报告</span>
+                >{{ groupReportCount(group) }} 份成员报告</span>
+                <span
+                  v-if="groupFailureCount(group) > 0"
+                  class="member-report-badge is-failed"
+                >{{ groupFailureCount(group) }} 个成员归因失败</span>
               </td>
               <td class="evo-member">
                 <span class="evo-object">{{ evolutionObjectLabel }}</span> ·
+                <template v-if="isFailedRow(row)">
+                  <span
+                    v-if="row.objectLevel"
+                    class="object-level-chip is-failed"
+                  >对象级 · 归因失败</span>
+                  <template v-else>
+                    <span
+                      v-for="memberName in attributionFailureMemberNames(
+                        row.failure,
+                        row.memberName,
+                      )"
+                      :key="memberName"
+                      class="member-chip is-failed"
+                    >{{ memberName }}</span>
+                  </template>
+                  <span
+                    class="failure-badge"
+                    data-testid="attribution-failure-badge"
+                  >归因失败</span>
+                </template>
                 <span
-                  v-if="row.objectLevel"
+                  v-else-if="row.joint"
+                  class="joint-chip"
+                  data-testid="attribution-joint-chip"
+                >{{ (row.findings?.length ?? 0) ? `联合归因 · ${row.findings?.length} 个对象` : "未归因到成员" }}</span>
+                <span
+                  v-else-if="row.objectLevel"
                   class="object-level-chip"
                 >对象级 · {{ row.attributionId ? "已归因" : "未归因" }}</span>
                 <span
@@ -705,23 +912,115 @@ async function cancelJob(jobId: string): Promise<void> {
                 >{{ categoryLabel(row) }}</span>
               </td>
               <td class="desc">
-                {{ row.description }}
+                <details
+                  v-if="isFailedRow(row)"
+                  class="attr-failure"
+                  data-testid="attribution-failure-details"
+                >
+                  <summary>
+                    <span class="failure-reason">{{ attributionFailureReasonLabel(row.failure?.reason) }}</span>
+                    <span
+                      class="caret"
+                      aria-hidden="true"
+                    >▾</span>
+                  </summary>
+                  <div class="attr-failure-detail">
+                    <div>
+                      <b>成员</b>
+                      <span class="v">{{ failureMemberLabel(row) }}</span>
+                    </div>
+                    <div>
+                      <b>错误类型</b>
+                      <span class="v"><code>{{ row.failure?.errorType || "—" }}</code></span>
+                    </div>
+                    <div>
+                      <b>脱敏 detail</b>
+                      <span class="v">{{ attributionFailureDetail(row.failure) }}</span>
+                    </div>
+                    <div>
+                      <b>尝试次数</b>
+                      <span class="v">第 {{ row.failure?.attempt ?? 1 }} 次</span>
+                    </div>
+                    <div>
+                      <b>起止时间</b>
+                      <span class="v mono">{{ failureTimeRange(row.failure) }}</span>
+                    </div>
+                    <div>
+                      <b>Job</b>
+                      <span class="v"><code>{{ row.failure?.jobId || "—" }}</code></span>
+                    </div>
+                    <div class="sanitized">
+                      只展示脱敏摘要，不含异常堆栈 / Prompt / Session 正文。
+                    </div>
+                  </div>
+                </details>
+                <template v-else-if="row.joint">
+                  <div>{{ row.caseSummary || row.description }}</div>
+                  <details
+                    v-if="row.findings?.length"
+                    class="joint-findings"
+                    data-testid="attribution-joint-findings"
+                  >
+                    <summary>逐对象结论（{{ row.findings.length }}）</summary>
+                    <ul>
+                      <li
+                        v-for="finding in row.findings"
+                        :key="finding.memberId || finding.objectName"
+                        class="joint-finding"
+                      >
+                        <span
+                          class="finding-role"
+                          :class="`is-${finding.role}`"
+                        >{{ findingRoleLabel(finding) }}</span>
+                        <b>{{ findingLabel(finding) }}</b>
+                        <span class="finding-category">{{ finding.category ?? finding.conclusion }}</span>
+                        <p class="finding-problem">
+                          {{ finding.problem }}
+                        </p>
+                        <p class="finding-analysis">
+                          {{ finding.analysis }}
+                        </p>
+                        <p
+                          v-if="finding.evidence?.length"
+                          class="finding-evidence"
+                        >
+                          证据：{{ finding.evidence?.join("；") }}
+                        </p>
+                      </li>
+                    </ul>
+                  </details>
+                  <p
+                    v-else
+                    class="joint-unattributed"
+                  >
+                    未归因到成员：{{ row.caseSummary || "证据不足以定位成员" }}
+                  </p>
+                </template>
+                <template v-else>
+                  {{ row.description }}
+                </template>
               </td>
               <td>
                 <span
                   class="source-chip"
                   :class="row.source"
-                >{{ row.objectLevel ? "对象级" : sourceLabel(row.source) }}</span>
+                >{{ isFailedRow(row) ? "失败" : row.objectLevel ? "对象级" : sourceLabel(row.source) }}</span>
               </td>
               <td class="mono">
                 {{ confidenceLabel(row.confidence) }}
               </td>
               <td class="membership">
-                <template v-if="row.objectLevel && !row.attributionId">
+                <template v-if="isFailedRow(row)">
+                  不进入聚类
+                </template>
+                <template v-else-if="row.objectLevel && !row.attributionId">
                   未归因
                 </template>
                 <template v-else-if="row.source === 'skipped'">
                   跳过
+                </template>
+                <template v-else-if="row.joint">
+                  {{ jointClusteredCount(row) ? `成员簇 ${jointClusteredCount(row)} 个` : "不参与" }}
                 </template>
                 <template v-else>
                   {{ row.excluded ? "已移出" : row.conclusion === "attributed" || (!row.conclusion && row.category) ? "参与" : "不参与" }}
@@ -818,10 +1117,107 @@ async function cancelJob(jobId: string): Promise<void> {
   font-size: 10.5px;
 }
 
+.joint-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--purple) 40%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--purple) 8%, transparent);
+  color: var(--purple);
+  font-size: 10.5px;
+}
+
+.joint-findings {
+  margin-top: 6px;
+  font-size: 11px;
+}
+
+.joint-findings summary {
+  cursor: pointer;
+  color: var(--purple);
+}
+
+.joint-findings ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+}
+
+.joint-finding {
+  margin-bottom: 8px;
+  line-height: 1.55;
+}
+
+.finding-role {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  background: var(--bg-inset);
+  color: var(--text-dim);
+}
+
+.finding-role.is-primary {
+  color: var(--red);
+}
+
+.finding-role.is-contributing {
+  color: var(--orange);
+}
+
+.finding-category {
+  margin-left: 6px;
+  color: var(--text-faint);
+}
+
+.finding-problem {
+  margin: 2px 0 0;
+  color: var(--text);
+}
+
+.finding-analysis,
+.finding-evidence {
+  margin: 2px 0 0;
+  color: var(--text-faint);
+}
+
+.joint-unattributed {
+  margin: 4px 0 0;
+  color: var(--text-faint);
+}
+
 .member-chip.is-object-level {
   border-color: color-mix(in srgb, var(--text-faint) 30%, var(--border));
   background: transparent;
   color: var(--text-dim);
+}
+
+.member-chip.is-failed {
+  border-color: color-mix(in srgb, var(--red) 35%, var(--border));
+  background: color-mix(in srgb, var(--red) 6%, transparent);
+  color: var(--red);
+}
+
+.object-level-chip.is-failed {
+  border-color: color-mix(in srgb, var(--red) 35%, var(--border));
+  color: var(--red);
+}
+
+.failure-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--red) 40%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--red) 8%, transparent);
+  color: var(--red);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.member-report-badge.is-failed {
+  background: color-mix(in srgb, var(--red) 9%, transparent);
+  color: var(--red);
 }
 
 .member-summary {
@@ -948,6 +1344,23 @@ async function cancelJob(jobId: string): Promise<void> {
 
 .st.warn b {
   color: var(--orange);
+}
+
+.st.attr-failed b {
+  color: var(--red);
+}
+
+.skip-banner.failure-banner {
+  align-items: center;
+  border-left: 3px solid var(--orange);
+}
+
+.failure-banner .skip-copy {
+  flex: 1;
+}
+
+.failure-retry {
+  flex-shrink: 0;
 }
 
 .skip-banner {
@@ -1202,6 +1615,12 @@ table.rep tr:last-child td {
   color: var(--red);
 }
 
+.type-failed {
+  border-color: color-mix(in srgb, var(--red) 40%, transparent);
+  background: color-mix(in srgb, var(--red) 7%, transparent);
+  color: var(--red);
+}
+
 .type-prompt {
   color: var(--orange);
 }
@@ -1245,6 +1664,79 @@ table.rep tr:last-child td {
 .source-chip.skipped {
   border-color: color-mix(in srgb, var(--text-faint) 30%, transparent);
   color: var(--text-dim);
+}
+
+.source-chip.failed {
+  border-color: color-mix(in srgb, var(--red) 38%, transparent);
+  background: color-mix(in srgb, var(--red) 6%, transparent);
+  color: var(--red);
+}
+
+.attr-failure-row > td {
+  background: color-mix(in srgb, var(--red) 3.5%, transparent);
+}
+
+.attr-failure {
+  display: block;
+  min-width: 300px;
+}
+
+.attr-failure summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--red);
+  cursor: pointer;
+  font-weight: 650;
+  list-style: none;
+}
+
+.attr-failure summary::-webkit-details-marker {
+  display: none;
+}
+
+.attr-failure summary .caret {
+  color: var(--text-faint);
+  font-size: 9px;
+}
+
+.attr-failure-detail {
+  margin-top: 7px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-card);
+  color: var(--text-dim);
+  font-size: 10.5px;
+  line-height: 1.7;
+}
+
+.attr-failure-detail > div {
+  display: flex;
+  gap: 8px;
+}
+
+.attr-failure-detail b {
+  flex: 0 0 56px;
+  color: var(--text-faint);
+  font-weight: 500;
+}
+
+.attr-failure-detail .v {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.attr-failure-detail code {
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.attr-failure-detail .sanitized {
+  margin-top: 4px;
+  color: var(--text-faint);
+  font-size: 9.5px;
 }
 
 .mono {

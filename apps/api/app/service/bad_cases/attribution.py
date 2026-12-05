@@ -32,6 +32,7 @@ from app.service.evolution.attribution_contracts import (
     AttributionExecutionManifest,
     AttributionReportV2,
 )
+from app.service.evolution.attribution_failure import failure_view_from_mapping
 
 TriggerOrder = Literal["before", "after", "same", "unknown"]
 
@@ -71,11 +72,19 @@ class AttributionReadService:
             limit=page_size,
             workspace_id=scope.workspace_id,
         )
+        latest_failure = (
+            failure_view_from_mapping(
+                await self._attributions.latest_failure(scope.workspace_id, case_id),
+            )
+            if scope.workspace_id is not None
+            else None
+        )
         return AttributionPage(
             items=[self._item(row) for row in rows],
             total=total,
             page=page,
             page_size=page_size,
+            latest_failure=latest_failure,
         )
 
     async def detail(

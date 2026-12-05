@@ -216,6 +216,7 @@ evolution_run_candidates = Table(
     Column("included", Boolean, nullable=False),
     Column("source_evidence", JSON, nullable=True),
     Column("included_reason", String(16), nullable=False),
+    Column("attribution_failure", JSON, nullable=True),
     Column(
         "probe_id",
         String(64),
@@ -594,6 +595,7 @@ class EvolutionRunCandidateRecord:
     object_revision: str | None = None
     evolution_object_id: str | None = None
     member_id: str | None = None
+    attribution_failure: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -908,6 +910,11 @@ def record_from_evolution_run_candidate(
         object_revision=_optional_text(row.get("object_revision")),
         evolution_object_id=_optional_text(row.get("evolution_object_id")),
         member_id=_optional_text(row.get("member_id")),
+        attribution_failure=(
+            dict(row["attribution_failure"])
+            if isinstance(row.get("attribution_failure"), dict)
+            else None
+        ),
     )
 
 

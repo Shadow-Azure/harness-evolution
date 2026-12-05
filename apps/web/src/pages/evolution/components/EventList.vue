@@ -36,6 +36,7 @@ const icons: Record<string, string> = {
   run_interrupted: "!",
   job_recovered: "↻",
   run_blocked: "△",
+  attribution_partial: "!",
 };
 
 function formatTime(value: string): string {

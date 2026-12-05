@@ -72,6 +72,7 @@ CANDIDATE_COLUMNS = {
     "probe_id",
     "is_cached",
     "created_at",
+    "attribution_failure",
 }
 
 

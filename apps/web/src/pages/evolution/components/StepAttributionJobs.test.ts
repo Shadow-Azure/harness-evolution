@@ -4,8 +4,9 @@ import type { EvolutionRunCard, EvolutionStepAttribution } from "@harness/contra
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { http, HttpResponse } from "msw";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { queryKeys } from "../../../api/queryKeys";
 import { server } from "../../../test/server";
 import StepAttribution from "./StepAttribution.vue";
 
@@ -35,6 +36,10 @@ const step = {
       reports: 0,
       memberReports: 0,
       multiMemberCases: 0,
+      failed: 0,
+      jointCases: 0,
+      multiObjectCases: 0,
+      unattributedCases: 0,
     },
     rows: [],
   },
@@ -65,6 +70,7 @@ const run = {
     attributed: 1,
     reused: 1,
     clusters: 0,
+    failed: 0,
     byCategory: { flow: 0, context: 0, model: 1, prompt: 0, error: 0 },
   },
   progress: {
@@ -108,6 +114,86 @@ function failedJob() {
     createdAt: "2026-11-18T10:00:00+08:00",
     startedAt: "2026-11-18T10:00:01+08:00",
     finishedAt: "2026-11-18T10:00:03+08:00",
+  };
+}
+
+function caseFailure() {
+  return {
+    badCaseId: "case-timeout",
+    memberId: "member-code-review",
+    objectName: "code-review",
+    reason: "timeout" as const,
+    errorType: "TimeoutError",
+    detail: "归因 Skill 运行超过 1200 秒上限后被中止。",
+    attempt: 1,
+    durationMs: 1_222_000,
+    startedAt: "2026-12-05T23:03:20+08:00",
+    finishedAt: "2026-12-05T23:23:42+08:00",
+    jobId: "job-partial",
+  };
+}
+
+function partialJob() {
+  return {
+    ...failedJob(),
+    jobId: "job-partial",
+    status: "completed",
+    error: null,
+    observation: {
+      ...failedJob().observation,
+      failed: 1,
+      failedCases: [caseFailure()],
+      failureReasons: { timeout: 1 },
+      failedCasesTruncated: 0,
+    },
+  };
+}
+
+function partialFailureStep(): EvolutionStepAttribution {
+  return {
+    ...step,
+    payload: {
+      summary: {
+        ...step.payload.summary,
+        reports: 1,
+        fresh: 1,
+        failed: 1,
+        failedCases: [caseFailure()],
+      },
+      rows: [
+        {
+          badCaseId: "case-timeout",
+          sessionId: "session-1",
+          attributionId: null,
+          excluded: false,
+          category: null,
+          conclusion: "failed",
+          memberId: "member-code-review",
+          memberName: "code-review",
+          objectLevel: false,
+          joint: false,
+          description: "",
+          source: "failed",
+          confidence: null,
+          failure: caseFailure(),
+        },
+        {
+          badCaseId: "case-ok",
+          sessionId: "session-1",
+          attributionId: "report-ok",
+          excluded: false,
+          category: "error",
+          conclusion: "attributed",
+          memberId: "member-deep-research",
+          memberName: "deep-research",
+          objectLevel: false,
+          joint: false,
+          description: "成功保留的报告",
+          source: "fresh",
+          confidence: 0.8,
+        },
+      ],
+    },
   };
 }
 
@@ -196,6 +282,10 @@ function objectLevelSkipStep(
         reports: 0,
         memberReports: 0,
         multiMemberCases: 0,
+        failed: 0,
+        jointCases: 0,
+        multiObjectCases: 0,
+        unattributedCases: 0,
       },
       rows: [],
     },
@@ -233,6 +323,7 @@ describe("attribution job observability", () => {
       attributionId: `report-${index}`,
       excluded: false,
       objectLevel: false,
+      joint: false,
       badCaseId: `case-${index}`,
       sessionId: "session-1",
       description: "合成报告",
@@ -282,6 +373,61 @@ describe("attribution job observability", () => {
     await wrapper.get("button.primary").trigger("click");
     await flushPromises();
     expect(retries).toBe(1);
+    queryClient.clear();
+    wrapper.unmount();
+  });
+
+  it("shows the partial-failure banner and retries failed cases with run invalidation", async () => {
+    let retries = 0;
+    server.use(
+      http.get(endpoint, () => HttpResponse.json({ items: [partialJob()] })),
+      http.post(`${endpoint}/job-partial/retry`, () => {
+        retries += 1;
+        return HttpResponse.json(
+          { ...partialJob(), status: "queued", attempt: 2 },
+          { status: 202 },
+        );
+      }),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    const wrapper = mount(StepAttribution, {
+      props: { wid: workspaceId, canWrite: true, step: partialFailureStep(), run },
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+    });
+    await flushPromises();
+
+    const banner = wrapper.get("[data-testid='attribution-failure-banner']");
+    expect(banner.text()).toContain("本次有 1 个 bad case 归因失败");
+    expect(banner.text()).toContain(
+      "已保留其余 1 份报告并继续聚类，运行不会阻塞",
+    );
+    expect(banner.text()).toContain("重试只补失败 case");
+    expect(wrapper.find("[data-testid='attribution-skip-banner']").exists()).toBe(
+      false,
+    );
+
+    const retry = banner
+      .findAll("button")
+      .find((button) => button.text() === "重试失败 case");
+    expect(retry).toBeTruthy();
+    await retry!.trigger("click");
+    await flushPromises();
+
+    expect(retries).toBe(1);
+    const invalidatedKeys = invalidate.mock.calls.map((call) => {
+      const filters = call[0];
+      return typeof filters === "function" ? undefined : filters?.queryKey;
+    });
+    expect(invalidatedKeys).toContainEqual(
+      queryKeys.evolutionRun(workspaceId, runId),
+    );
+    expect(invalidatedKeys).toContainEqual(
+      queryKeys.evolutionRunStep(workspaceId, runId, "attribution"),
+    );
+    invalidate.mockRestore();
     queryClient.clear();
     wrapper.unmount();
   });
@@ -420,6 +566,10 @@ describe("attribution job observability", () => {
           reports: 1,
           memberReports: 0,
           multiMemberCases: 0,
+          failed: 0,
+          jointCases: 0,
+          multiObjectCases: 0,
+          unattributedCases: 0,
         },
         rows: [
           {
@@ -431,6 +581,7 @@ describe("attribution job observability", () => {
             memberId: null,
             memberName: null,
             objectLevel: true,
+            joint: false,
             description: "外部对象发现型",
             source: "skipped" as const,
             confidence: null,

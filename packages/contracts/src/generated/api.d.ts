@@ -2362,6 +2362,60 @@ export interface components {
             summary: string;
         };
         /**
+         * AttributionCaseFailureView
+         * @description Public, sanitized view of one durable attribution failure.
+         */
+        AttributionCaseFailureView: {
+            /**
+             * Attempt
+             * @default 1
+             */
+            attempt: number;
+            /** Badcaseid */
+            badCaseId: string;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /**
+             * Durationms
+             * @default 0
+             */
+            durationMs: number;
+            /**
+             * Errortype
+             * @default Exception
+             */
+            errorType: string;
+            /**
+             * Finishedat
+             * Format: date-time
+             */
+            finishedAt: string;
+            /** Jobid */
+            jobId?: string | null;
+            /** Memberid */
+            memberId?: string | null;
+            /** Memberids */
+            memberIds?: string[];
+            /** Members */
+            members?: components["schemas"]["AttributionFailureMember"][];
+            /** Objectname */
+            objectName?: string | null;
+            /**
+             * Reason
+             * @default unknown
+             * @enum {string}
+             */
+            reason: "timeout" | "provider_error" | "report_invalid" | "evidence_unavailable" | "unknown";
+            /**
+             * Startedat
+             * Format: date-time
+             */
+            startedAt: string;
+        };
+        /**
          * AttributionDetail
          * @description One attribution with its reasoning, evidence warnings, and trigger compare.
          */
@@ -2481,9 +2535,9 @@ export interface components {
             /**
              * Outputschemaversion
              * @default probe-report/v2
-             * @constant
+             * @enum {string}
              */
-            outputSchemaVersion: "probe-report/v2";
+            outputSchemaVersion: "probe-report/v2" | "probe-report/v3";
             /** Policyversion */
             policyVersion: string;
             /**
@@ -2491,7 +2545,7 @@ export interface components {
              * @default member
              * @enum {string}
              */
-            scope: "member" | "object";
+            scope: "member" | "object" | "joint";
             skill: components["schemas"]["app__service__evolution__attribution_contracts__AttributionSkillRevision"];
             /** Sourcematches */
             sourceMatches?: {
@@ -2500,6 +2554,65 @@ export interface components {
             target: components["schemas"]["AttributionTargetRef"];
             /** Workspaceid */
             workspaceId: string;
+        };
+        /**
+         * AttributionFailureMember
+         * @description One member named by a joint attribution failure.
+         */
+        AttributionFailureMember: {
+            /** Memberid */
+            memberId?: string | null;
+            /** Objectname */
+            objectName?: string | null;
+        };
+        /**
+         * AttributionFinding
+         * @description One object-level member conclusion inside a joint case attribution.
+         *
+         *     A joint analysis may name zero, one, or several members. Each finding is the
+         *     per-object slice the runner persists as its own clusterable report row; the
+         *     case-level joint report keeps the whole list.
+         */
+        AttributionFinding: {
+            /** Analysis */
+            analysis: string;
+            /** Category */
+            category?: ("model" | "prompt" | "error" | "flow" | "context") | null;
+            /**
+             * Conclusion
+             * @enum {string}
+             */
+            conclusion: "attributed" | "non_target" | "inconclusive";
+            /**
+             * Confidence
+             * @default 0
+             */
+            confidence: number;
+            /** Evidence */
+            evidence?: components["schemas"]["AttributionEvidence"][];
+            /** Memberid */
+            memberId?: string | null;
+            /** Objectname */
+            objectName: string;
+            /**
+             * Objecttype
+             * @enum {string}
+             */
+            objectType: "skill" | "agent" | "knowledge";
+            /** Objectversion */
+            objectVersion?: string | null;
+            /** Problem */
+            problem: string;
+            /**
+             * Role
+             * @default primary
+             * @enum {string}
+             */
+            role: "primary" | "contributing" | "non_target";
+            /** Suggestionclues */
+            suggestionClues?: string[];
+            /** Warnings */
+            warnings?: string[];
         };
         /**
          * AttributionItem
@@ -2619,6 +2732,32 @@ export interface components {
              * @default 0
              */
             failed: number;
+            /** Failedcases */
+            failedCases?: components["schemas"]["AttributionCaseFailureView"][];
+            /**
+             * Failedcasestruncated
+             * @default 0
+             */
+            failedCasesTruncated: number;
+            /** Failurereasons */
+            failureReasons?: {
+                [key: string]: number;
+            };
+            /**
+             * Jointcases
+             * @default 0
+             */
+            jointCases: number;
+            /**
+             * Memberreports
+             * @default 0
+             */
+            memberReports: number;
+            /**
+             * Multiobjectcases
+             * @default 0
+             */
+            multiObjectCases: number;
             /**
              * Nontarget
              * @default 0
@@ -2640,6 +2779,11 @@ export interface components {
              */
             p95LatencyMs: number;
             /**
+             * Reports
+             * @default 0
+             */
+            reports: number;
+            /**
              * Reused
              * @default 0
              */
@@ -2656,6 +2800,11 @@ export interface components {
              * @default 0
              */
             total: number;
+            /**
+             * Unattributedcases
+             * @default 0
+             */
+            unattributedCases: number;
             /**
              * Warningcount
              * @default 0
@@ -2726,10 +2875,15 @@ export interface components {
         /**
          * AttributionPage
          * @description One deterministic newest-first page of a case's attributions.
+         *
+         *     ``latestFailure`` surfaces the newest durable case-failure annotation even
+         *     when that attempt wrote no report, so the case detail can explain why a run
+         *     stopped short of producing an attribution.
          */
         AttributionPage: {
             /** Items */
             items: components["schemas"]["AttributionItem"][];
+            latestFailure?: components["schemas"]["AttributionCaseFailureView"] | null;
             /** Page */
             page: number;
             /** Pagesize */
@@ -2885,10 +3039,12 @@ export interface components {
         };
         /**
          * AttributionReportV2
-         * @description Structured V2 payload stored beside legacy report text columns.
+         * @description Structured V2/V3 payload stored beside legacy report text columns.
          */
         AttributionReportV2: {
             analysis: components["schemas"]["AttributionAnalysis"];
+            /** Casesummary */
+            caseSummary?: string | null;
             /** Category */
             category?: ("model" | "prompt" | "error" | "flow" | "context") | null;
             /**
@@ -2899,15 +3055,21 @@ export interface components {
             detectionPoint?: components["schemas"]["AttributionPoint"] | null;
             /** Evidence */
             evidence?: components["schemas"]["AttributionEvidence"][];
+            /** Findings */
+            findings?: components["schemas"]["AttributionFinding"][];
             introductionPoint?: components["schemas"]["AttributionPoint"] | null;
+            /** Jointprobeid */
+            jointProbeId?: string | null;
+            /** Outcome */
+            outcome?: ("attributed" | "unattributed" | "partial") | null;
             /** Outputid */
             outputId?: string | null;
             /**
              * Schemaversion
              * @default probe-report/v2
-             * @constant
+             * @enum {string}
              */
-            schemaVersion: "probe-report/v2";
+            schemaVersion: "probe-report/v2" | "probe-report/v3";
             /** Sourcereport */
             sourceReport?: {
                 [key: string]: unknown;
@@ -2920,7 +3082,7 @@ export interface components {
              * @default member
              * @enum {string}
              */
-            targetScope: "member" | "object";
+            targetScope: "member" | "object" | "joint";
             /** Warnings */
             warnings?: string[];
         };
@@ -3974,7 +4136,7 @@ export interface components {
              * Eventtype
              * @enum {string}
              */
-            eventType: "run_created" | "prepare_started" | "sessions_linked" | "potential_computed" | "attribution_created" | "attribution_reused" | "attribution_skipped" | "workspace_prepared" | "clusters_created" | "ai_agent_call" | "degraded" | "step_advanced" | "run_pause_requested" | "run_paused" | "run_continued" | "run_blocked" | "run_resumed" | "final_completed" | "run_failed" | "run_interrupted" | "job_recovered" | "patch_generated" | "candidate_committed" | "candidate_pushed" | "eval_submitted" | "eval_polled" | "eval_completed" | "eval_failed" | "eval_timeout" | "cluster_accepted" | "cluster_rejected" | "push_started" | "push_retry_scheduled" | "push_succeeded" | "push_failed";
+            eventType: "run_created" | "prepare_started" | "sessions_linked" | "potential_computed" | "attribution_created" | "attribution_reused" | "attribution_skipped" | "attribution_partial" | "workspace_prepared" | "clusters_created" | "ai_agent_call" | "degraded" | "step_advanced" | "run_pause_requested" | "run_paused" | "run_continued" | "run_blocked" | "run_resumed" | "final_completed" | "run_failed" | "run_interrupted" | "job_recovered" | "patch_generated" | "candidate_committed" | "candidate_pushed" | "eval_submitted" | "eval_polled" | "eval_completed" | "eval_failed" | "eval_timeout" | "cluster_accepted" | "cluster_rejected" | "push_started" | "push_retry_scheduled" | "push_succeeded" | "push_failed";
             /** Jobid */
             jobId: string | null;
             /**
@@ -4122,6 +4284,11 @@ export interface components {
              * @default 0
              */
             clusters: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
             /**
              * Potential
              * @default 0
@@ -6026,6 +6193,46 @@ export interface components {
             types: ("self" | "discovery")[];
         };
         /**
+         * StepAttributionFinding
+         * @description One per-object conclusion expanded from a joint attribution report.
+         */
+        StepAttributionFinding: {
+            /** Analysis */
+            analysis: string;
+            /** Category */
+            category?: ("model" | "prompt" | "error" | "flow" | "context") | null;
+            /**
+             * Conclusion
+             * @enum {string}
+             */
+            conclusion: "attributed" | "non_target" | "inconclusive";
+            /**
+             * Confidence
+             * @default 0
+             */
+            confidence: number;
+            /** Evidence */
+            evidence?: string[];
+            /** Memberid */
+            memberId?: string | null;
+            /** Membername */
+            memberName?: string | null;
+            /** Objectname */
+            objectName: string;
+            /** Objecttype */
+            objectType: string;
+            /** Objectversion */
+            objectVersion?: string | null;
+            /** Problem */
+            problem: string;
+            /** Role */
+            role: string;
+            /** Suggestionclues */
+            suggestionClues?: string[];
+            /** Warnings */
+            warnings?: string[];
+        };
+        /**
          * StepAttributionPayload
          * @description Attribution summary plus one row per included case.
          */
@@ -6045,15 +6252,17 @@ export interface components {
          */
         StepAttributionRow: {
             /** Attributionid */
-            attributionId: string;
+            attributionId: string | null;
             /** Badcaseid */
             badCaseId: string;
             /** Caseobjectname */
             caseObjectName?: string | null;
+            /** Casesummary */
+            caseSummary?: string | null;
             /** Category */
             category: ("model" | "prompt" | "error" | "flow" | "context") | null;
             /** Conclusion */
-            conclusion?: ("attributed" | "non_target" | "inconclusive") | null;
+            conclusion?: ("attributed" | "non_target" | "inconclusive" | "failed") | null;
             /** Confidence */
             confidence: number | null;
             /** Description */
@@ -6063,7 +6272,15 @@ export interface components {
              * @default false
              */
             excluded: boolean;
+            failure?: components["schemas"]["AttributionCaseFailureView"] | null;
             feedback?: components["schemas"]["ReportFeedback"] | null;
+            /** Findings */
+            findings?: components["schemas"]["StepAttributionFinding"][];
+            /**
+             * Joint
+             * @default false
+             */
+            joint: boolean;
             /** Memberid */
             memberId?: string | null;
             /** Membername */
@@ -6077,6 +6294,8 @@ export interface components {
             objectName?: string | null;
             /** Objectversion */
             objectVersion?: string | null;
+            /** Outcome */
+            outcome?: ("attributed" | "unattributed" | "partial") | null;
             /** Reportrevision */
             reportRevision?: string | null;
             /** Sessionid */
@@ -6087,7 +6306,9 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "cached" | "fresh" | "skipped";
+            source: "cached" | "fresh" | "skipped" | "failed";
+            /** Targetscope */
+            targetScope?: ("member" | "object" | "joint") | null;
         };
         /**
          * StepAttributionSummary
@@ -6095,10 +6316,22 @@ export interface components {
          */
         StepAttributionSummary: {
             /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /** Failedcases */
+            failedCases?: components["schemas"]["AttributionCaseFailureView"][];
+            /**
              * Fresh
              * @default 0
              */
             fresh: number;
+            /**
+             * Jointcases
+             * @default 0
+             */
+            jointCases: number;
             /**
              * Memberreports
              * @default 0
@@ -6109,6 +6342,11 @@ export interface components {
              * @default 0
              */
             multiMemberCases: number;
+            /**
+             * Multiobjectcases
+             * @default 0
+             */
+            multiObjectCases: number;
             /**
              * Nontarget
              * @default 0
@@ -6144,6 +6382,11 @@ export interface components {
              * @default 0
              */
             reused: number;
+            /**
+             * Unattributedcases
+             * @default 0
+             */
+            unattributedCases: number;
         };
         /**
          * StepCandidate

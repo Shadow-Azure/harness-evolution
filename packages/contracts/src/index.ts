@@ -230,6 +230,19 @@ export type SkillResourceDetail = components["schemas"]["SkillResourceDetail"];
 export type AttributionSkillPackageList =
   components["schemas"]["AttributionSkillPackageList"];
 
+/** One member named by a joint attribution failure. */
+export type AttributionFailureMember =
+  components["schemas"]["AttributionFailureMember"];
+
+/** One durable per-case attribution failure annotation. */
+export type AttributionCaseFailure =
+  components["schemas"]["AttributionCaseFailureView"];
+
+/** Closed reason vocabulary for one durable per-case attribution failure. */
+export type AttributionFailureReason = NonNullable<
+  AttributionCaseFailure["reason"]
+>;
+
 /** Sanitized metrics for one durable attribution batch. */
 export type AttributionJobObservation =
   components["schemas"]["AttributionJobObservation"];

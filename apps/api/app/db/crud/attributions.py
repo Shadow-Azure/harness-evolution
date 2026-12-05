@@ -327,6 +327,7 @@ class CandidateWrite:
     object_revision: str | None = None
     evolution_object_id: str | None = None
     member_id: str | None = None
+    attribution_failure: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         """Reject closed-set values before a dialect statement is compiled."""
@@ -1327,6 +1328,38 @@ class AttributionRepository:
         )
 
     @read_only_guard("bad_case_analysis,probe_reports")
+    async def latest_failure(
+        self,
+        workspace_id: str,
+        bad_case_id: str,
+    ) -> dict[str, Any] | None:
+        """Return the newest run candidate's failure annotation for one bad case.
+
+        The annotation belongs to one candidate row (one run). A newer run for
+        the same case may have succeeded and cleared it, in which case the page
+        must not fall back to an older failure.
+
+        Args:
+            workspace_id: Workspace owning the run candidates.
+            bad_case_id: Bad case whose latest annotation is requested.
+
+        Returns:
+            The persisted camelCase failure JSON, or ``None`` for the newest
+            candidate (including a newer successful candidate).
+        """
+        statement = (
+            select(evolution_run_candidates.c.attribution_failure)
+            .where(
+                evolution_run_candidates.c.workspace_id == workspace_id,
+                evolution_run_candidates.c.bad_case_id == bad_case_id,
+            )
+            .order_by(evolution_run_candidates.c.created_at.desc())
+            .limit(1)
+        )
+        async with self._database.session() as session:
+            value = (await session.execute(statement)).scalar_one_or_none()
+        return dict(value) if isinstance(value, Mapping) else None
+
     async def attribution_count(self, case_id: str) -> int:
         """Count distinct ``(probe_type, probe_object, object_version)`` rows."""
         distinct = (
@@ -1468,6 +1501,7 @@ class EvolutionRunCandidateRepository:
             "order_state": write.order_state,
             "included": write.included,
             "included_reason": write.included_reason,
+            "attribution_failure": write.attribution_failure,
             "probe_id": write.probe_id,
             "is_cached": write.is_cached,
             "created_at": write.created_at,
@@ -1551,3 +1585,68 @@ class EvolutionRunCandidateRepository:
         async with self._database.session() as session:
             count = (await session.execute(statement)).scalar_one()
         return int(count)
+
+    async def record_attribution_failures(
+        self,
+        run_id: str,
+        failures: Mapping[str, Mapping[str, Any]],
+    ) -> int:
+        """Write one durable failure JSON object per failed run candidate.
+
+        ``failures`` is keyed by bad case id because a candidate row holds one
+        failure annotation. Joint member failures are already merged by the
+        caller into the documented ``members`` shape.
+
+        Args:
+            run_id: Evolution run owning the candidates.
+            failures: Candidate bad case id mapped to its camelCase failure JSON.
+
+        Returns:
+            The number of candidate rows updated.
+        """
+        if not failures:
+            return 0
+        updated = 0
+        async with self._database.transaction() as session:
+            for bad_case_id, payload in failures.items():
+                result = await session.execute(
+                    update(evolution_run_candidates)
+                    .where(
+                        evolution_run_candidates.c.run_id == run_id,
+                        evolution_run_candidates.c.bad_case_id == bad_case_id,
+                    )
+                    .values(attribution_failure=dict(payload)),
+                )
+                updated += int(getattr(result, "rowcount", 0) or 0)
+        return updated
+
+    async def clear_attribution_failures(
+        self,
+        run_id: str,
+        bad_case_ids: Sequence[str],
+    ) -> int:
+        """Clear failure annotations for the cases one batch re-evaluated.
+
+        A retry that fills a missing report must not leave the old failure row
+        visible in step 4; the caller re-records only failures that persist.
+
+        Args:
+            run_id: Evolution run owning the candidates.
+            bad_case_ids: Candidates whose previous annotation should be cleared.
+
+        Returns:
+            The number of candidate rows updated.
+        """
+        if not bad_case_ids:
+            return 0
+        statement = (
+            update(evolution_run_candidates)
+            .where(
+                evolution_run_candidates.c.run_id == run_id,
+                evolution_run_candidates.c.bad_case_id.in_(tuple(bad_case_ids)),
+            )
+            .values(attribution_failure=None)
+        )
+        async with self._database.transaction() as session:
+            result = await session.execute(statement)
+        return int(getattr(result, "rowcount", 0) or 0)

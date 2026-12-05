@@ -1205,7 +1205,7 @@ Harness-Decision-Rule: external-verdict
 | 0 `range` | 条件 + 统计 | `evolution_runs`（condition/policy/cache 快照）+ `stats` |
 | 1 `sessions` | 关联/跳过/待同步 + 分页行 | 候选的 `DISTINCT session_id` + `session_families` + `run.stats` |
 | 2 `potential` | potential + 命中原因 | `evolution_run_candidates`（含 excluded）+ `bad_cases` |
-| 3 `attribution` | 潜在/复用/新增/非该对象 + 行 | `evolution_run_candidates` join `probe_reports`，经 `bad_case_analysis` 取 case 关联 |
+| 3 `attribution` | 潜在/可归因/非该对象/复用缓存/缺报告/本次新增/归因失败 + 行（成功行与 `source=failed` 独立失败行） | `evolution_run_candidates` join `probe_reports`，经 `bad_case_analysis` 取 case 关联；失败行读候选 `attribution_failure` |
 | 4 `clusters` | 簇 + 成员 + 严重度 | `probe_clusters` + `probe_cluster_probes` + `probe_reports` |
 | 5 `iteration` | 逐轮 candidate → push → eval → accept/reject | `evolution_rounds` + 簇 + 成员（`cases[]`，一行一份归因报告） |
 | 6 `final` | 终评 verdict + metrics + changes | `evolution_finals` |
@@ -1247,9 +1247,10 @@ async def prepare(self, job) -> None:
     await self._finish_prepare(run)                                 # unit=5 或 completed(cluster_only)
 ```
 
-- 失败语义：校验类 → `failed(error_stage=prepare)`；DB/引擎超时 → `blocked(stage=prepare|attribution)`，`/retry` 按 stage 重入（`attribution` 重跑只补未完成项，已复用结论不重算）。
+- 失败语义：校验类 → `failed(error_stage=prepare)`；run 级 fatal（`ConfigError`、冻结 Skill/模型身份、目标定义、数据库写入、`PauseAtCheckpoint`/取消）→ `blocked(stage=prepare|attribution)`，`/retry` 按 stage 重入；单个成员级 case 的超时、Provider 错误、报告校验与证据读取异常（显式证据不可用仍 skip）→ case failure，写候选 `attribution_failure` 并继续推进，不阻塞批次或 run（边界见 §5.13.2）。
 - 并发/幂等：候选唯一键 `(run_id, bad_case_id)` upsert；归因按缓存键 upsert；同一 run 的 prepare/advance 由 `RUN_BUSY` 串行。
 - 逐条归因事件按批写（每 20 条一条 `attribution_created/reused`，payload 带 `count` 与首尾 id），避免事件表与 SSE 洪泛。
+- 部分失败时 prepare 记 `attribution_partial` warn（payload `count`/`reasons`/`truncated`，本轮无新增或复用报告时 `source=empty`），不写 `run_blocked`；`stats.failed` 是失败 case 数，无复审时 `advance_unit` 到 4，启用归因复审时进入 `review` 等待确认，两者都不置 blocked。
 - 事件类型新增：`sessions_linked`、`potential_computed`、`attribution_reused`、`attribution_created`（`stage=prepare`）；`blocked_stage` 新增 `attribution`。
 - 历史 V1 游标只读投影：`attribution_engine='legacy-probe-import'` 的 run 不重写 `progress_unit`，读取时把六步游标映射为七步（0、1 保持原值；2–4 视为 prepared 的 5；≥5 加一）。V1 的 probe、cluster、round 数据由同一 `build_step_payload` 的兼容分支映射为七步 DTO；sessions/potential 行由 probe 与 source case 合成，缺少可比触发点时 `orderState=unknown`，不伪造顺序。
 - 七步读取只读已落库事实：range/sessions 读 run 快照与候选 Session，potential/attribution 读候选与 probe 关联，clusters 只读 `included=true` 且 `conclusion='attributed'` 的成员；attribution 的 `summary.reused` 只统计本 run 候选上的 `is_cached`，不回查缓存表。
@@ -1323,6 +1324,16 @@ class AttributionRunner:
 - `EvolutionTargetService` 在创建/更新时：`attributionPackageId` 为空则用空间默认包；显式换包时校验包属于当前空间；在同一事务里冻结目标定义原文、commit/路径与 `attribution_generation`，并登记待分析批次。历史内联提示词只在没有包时保留，不因改名或只改工程 ID 被覆盖。
 - `BindingWorker` 只领取 `enabled=true` 且 `attribution_generation` 未完成的对象。每批按绑定时的截止时间取本空间 Badcase，用 `PotentialMatcher.associated_sessions` 的 presence 口径圈定 Session，逐例归档输入、执行绑定包并写 `probe_reports.attribution_skill_name / binding_generation`；重试沿用原批次，完成后按 `(bad_case_id, probe_id)` 关联。
 - 后台批次与向导单次重算共用 `AttributionRunner`、`AIAgentProvider.run_skill()`、平台 `make_probe_report.py` 与报告写入逻辑；差别只在批次归属、Skill 解析和 `created_run_id`。
+
+### 5.13.2 case 级归因失败（`service/evolution/attribution_failure.py`）
+
+> 一个成员级归因失败是一条 case 事实，不是整批 job 的失败。失败 case 不写 `probe_reports`，只把脱敏标注写进 `evolution_run_candidates.attribution_failure`（表与 JSON 形状见 [06 §5.9](06-database-design.md)），成功报告继续进入聚类。
+
+- **分类边界**：`TimeoutError` → `timeout`；`AgentProviderError` → `provider_error`；`AttributionReportInvalid` 或报告路径的 `ValueError` → `report_invalid`；该 case 输入准备阶段的非致命读取异常 → `evidence_unavailable`；其余单 case 异常 → `unknown`。显式 `AttributionEvidenceUnavailable` 仍按既有证据 skip 处理，不是失败标注。`ConfigError`（引擎、Skill 快照、模型身份、目标定义）、`RunBlocked`、`PauseAtCheckpoint`、取消与缓存/报告写入失败仍是 run 级 fatal，原样上抛，不写失败标注；`object` scope 的失败继续走既有 `OBJECT_LEVEL_ATTRIBUTION_FAILED` skip，不升级为 case failure。
+- **Runner 汇总**：每个失败 outcome 带 `AttributionCaseFailure`（`badCaseId`、`memberId`/`memberIds`、`objectName`、`reason`、`errorType`、脱敏 `detail` ≤200 字符、`attempt`、`durationMs`、起止时间、`jobId`）；`AttributionRunSummary.failures` 与 `failureReasons` 汇总全部失败，批次结束时不因 case failure 抛 `RunBlocked`。
+- **Job 与 prepare**：`attribution_jobs` 在 `failed>0` 时把 job 标 `completed`、`error=null`，observation 暴露有界 `failedCases`（≤20）、`failureReasons` 与 `failedCasesTruncated`；prepare 写 `stats.failed`、把失败标注落到候选并记录 `attribution_partial` warn（payload `count`/`reasons`/`truncated`，本轮 `created+reused==0` 时 `source=empty`），随后推进归因步。全部 case 都失败时不置 blocked，也不伪造成功或报告。
+- **重试准入**：`POST /api/workspaces/{wid}/evolution/runs/{rid}/attribution-jobs/{jobId}/retry` 对 `completed` 且 `failed>0` 的 job 走独立准入：run 必须 `control_state=running`、`progress_unit=4`，且归因复审不在 `review` / `frozen` / `empty` 阶段。通过后提交新 job（`source=retry`），runner 用已关联报告键跳过成功 `(case, member)`，只补失败尾部；成功写报告后清空候选失败标注并刷新 `attributed`/`failed`/`byCategory`。run 已离开第 4 步、复审已打开/冻结、或空名单 `empty` 已终结时拒绝（409），不做历史回填。
+- **读投影**：第 4 步 `StepAttributionRow` 为失败 case 追加 `source=failed`、`conclusion=failed`、`attributionId=null` 的独立行，`failure` 带完整原因；`StepAttributionSummary.failed` 计全部失败 case，`failedCases` 有界（≤20）；成功行与对象级 skip 行不变。bad case 详情用 `AttributionPage.latestFailure` 暴露最近一次失败；旧 run 无该列值时不产生失败行，历史 `run_blocked` 与 `attribution failed` 事件保持可读。
 
 ### 5.14 预览端点（`service/evolution/potential.py` + `api/evolution_workspace.py`）
 

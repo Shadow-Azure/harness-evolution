@@ -18,7 +18,6 @@ from app.db.models.domain import bad_case_analysis, bad_cases, probe_reports
 from app.db.models.evolution import evolution_runs
 from app.errors import AppError
 from app.service.evolution.attribution import AttributionRunner, RuleBasedEngine
-from app.service.evolution.engine.contracts import RunBlocked
 from app.service.evolution.prepare import EvolutionPrepareService
 from app.service.evolution.stages import (
     EvolutionStageService,
@@ -108,10 +107,10 @@ async def test_v2_run_returns_all_seven_steps_in_order(harness: Harness) -> None
     assert iteration.payload.rounds[0].case_count == 1  # type: ignore[union-attr]
 
 
-async def test_unreported_candidate_counts_as_potential_but_not_fresh(harness: Harness) -> None:
-    """A failed attribution keeps a single-target case visible as a skipped row."""
+async def test_failed_attribution_is_an_explicit_failed_row(harness: Harness) -> None:
+    """A case failure is visible with its reason and never blocks the run."""
     await _seed_self_case(harness)
-    await _create_run(harness.database)
+    await _create_run(harness.database, mode="cluster_only")
     reports = AttributionRepository(harness.database)
     prepare = EvolutionPrepareService(
         EvolutionRepository(harness.database),
@@ -121,21 +120,31 @@ async def test_unreported_candidate_counts_as_potential_but_not_fresh(harness: H
         AttributionRunner(reports, engine_factory=lambda _: FailingEngine()),
         FakeWorkspacePreparer(),
     )
-    with pytest.raises(RunBlocked):
-        await prepare.handle(_job())
+    await prepare.handle(_job())
+    run = await EvolutionRepository(harness.database).get_run("run-m10-04")
+    assert run is not None
+    assert run.status == "completed"
+    assert run.blocked_stage is None
     step = await _stage_service(harness.database).step("run-m10-04", "attribution")
     assert step.key == "attribution"
     assert step.payload.summary.potential == 1
     assert step.payload.summary.fresh == 0
     assert step.payload.summary.object_level == 0
+    assert step.payload.summary.failed == 1
+    assert step.payload.summary.failed_cases
     (row,) = step.payload.rows
     assert row.bad_case_id == "case-m10-04"
-    assert row.source == "skipped"
-    assert row.attribution_id == ""
+    assert row.source == "failed"
+    assert row.conclusion == "failed"
+    assert row.attribution_id is None
     assert row.object_level is False
     assert row.member_id is None
     assert row.member_name == "deep-research"
     assert row.case_object_name == "deep-research"
+    assert row.failure is not None
+    assert row.failure.reason == "timeout"
+    assert row.failure.error_type == "TimeoutError"
+    assert len(row.failure.detail) <= 200
 
 
 async def test_step_keeps_inconclusive_reports_out_of_non_target_count(harness: Harness) -> None:

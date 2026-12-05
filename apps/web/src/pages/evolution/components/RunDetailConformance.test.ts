@@ -47,6 +47,7 @@ const run = {
     attributed: 1,
     reused: 0,
     clusters: 1,
+    failed: 0,
     byCategory: { flow: 0, context: 0, model: 0, prompt: 0, error: 1 },
   },
   progress: {
@@ -762,6 +763,10 @@ describe("run detail conformance", () => {
           reports: 2,
           memberReports: 2,
           multiMemberCases: 0,
+          failed: 0,
+          jointCases: 0,
+          multiObjectCases: 0,
+          unattributedCases: 0,
         },
         rows: [
           {
@@ -773,6 +778,7 @@ describe("run detail conformance", () => {
             memberId: "member-deep-research",
             memberName: "deep-research",
             objectLevel: false,
+            joint: false,
             description: "读取越界",
             source: "cached",
             confidence: 0.82,
@@ -786,6 +792,7 @@ describe("run detail conformance", () => {
             memberId: "member-code-review",
             memberName: "code-review",
             objectLevel: false,
+            joint: false,
             description: "与所选对象无关",
             source: "fresh",
             confidence: null,

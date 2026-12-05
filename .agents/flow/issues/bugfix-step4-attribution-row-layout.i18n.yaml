@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/flow/issues/bugfix-step4-attribution-row-layout.md
+bugfix-step4-attribution-row-layout.md: 44246db02f84a2a4c062efbffcc47979d579622b
+bugfix-step4-attribution-row-layout.en.md: 116cd6de5fc04871e0b6a8c1bf295fdfb7749178

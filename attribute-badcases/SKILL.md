@@ -46,14 +46,14 @@ user-invocable: true
 - 步骤 1: 读取输入，确认全部 badcase 及其关联信息。
 - 步骤 2: 恢复完整 session 多叉树和 trace。
 - 步骤 3: 收集 badcase对应用到的 Skill、Codespec框架、先验分析及其他必要背景。
-- 步骤 4：逐条定位每个 badcase 的引入点、检出点和失败机制，并完成逐badcase归因、生成 Proposal 并写入 probe_report.json。
+- 步骤 4：逐条定位每个 badcase 的引入点、检出点和失败机制，并完成逐badcase归因、生成 Proposal 并写入 probe_report.json；联合 scope 下先做整对象分析再按对象拆分 findings（步骤 4.7）。
 - 步骤 5: 核验全部单条报告和证据引用。
 
 只有前置步骤实际完成后，才能更新对应 TODO 为完成状态。
 
 ## 步骤1: 确认本次 Badcase 与选定对象
 
-一次调用只处理输入中的一条 Badcase。Session 提供整棵树的上下文。先确认 `selected_target` 的类型、名称和版本，再区分上报位置与实际引入问题的位置。
+一次调用只处理输入中的一条 Badcase。Session 提供整棵树的上下文。先确认 `selected_target` 的类型、名称和版本；当 `selected_target.scope == "joint"` 时，它的 `members[]` 列出全部成员，按步骤 4.7 做整对象联合分析。再区分上报位置与实际引入问题的位置。
 
 ### 输入格式
 
@@ -378,6 +378,30 @@ python3 .claude/skills/attribute-badcases/make_probe_report.py \
 - 报告内容（`--probe_type` / `--probe_object` / `probe_description` / `probe_analysis` ）必须是你从 trace 与对象 skill
   得出的真实归因，不得伪造；若无法确定，`attribute_type` 用 `unknown` 并如实说明。
 - 如果当前运行环境无法调用脚本或写入文件，必须明确说明，不能声称已落盘。
+
+## 步骤4.7: 多成员进化对象的联合归因
+
+当 `selected_target.scope == "joint"` 时，本次分析对象是整个进化对象，不是单个成员：`selected_target.members[]` 列出全部冻结成员，`attribute_source.md` 依次给出每个成员的定义。对 discovery case 必须同时读取所有成员定义与本 case 的 trace 证据，先给出 case 级联合结论，再由证据决定输出 0、1 或 N 个对象 finding；Session 命中列表只是上下文，不是可归因成员的白名单。self case 仍只归因上报成员。
+
+- 0 个成员：输出空 findings，并在 `--case-summary` 说明无法归因到成员的原因（外部原因、证据不足或无法定位），不能伪造成员报告。
+- 1 个成员：输出一个 finding，role 为 `primary`（或 `contributing`），并写清该成员的问题、证据与改进方向。
+- 多个成员：每个对象一个 finding，分别标注 leading 对象（`primary`）与被牵连对象（`contributing`），保留 case 级联合结论说明它们在同一 case 中的关系；`non_target` 表示该成员被证据排除。
+
+联合归因使用 v3 报告，先用脚本生成本例的 case 级结论和 finding 列表：
+
+```sh
+python3 .claude/skills/attribute-badcases/make_probe_report.py \
+  --input-badcase input_badcase.json \
+  --bad-case-id "<badcase_id>" \
+  --root-cause "<case 级结论或证据缺口>" \
+  --case-summary "<联合结论：谁是主因、谁被牵连>" \
+  --findings-json findings.json \
+  --probe-description "<case 级问题概述>" \
+  --probe-analysis "<逐对象分析并引用 trace>" \
+  --output probe_report.json
+```
+
+`findings.json` 是 finding 数组，每项包含 `member_id`（已知时）、`object_type`、`object_name`、`object_version`、`role`、`conclusion`、`category`、`problem`、`analysis`、`evidence`、`confidence`、`suggestion_clues`、`warnings`。脚本会校验 finding 的角色、结论与类别，并生成 `schema_version="probe-report/v3"`、`target_scope="joint"`、`outcome` 与 `case_summary`。证据只支持一个成员时不要为了“联合”而虚构第二个对象；证据同时指向多个成员时，不能只写一个后把其余成员省略。
 
 ## 步骤5: 核验全部单条报告和证据引用。
 

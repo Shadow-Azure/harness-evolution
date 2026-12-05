@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, Protocol, cast
 from urllib.parse import urlsplit
 
@@ -29,6 +29,7 @@ from app.db.models.jobs import JobRunRecord
 from app.errors import AppError, ErrorCode
 from app.service.evolution.ai_observability import AiAgentCall
 from app.service.evolution.attribution import AttributionRunner, AttributionRunSummary
+from app.service.evolution.attribution_failure import persisted_failure_payloads
 from app.service.evolution.attribution_jobs import candidate_snapshot
 from app.service.evolution.backoff import next_retry_at as next_retry_deadline
 from app.service.evolution.candidate_policy import CandidatePolicy
@@ -360,6 +361,13 @@ class EvolutionPrepareService:
                             error_stage="prepare",
                             retryable=True,
                         ) from exc
+                    await self._persist_attribution_failures(
+                        run,
+                        summary,
+                        tuple(item.bad_case_id for item in batch),
+                        job_id=job.id,
+                        attempt=job.attempt,
+                    )
                     await self._record_attribution_batches(run, summary, job.id)
                     await checkpoint(self._runs, run.id)
             rows = await self._candidates.list(run.id)
@@ -367,6 +375,7 @@ class EvolutionPrepareService:
             stats.update(
                 {
                     "attributed": await self._attributed_count(run),
+                    "failed": _failed_case_count(rows),
                     "reused": sum(row.is_cached for row in rows),
                     "byCategory": await self._category_counts(run),
                 }
@@ -924,11 +933,64 @@ class EvolutionPrepareService:
                     "truncated": summary.evidence_skips_truncated,
                 },
             )
+        if summary.failed:
+            failure_payload: dict[str, Any] = {
+                "count": summary.failed,
+                "reasons": dict(summary.failure_reasons),
+                "truncated": summary.failures_truncated,
+            }
+            if summary.created + summary.reused == 0:
+                # All included cases failed: keep the run moving, but state the
+                # empty clustering source explicitly instead of faking success.
+                failure_payload["source"] = "empty"
+            await self._record(
+                run.id,
+                "attribution_partial",
+                level="warn",
+                stage="prepare",
+                step_index=3,
+                message=f"归因失败 {summary.failed} 个，保留其他报告并继续",  # noqa: RUF001,
+                job_id=job_id,
+                payload=failure_payload,
+            )
+
+    async def _persist_attribution_failures(
+        self,
+        run: EvolutionRunRecord,
+        summary: AttributionRunSummary,
+        case_ids: Sequence[str],
+        *,
+        job_id: str | None,
+        attempt: int,
+    ) -> None:
+        """Persist per-case failures when prepare owns the runner directly.
+
+        The durable job handler persists the same facts for its own lane; this
+        helper covers the no-dispatcher composition used by tests and legacy
+        callers. Successful re-attempts clear the previous annotation first.
+
+        Args:
+            run: Evolution run owning the candidates.
+            summary: Outcome of the batch that just finished.
+            case_ids: Candidate case ids evaluated by that batch.
+            job_id: Prepare job that owned this direct invocation.
+            attempt: Attempt number of that job.
+        """
+        await self._candidates.clear_attribution_failures(run.id, tuple(case_ids))
+        if summary.failures:
+            failures = tuple(
+                replace(item, job_id=job_id, attempt=max(attempt, 1)) for item in summary.failures
+            )
+            await self._candidates.record_attribution_failures(
+                run.id,
+                persisted_failure_payloads(failures),
+            )
 
     async def _final_stats(self, run: EvolutionRunRecord) -> dict[str, Any]:
         """Return the complete persisted V2 stats after a successful prepare."""
         stats = dict(run.stats)
         stats["attributed"] = await self._attributed_count(run)
+        stats["failed"] = _failed_case_count(await self._candidates.list(run.id))
         stats["byCategory"] = await self._category_counts(run)
         return stats
 
@@ -1212,6 +1274,13 @@ def _severity_comparison(cluster: EnhancedCluster) -> dict[str, Any]:
         "dimensions": dict(cluster.dimensions),
         "vector": cluster.vector,
     }
+
+
+def _failed_case_count(rows: Sequence[Any]) -> int:
+    """Count included candidates that carry a durable failure annotation."""
+    return len(
+        {row.bad_case_id for row in rows if row.included and row.attribution_failure is not None},
+    )
 
 
 def _batches(total: int) -> tuple[tuple[int, int], ...]:

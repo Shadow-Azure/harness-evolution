@@ -3509,6 +3509,7 @@ async def test_mysql_attribution_repository_upsert_is_atomic() -> None:
             "included",
             "included_reason",
             "source_evidence",
+            "attribution_failure",
             "probe_id",
             "is_cached",
             "created_at",
