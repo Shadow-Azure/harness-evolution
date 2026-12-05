@@ -11,7 +11,7 @@ depends:
   - bugfix-73
   - bugfix-84
 priority: P2
-status: in-progress
+status: done
 scope:
   - .agents/**
   - apps/api/alembic/**
