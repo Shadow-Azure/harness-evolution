@@ -604,6 +604,8 @@ Index.vue（grid: 340px 1fr）
 6. 推导过程（`reasoning`，Markdown 渲染；`reason` 按纯文本渲染）。
 7. 结论边界：只作用于该对象版本，不修改 bad case，不影响其它对象的潜在关系。
 
+> 最近一次归因失败：`AttributionPage.latestFailure` 非空时，在结论横幅之后显示「最近一次归因失败 · <原因>」及脱敏 detail、对象·成员、错误类型、尝试次数与时间；无归因且有失败标注时用该块替代仅「尚未归因」的解释，历史归因列表的分页与总数不受影响。失败原因固定文案：`timeout` → 归因执行超时（上限 1200 秒）；`provider_error` → Provider 调用失败；`report_invalid` → 归因报告校验失败；`evidence_unavailable` → 案例证据不可用；`unknown` → 归因执行失败。detail 只展示脱敏摘要，不展示原始异常堆栈、Prompt 或 Session 正文。
+
 > `reasoning` 与 `BadCase.reason` 走 `utils/markdown.ts`（`html:false`、`breaks:true`、`linkify:true`；代码块等宽横向滚动，不接语法高亮）；归因结论 `AttributionReport.reason` 保持纯文本插值，不经过该渲染器。两处 Markdown 外链都 `target="_blank" rel="noopener noreferrer"`；问题描述不渲染原始 HTML，Markdown 图片降级为 alt 文本。
 
 > 注意：问题描述 tab 的"关联对象"是 **bad_case 的 object（上报者）**；归因 tab 的"对象"是 **归因对象·版本**，`discovery` 场景下两者不同，不要混用。
@@ -624,7 +626,7 @@ Index.vue（筛选/页码状态 + 查询）
 - 列表把进行中与历史混排，按创建时间倒序；默认每页 10 条，前端不重排、不二次统计。`useEvolutionRuns(workspaceId, query)` 把 `from/to/status/object/policy/page/pageSize` 放进 query key，请求工作空间接口 `GET /api/workspaces/{wid}/evolution/runs`；响应为 `{ items, total, page, pageSize, objects }`。
 - 筛选头：两个日期输入（`createdAt` 自然日闭区间）、状态下拉（正在执行含准备中/运行中/已阻塞、已暂停、已完成含已中断、失败）、对象下拉（接口返回的去重成员名，多成员运行命中任一）、策略下拉（默认/自定义）与「重置」。任一筛选变化把页码重置为 1；无命中显示「没有匹配的运行」与重置提示；底部显示「共 N 条 · 第 X / Y 页」和上一页/下一页。
 - 行结构：主区依次为标题与状态徽标、对象 chip + 对象数 + 时间段 + 工作空间 + 策略 + 缓存、进度条或终评；右侧固定 344px，首行是 `createdAt` 与 compact `RunControl`，其下是 3 列 × 2 行的六项统计。标题单行省略并用 `title` 保留全文；对象与开启的缓存保留 chip，空间、策略与「不复用缓存」用中性纯文本。
-- 创建人保留在 DTO，不在列表渲染。工作空间名来自 auth store 的当前路由空间；缺失时按空串处理，不伪造名称。状态徽标与 tooltip 复用原语义：`failed` / `interrupted` 显示红/橙徽章 + `error.message` tooltip，点击徽章不触发行跳转，点击行进入详情。
+- 创建人保留在 DTO，不在列表渲染。工作空间名来自 auth store 的当前路由空间；缺失时按空串处理，不伪造名称。状态徽标与 tooltip 复用原语义：`failed` / `interrupted` 显示红/橙徽章 + `error.message` tooltip，点击徽章不触发行跳转，点击行进入详情。单 case 归因失败不改变 run 状态：卡片继续显示运行中/已完成，不因失败标注进入 `blocked`；只有批次级 fatal 错误才按 `run.error` 展示。
 - 进度条：`progress.percent` 直接用；阶段文案 `progress.stageLabel` 直接用（后端算）。终评行展示 `final.bestScore`、`initScore`、Δ 与 `progress.accepted / stats.clusters`；`final` 为空时显示「终评数据暂不可用」，cluster-only 显示专用文案，失败行不塌陷。
 - 空态与加载：首屏 loading 用共享骨架；筛选/翻页期间保留上一页数据（`keepPreviousData`），不闪回骨架。接口错误用共享 ErrorState + 重试，保留页头。
 - 滚动归属：工作区壳层固定 `main.workspace-main` 的高度并隐藏溢出，列表根节点 `.run-list-page` 以全宽 `height: 100%; overflow-y: auto` 承担页级滚动；左右内边距取 `max(24px, calc((100% - 1080px) / 2 + 24px))`，滚动条落在窗口右缘、内容列保持 1080px 框架。列表网格以 `align-content: start` 让页头、列表卡和空提示按内容高度从顶部排列，剩余高度留在滚动容器底部；空列表与少量记录不得拉伸列表卡或行间距。≤640px 时随壳层回到文档滚动，筛选栏换行且不产生横向溢出。
@@ -779,7 +781,7 @@ SkillResourcePage.vue
 ```text
 RunDetail.vue
 ├── DetailHeader.vue（标题 + 状态 + 空间 badge；无创建人 · 时间、无“推进一轮”按钮）
-├── blockedBanner（push/eval/attribution 失败时显示阶段、错误、自动重试时间、[重试]）
+├── blockedBanner（push/eval 失败或 run 级 fatal 错误时显示阶段、错误、自动重试时间、[重试]）
 ├── 详情页签（七步详情 / 执行日志；日志由 `?tab=logs` 承载）
 ├── infoPanel（目标与输入：4 列 kv-grid + 潜在 bad case 归因结论分布 + 策略/缓存 chip + 工作区折叠区）
 ├── StepperPanel.vue（步数由 run.steps 决定：七步）
@@ -802,10 +804,12 @@ RunDetail.vue
 | 1 选择范围 | 条件摘要（对象@版本、时间窗、策略、缓存开关）+ 统计 |
 | 2 Session 关联 | 4 条/页表格（Session 短标签 + 完整 Session ID / 对象触发点 / bad case 数 / 潜在数）；Session 单元格用 `short` 单行省略，`title` 悬停展示完整标题，固定列宽保证四列同屏；存量 run 缺 `short` 时用 `title[:120]` 兜底 + 跳过统计 |
 | 3 潜在 bad case | 5 条/页，含「命中原因」列；`unknown` 标注触发点顺序待重放 |
-| 4 对象归因 | 统计潜在 / 可归因 / 非该对象 / 复用缓存 / 缺报告 / 本次新增 + 表格（来源 bad case / 归因 ID / 分类 / 现象 / 结果来源 cached\|fresh\|skipped / 置信度）；对象·版本与本次 Skill 在 step 标题，不在表格重复「结论」；来源 bad case 与归因报告 ID 均为新窗口深链（问题描述 / 归因分析，`at` 选中该行归因） |
+| 4 对象归因 | 统计潜在 / 可归因 / 非该对象 / 复用缓存 / 缺报告 / 本次新增 / 归因失败 + 表格（来源 bad case / 归因 ID / 分类 / 现象 / 结果来源 cached\|fresh\|skipped\|failed / 置信度）；对象·版本与本次 Skill 在 step 标题，不在表格重复「结论」；来源 bad case 与归因报告 ID 均为新窗口深链（问题描述 / 归因分析，`at` 选中该行归因） |
 | 5 聚类与严重度 | 簇卡片按 severity 降序，每簇标题 + 聚类描述 + 可折叠来源归因报告表（归因报告 / 归因问题描述 / 进化对象 · 成员 / 分类 / 来源 bad case / 报告时间；报告 ID 与来源 bad case 分别为新窗口深链，报告缺失的单元格显示「—」），默认展开第一簇（或 active 簇）；报告回退行与 legacy V1 run 保留旧 7 列 bad-case 表 |
 | 6 迭代优化 | 沿用既有轮次卡（patch/candidate/push/eval/接纳），来源问题为 `cases[]`（与第 5 步同表、同报告口径） |
 | 7 测试集终评 | 沿用 V1（verdict/metrics/changes） |
+
+**第 4 步失败展示**：失败 case 追加独立行（`source=failed`、`conclusion=failed`、`attributionId=null`），显示「归因失败 · <原因>」徽章；展开后显示成员、错误类型、脱敏 detail、尝试次数与起止时间。统计卡显示「归因失败 N」（取 `summary.failed`，按 case 去重）；同一 case 的成功成员行保留，不替换也不合并。部分失败时在 step 顶部显示 warn 横幅（取 `attribution_partial` 的 message，如「归因失败 N 个，保留其他报告并继续」），不显示 blocked 横幅；对象级失败仍是 `OBJECT_LEVEL_ATTRIBUTION_FAILED` 跳过，不进失败行。重试入口与准入见 §10.2。
 
 ### 10.2 交互
 
@@ -815,6 +819,7 @@ RunDetail.vue
 | 工作区信息 | infoPanel 底部「工作区」折叠区展示 `workspace.branchName / baseRef / baseCommit / repoUrl / subDir`（路径可折叠）；点击可复制分支名 |
 | 推送状态 | 每轮展示 candidate `pushStatus`；终评展示最终 `pushStatus` 与 `pushedAt`；失败展示脱敏错误 + 「重试」按钮（调 `POST /runs/{rid}/retry`，不是旧的 `/push`） |
 | 阻塞状态 | `status=blocked` 时顶部显示 `blockedStage`、`retryAttempts`、`nextRetryAt`、错误摘要；按钮「重试」→ `/retry` → `202 jobId`；自动退避期间显示“等待自动重试” |
+| 归因失败重试 | 第 4 步部分失败横幅/失败行提供「重试失败 case」：仅当最近归因 job 为 `completed` 且 `failed>0`、run 仍 `running`、`progressUnit=4`、无 `review`/`frozen`/`empty` 归因复审时可用；调 `POST /api/workspaces/{wid}/evolution/runs/{rid}/attribution-jobs/{jobId}/retry` → `202`，新 job 带 `source=retry`，只补失败 case；成功后清空失败标注并刷新 stats/step。已过第 4 步或复审已打开/冻结/空名单时服务端 `409`，前端不显示为可重试 |
 | 首屏加载 | 先并行 `GET /runs/{rid}` + `/steps/{currentKey}` + 结论字段所需的 `/steps/range` / `/steps/attribution`（步骤未到达或正在看执行日志时不请求）+ `/events?afterSeq=0`（分页拉完）渲染初版；`preparing/running` 才建立 SSE，`blocked` 用轮询/重试，终态不建 |
 | 执行日志 | 独立 tab「执行日志」：`useRunEventLog(rid)` 分页拉库（REST 是事实源）；默认 100 条，滚动到底加载下一页；`level=error` 过滤 |
 | 异常展示 | `run.error` 存在时详情顶部显示错误横幅（stage/message/at），按钮跳日志并展开 `error.detail` |
@@ -858,7 +863,7 @@ RunLogPanel.vue
 
 - 入口：详情页「七步详情 / 执行日志」页签；切到日志写 `?tab=logs`，切回步骤删除该参数。准备中态在七步详情内显示「已受理，正在准备筛选与聚类」。
 - 数据源：`GET /runs/{rid}/events?afterSeq=&limit=`；刷新/重进以接口为准。
-- 事件颜色：`info` 灰、`warn` 橙、`error` 红；`candidate_committed` / `eval_completed` / `cluster_accepted` 用不同图标。
+- 事件颜色：`info` 灰、`warn` 橙、`error` 红；`candidate_committed` / `eval_completed` / `cluster_accepted` 用不同图标。`attribution_partial` 固定为 `warn`：message 显示「归因失败 N 个，保留其他报告并继续」，展开 payload 显示 `count` / `reasons` / `truncated`（全部失败时另有 `source=empty`）。
 - `error.detail` 默认折叠，避免长堆栈撑爆布局；复制按钮只复制脱敏后的内容。
 - 事件与步骤联动：点击带 `stepIndex` 的事件切到对应 step；点击 `clusterId` 滚动到簇卡。
 - 运行中新增事件自动滚到底；用户手动上滚时暂停自动滚动。

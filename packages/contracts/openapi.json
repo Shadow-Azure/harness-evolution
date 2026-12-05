@@ -213,6 +213,120 @@
         "title": "AttributionAnalysis",
         "type": "object"
       },
+      "AttributionCaseFailureView": {
+        "additionalProperties": false,
+        "description": "Public, sanitized view of one durable attribution failure.",
+        "properties": {
+          "attempt": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "badCaseId": {
+            "maxLength": 64,
+            "title": "Badcaseid",
+            "type": "string"
+          },
+          "detail": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Detail",
+            "type": "string"
+          },
+          "durationMs": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Durationms",
+            "type": "integer"
+          },
+          "errorType": {
+            "default": "Exception",
+            "maxLength": 128,
+            "title": "Errortype",
+            "type": "string"
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "title": "Finishedat",
+            "type": "string"
+          },
+          "jobId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jobid"
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
+          "memberIds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Memberids",
+            "type": "array"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/AttributionFailureMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "objectName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objectname"
+          },
+          "reason": {
+            "default": "unknown",
+            "enum": [
+              "timeout",
+              "provider_error",
+              "report_invalid",
+              "evidence_unavailable",
+              "unknown"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "title": "Startedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "badCaseId",
+          "startedAt",
+          "finishedAt"
+        ],
+        "title": "AttributionCaseFailureView",
+        "type": "object"
+      },
       "AttributionDetail": {
         "additionalProperties": false,
         "description": "One attribution with its reasoning, evidence warnings, and trigger compare.",
@@ -692,6 +806,38 @@
         "title": "AttributionExecutionManifest",
         "type": "object"
       },
+      "AttributionFailureMember": {
+        "additionalProperties": false,
+        "description": "One member named by a joint attribution failure.",
+        "properties": {
+          "memberId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
+          "objectName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objectname"
+          }
+        },
+        "title": "AttributionFailureMember",
+        "type": "object"
+      },
       "AttributionFinding": {
         "additionalProperties": false,
         "description": "One object-level member conclusion inside a joint case attribution.\n\nA joint analysis may name zero, one, or several members. Each finding is the\nper-object slice the runner persists as its own clusterable report row; the\ncase-level joint report keeps the whole list.",
@@ -1090,6 +1236,25 @@
             "title": "Failed",
             "type": "integer"
           },
+          "failedCases": {
+            "items": {
+              "$ref": "#/components/schemas/AttributionCaseFailureView"
+            },
+            "title": "Failedcases",
+            "type": "array"
+          },
+          "failedCasesTruncated": {
+            "default": 0,
+            "title": "Failedcasestruncated",
+            "type": "integer"
+          },
+          "failureReasons": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Failurereasons",
+            "type": "object"
+          },
           "jointCases": {
             "default": 0,
             "title": "Jointcases",
@@ -1370,7 +1535,7 @@
       },
       "AttributionPage": {
         "additionalProperties": false,
-        "description": "One deterministic newest-first page of a case's attributions.",
+        "description": "One deterministic newest-first page of a case's attributions.\n\n``latestFailure`` surfaces the newest durable case-failure annotation even\nwhen that attempt wrote no report, so the case detail can explain why a run\nstopped short of producing an attribution.",
         "properties": {
           "items": {
             "items": {
@@ -1378,6 +1543,16 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "latestFailure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttributionCaseFailureView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "page": {
             "minimum": 1.0,
@@ -4536,6 +4711,7 @@
               "attribution_created",
               "attribution_reused",
               "attribution_skipped",
+              "attribution_partial",
               "workspace_prepared",
               "clusters_created",
               "ai_agent_call",
@@ -4934,6 +5110,11 @@
           "clusters": {
             "default": 0,
             "title": "Clusters",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
             "type": "integer"
           },
           "potential": {
@@ -9998,8 +10179,15 @@
         "description": "One case attribution conclusion of step 4.\n\n``session_id`` is the source Session that owns the bad case. The client\nneeds it to build the canonical error-detail deep link without a second\nlookup; rows without a Session cannot offer that link.",
         "properties": {
           "attributionId": {
-            "title": "Attributionid",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attributionid"
           },
           "badCaseId": {
             "title": "Badcaseid",
@@ -10051,7 +10239,8 @@
                 "enum": [
                   "attributed",
                   "non_target",
-                  "inconclusive"
+                  "inconclusive",
+                  "failed"
                 ],
                 "type": "string"
               },
@@ -10080,6 +10269,16 @@
             "default": false,
             "title": "Excluded",
             "type": "boolean"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttributionCaseFailureView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "feedback": {
             "anyOf": [
@@ -10198,7 +10397,8 @@
             "enum": [
               "cached",
               "fresh",
-              "skipped"
+              "skipped",
+              "failed"
             ],
             "title": "Source",
             "type": "string"
@@ -10236,6 +10436,18 @@
         "additionalProperties": false,
         "description": "Counts of the attribution step, including object-level rows.",
         "properties": {
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "failedCases": {
+            "items": {
+              "$ref": "#/components/schemas/AttributionCaseFailureView"
+            },
+            "title": "Failedcases",
+            "type": "array"
+          },
           "fresh": {
             "default": 0,
             "title": "Fresh",

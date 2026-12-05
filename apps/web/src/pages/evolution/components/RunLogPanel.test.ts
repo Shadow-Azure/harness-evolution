@@ -289,6 +289,32 @@ describe("RunLogPanel", () => {
     expect(wrapper.text()).toContain("已复制");
   });
 
+  it("renders attribution_partial as a warn event with its icon", async () => {
+    server.use(
+      http.get(`${eventsBase}/run-events/events`, () =>
+        HttpResponse.json(
+          page([
+            event(4, {
+              eventType: "attribution_partial",
+              level: "warn",
+              stage: "prepare",
+              stepIndex: 3,
+              clusterId: null,
+              message:
+                "归因部分失败：1 个 case 失败，保留 6 份报告并继续聚类",
+            }),
+          ]),
+        )),
+    );
+    const wrapper = await mountPanel();
+
+    const row = wrapper.get("[data-event-seq='4']");
+    expect(row.classes()).toContain("warn");
+    expect(row.get(".event-icon").text()).toBe("!");
+    expect(row.text()).toContain("attribution_partial");
+    expect(row.text()).toContain("归因部分失败");
+  });
+
   it("does not link to a future or missing navigation target", async () => {
     server.use(
       http.get(`${eventsBase}/run-events/events`, () =>

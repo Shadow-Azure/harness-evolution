@@ -47,6 +47,7 @@ const run = {
     attributed: 1,
     reused: 0,
     clusters: 1,
+    failed: 0,
     byCategory: { flow: 0, context: 0, model: 0, prompt: 0, error: 1 },
   },
   progress: {
@@ -762,6 +763,7 @@ describe("run detail conformance", () => {
           reports: 2,
           memberReports: 2,
           multiMemberCases: 0,
+          failed: 0,
           jointCases: 0,
           multiObjectCases: 0,
           unattributedCases: 0,

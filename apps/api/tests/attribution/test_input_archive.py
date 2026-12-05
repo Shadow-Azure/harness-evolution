@@ -13,6 +13,7 @@ from app.service.acquisition.local_sessions import LocalAgentPayload
 from app.service.acquisition.payload_store import RootIdentity
 from app.service.evolution.attribution import AttributionInput
 from app.service.evolution.attribution_inputs import CaseInputArchive, disk_id
+from app.service.evolution.engine.contracts import ConfigError
 from app.service.evolution.local_attribution import LocalAttribution
 from app.utils.time import now_shanghai
 from tests.attribution.support import CASE_ID, SESSION_ID, Harness
@@ -190,10 +191,10 @@ async def test_target_source_failure_never_caches_partial_or_moved_content(
     with pytest.raises(GitContentUnavailable, match="content_unavailable"):
         await service._target_prompt(item)
     source.read_file = AsyncMock(side_effect=GitContentUnavailable("file_not_found"))
-    with pytest.raises(ValueError, match="unavailable"):
+    with pytest.raises(ConfigError, match="unavailable"):
         await service._target_prompt(item)
     source.read_file = AsyncMock(return_value="# Agent\nDifferent definition.")
-    with pytest.raises(ValueError, match="changed since launch"):
+    with pytest.raises(ConfigError, match="changed since launch"):
         await service._target_prompt(item)
     source.read_file = AsyncMock(side_effect=[GitContentUnavailable("file_not_found"), body])
     assert await service._target_prompt(item) == body

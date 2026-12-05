@@ -2341,6 +2341,60 @@ export interface components {
             summary: string;
         };
         /**
+         * AttributionCaseFailureView
+         * @description Public, sanitized view of one durable attribution failure.
+         */
+        AttributionCaseFailureView: {
+            /**
+             * Attempt
+             * @default 1
+             */
+            attempt: number;
+            /** Badcaseid */
+            badCaseId: string;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /**
+             * Durationms
+             * @default 0
+             */
+            durationMs: number;
+            /**
+             * Errortype
+             * @default Exception
+             */
+            errorType: string;
+            /**
+             * Finishedat
+             * Format: date-time
+             */
+            finishedAt: string;
+            /** Jobid */
+            jobId?: string | null;
+            /** Memberid */
+            memberId?: string | null;
+            /** Memberids */
+            memberIds?: string[];
+            /** Members */
+            members?: components["schemas"]["AttributionFailureMember"][];
+            /** Objectname */
+            objectName?: string | null;
+            /**
+             * Reason
+             * @default unknown
+             * @enum {string}
+             */
+            reason: "timeout" | "provider_error" | "report_invalid" | "evidence_unavailable" | "unknown";
+            /**
+             * Startedat
+             * Format: date-time
+             */
+            startedAt: string;
+        };
+        /**
          * AttributionDetail
          * @description One attribution with its reasoning, evidence warnings, and trigger compare.
          */
@@ -2479,6 +2533,16 @@ export interface components {
             target: components["schemas"]["AttributionTargetRef"];
             /** Workspaceid */
             workspaceId: string;
+        };
+        /**
+         * AttributionFailureMember
+         * @description One member named by a joint attribution failure.
+         */
+        AttributionFailureMember: {
+            /** Memberid */
+            memberId?: string | null;
+            /** Objectname */
+            objectName?: string | null;
         };
         /**
          * AttributionFinding
@@ -2647,6 +2711,17 @@ export interface components {
              * @default 0
              */
             failed: number;
+            /** Failedcases */
+            failedCases?: components["schemas"]["AttributionCaseFailureView"][];
+            /**
+             * Failedcasestruncated
+             * @default 0
+             */
+            failedCasesTruncated: number;
+            /** Failurereasons */
+            failureReasons?: {
+                [key: string]: number;
+            };
             /**
              * Jointcases
              * @default 0
@@ -2779,10 +2854,15 @@ export interface components {
         /**
          * AttributionPage
          * @description One deterministic newest-first page of a case's attributions.
+         *
+         *     ``latestFailure`` surfaces the newest durable case-failure annotation even
+         *     when that attempt wrote no report, so the case detail can explain why a run
+         *     stopped short of producing an attribution.
          */
         AttributionPage: {
             /** Items */
             items: components["schemas"]["AttributionItem"][];
+            latestFailure?: components["schemas"]["AttributionCaseFailureView"] | null;
             /** Page */
             page: number;
             /** Pagesize */
@@ -4036,7 +4116,7 @@ export interface components {
              * Eventtype
              * @enum {string}
              */
-            eventType: "run_created" | "prepare_started" | "sessions_linked" | "potential_computed" | "attribution_created" | "attribution_reused" | "attribution_skipped" | "workspace_prepared" | "clusters_created" | "ai_agent_call" | "degraded" | "step_advanced" | "run_pause_requested" | "run_paused" | "run_continued" | "run_blocked" | "run_resumed" | "final_completed" | "run_failed" | "run_interrupted" | "job_recovered" | "patch_generated" | "candidate_committed" | "candidate_pushed" | "eval_submitted" | "eval_polled" | "eval_completed" | "eval_failed" | "eval_timeout" | "cluster_accepted" | "cluster_rejected" | "push_started" | "push_retry_scheduled" | "push_succeeded" | "push_failed";
+            eventType: "run_created" | "prepare_started" | "sessions_linked" | "potential_computed" | "attribution_created" | "attribution_reused" | "attribution_skipped" | "attribution_partial" | "workspace_prepared" | "clusters_created" | "ai_agent_call" | "degraded" | "step_advanced" | "run_pause_requested" | "run_paused" | "run_continued" | "run_blocked" | "run_resumed" | "final_completed" | "run_failed" | "run_interrupted" | "job_recovered" | "patch_generated" | "candidate_committed" | "candidate_pushed" | "eval_submitted" | "eval_polled" | "eval_completed" | "eval_failed" | "eval_timeout" | "cluster_accepted" | "cluster_rejected" | "push_started" | "push_retry_scheduled" | "push_succeeded" | "push_failed";
             /** Jobid */
             jobId: string | null;
             /**
@@ -4184,6 +4264,11 @@ export interface components {
              * @default 0
              */
             clusters: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
             /**
              * Potential
              * @default 0
@@ -6115,7 +6200,7 @@ export interface components {
          */
         StepAttributionRow: {
             /** Attributionid */
-            attributionId: string;
+            attributionId: string | null;
             /** Badcaseid */
             badCaseId: string;
             /** Caseobjectname */
@@ -6125,7 +6210,7 @@ export interface components {
             /** Category */
             category: ("model" | "prompt" | "error" | "flow" | "context") | null;
             /** Conclusion */
-            conclusion?: ("attributed" | "non_target" | "inconclusive") | null;
+            conclusion?: ("attributed" | "non_target" | "inconclusive" | "failed") | null;
             /** Confidence */
             confidence: number | null;
             /** Description */
@@ -6135,6 +6220,7 @@ export interface components {
              * @default false
              */
             excluded: boolean;
+            failure?: components["schemas"]["AttributionCaseFailureView"] | null;
             feedback?: components["schemas"]["ReportFeedback"] | null;
             /** Findings */
             findings?: components["schemas"]["StepAttributionFinding"][];
@@ -6168,7 +6254,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "cached" | "fresh" | "skipped";
+            source: "cached" | "fresh" | "skipped" | "failed";
             /** Targetscope */
             targetScope?: ("member" | "object" | "joint") | null;
         };
@@ -6177,6 +6263,13 @@ export interface components {
          * @description Counts of the attribution step, including object-level rows.
          */
         StepAttributionSummary: {
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /** Failedcases */
+            failedCases?: components["schemas"]["AttributionCaseFailureView"][];
             /**
              * Fresh
              * @default 0

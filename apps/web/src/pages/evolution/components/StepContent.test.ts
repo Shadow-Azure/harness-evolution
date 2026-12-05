@@ -192,6 +192,7 @@ const attributionStep = {
       reports: 2,
       memberReports: 2,
       multiMemberCases: 0,
+      failed: 0,
       jointCases: 0,
       multiObjectCases: 0,
       unattributedCases: 0,
@@ -340,6 +341,7 @@ const run = {
     attributed: 1,
     reused: 0,
     clusters: 1,
+    failed: 0,
     byCategory: { flow: 0, context: 0, model: 0, prompt: 0, error: 1 },
   },
   progress: {
@@ -1083,6 +1085,102 @@ describe("evolution step content", () => {
     expect(wrapper.get("td.id a").attributes("href")).toContain("tab=desc");
   });
 
+  it("marks a failed member row with fixed reason, sanitized details and partial banner", () => {
+    const failure = {
+      badCaseId: "case-1",
+      memberId: "member-code-review",
+      objectName: "code-review",
+      reason: "timeout" as const,
+      errorType: "TimeoutError",
+      detail:
+        "归因 Skill 运行超过 1200 秒上限后被中止；原始输出与异常堆栈未保留。",
+      attempt: 2,
+      durationMs: 1_222_000,
+      startedAt: "2026-12-05T23:03:20+08:00",
+      finishedAt: "2026-12-05T23:23:42+08:00",
+      jobId: "job-01M9298056Q3HMDW37Z6HCCPKD",
+    };
+    const failedRow = {
+      badCaseId: "case-1",
+      sessionId: "session-1",
+      attributionId: null,
+      excluded: false,
+      category: null,
+      conclusion: "failed" as const,
+      memberId: "member-code-review",
+      memberName: "code-review",
+      objectLevel: false,
+      joint: false,
+      description: "",
+      source: "failed" as const,
+      confidence: null,
+      failure,
+    };
+    const failedStep = {
+      ...attributionStep,
+      payload: {
+        summary: {
+          ...attributionStep.payload.summary,
+          failed: 1,
+          failedCases: [failure],
+        },
+        rows: [failedRow, attributionStep.payload.rows[0]!],
+      },
+    } satisfies EvolutionStepAttribution;
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { initialData: { items: [] }, staleTime: Infinity } },
+    });
+    const wrapper = mount(StepAttribution, {
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+      props: { wid: "ws-test", step: failedStep, run },
+    });
+
+    const failedStat = wrapper
+      .findAll(".wz-stats .st")
+      .find((item) => item.text().includes("归因失败"));
+    expect(failedStat?.get("b").text()).toBe("1");
+    const banner = wrapper.get("[data-testid='attribution-failure-banner']");
+    expect(banner.text()).toContain("本次有 1 个 bad case 归因失败");
+    expect(banner.text()).toContain("已保留其余 1 份报告并继续聚类，运行不会阻塞");
+    expect(banner.text()).toContain("重试只补失败 case");
+    expect(banner.find("button").exists()).toBe(false);
+
+    const group = wrapper.get("[data-testid='attribution-case-group']");
+    expect(group.attributes("rowspan")).toBe("2");
+    expect(group.text()).not.toContain("份成员报告");
+    expect(group.text()).toContain("1 个成员归因失败");
+
+    const failed = wrapper.get("tr.attr-failure-row");
+    expect(failed.get("td.report-id").text()).toBe("—");
+    expect(failed.get("td.evo-member").text()).toContain("code-review");
+    expect(failed.get("td.evo-member").text()).toContain("归因失败");
+    expect(failed.get(".type-chip").text()).toBe(
+      "归因失败 · 归因执行超时（上限 1200 秒）",
+    );
+    expect(failed.get(".source-chip").text()).toBe("失败");
+    expect(failed.get("td.membership").text()).toBe("不进入聚类");
+    expect(failed.findAll("td")[6]!.text()).toBe("—");
+
+    const details = failed.get("[data-testid='attribution-failure-details']");
+    expect((details.element as HTMLDetailsElement).open).toBe(false);
+    expect(details.text()).toContain("归因执行超时（上限 1200 秒）");
+    expect(details.text()).toContain("code-review");
+    expect(details.text()).toContain("TimeoutError");
+    expect(details.text()).toContain("第 2 次");
+    expect(details.text()).toContain(
+      "2026-12-05 23:03:20 → 2026-12-05 23:23:42（1222.0s）",
+    );
+    expect(details.text()).toContain("job-01M9298056Q3HMDW37Z6HCCPKD");
+    expect(details.text()).toContain(
+      "只展示脱敏摘要，不含异常堆栈 / Prompt / Session 正文。",
+    );
+
+    const success = wrapper.findAll("tbody tr")[1]!;
+    expect(success.get("td.report-id a").text()).toBe("attr-1");
+    expect(success.get(".type-chip").text()).toBe("错误");
+    expect(success.get("td.membership").text()).toBe("参与");
+  });
+
   it("lists every member and keeps object-level attribution rows unbundled", () => {
     const multiRun = {
       ...run,
@@ -1109,6 +1207,7 @@ describe("evolution step content", () => {
           reports: 3,
           memberReports: 2,
           multiMemberCases: 0,
+          failed: 0,
           jointCases: 0,
           multiObjectCases: 0,
           unattributedCases: 0,
@@ -1218,6 +1317,7 @@ describe("evolution step content", () => {
           reports: 1,
           memberReports: 0,
           multiMemberCases: 0,
+          failed: 0,
           jointCases: 0,
           multiObjectCases: 0,
           unattributedCases: 0,
@@ -1276,6 +1376,7 @@ describe("evolution step content", () => {
           reports: 3,
           memberReports: 3,
           multiMemberCases: 1,
+          failed: 0,
           jointCases: 0,
           multiObjectCases: 0,
           unattributedCases: 0,
@@ -1581,6 +1682,7 @@ describe("evolution step content", () => {
           jointCases: 1,
           multiObjectCases: 1,
           unattributedCases: 0,
+          failed: 0,
         },
         rows: [
           {
@@ -1658,5 +1760,140 @@ describe("evolution step content", () => {
     expect(wrapper.text()).toContain("次因");
     expect(wrapper.text()).toContain("deep-research");
     expect(wrapper.text()).toContain("code-review");
+  });
+
+  it("renders a joint finding row and a failed row in the same step", () => {
+    const failure = {
+      badCaseId: "case-failed",
+      memberId: "member-code-review",
+      objectName: "code-review",
+      reason: "timeout" as const,
+      errorType: "TimeoutError",
+      detail: "归因 Skill 运行超过 1200 秒上限后被中止。",
+      attempt: 1,
+      durationMs: 1_200_000,
+      startedAt: "2026-12-05T23:03:20+08:00",
+      finishedAt: "2026-12-05T23:23:20+08:00",
+      jobId: "job-mixed",
+    };
+    const mixedRun = {
+      ...run,
+      targets: [
+        { ...run.target },
+        { ...run.target, name: "code-review", subDir: "skills/code-review" },
+      ],
+    };
+    const mixedStep: EvolutionStepAttribution = {
+      key: "attribution",
+      index: 3,
+      title: "对象归因",
+      status: "active",
+      clickable: true,
+      payload: {
+        summary: {
+          potential: 2,
+          reused: 0,
+          fresh: 2,
+          nonTarget: 0,
+          objectLevel: 0,
+          objectLevelAttributed: 0,
+          objectLevelSkipped: 0,
+          reports: 2,
+          memberReports: 1,
+          multiMemberCases: 1,
+          jointCases: 1,
+          multiObjectCases: 1,
+          unattributedCases: 0,
+          failed: 1,
+          failedCases: [failure],
+        },
+        rows: [
+          {
+            badCaseId: "case-joint",
+            sessionId: "session-joint",
+            attributionId: "attr-joint",
+            excluded: false,
+            category: null,
+            conclusion: "attributed",
+            memberId: null,
+            memberName: null,
+            objectLevel: false,
+            joint: true,
+            targetScope: "joint",
+            outcome: "attributed",
+            caseSummary: "两个成员共同导致该 case",
+            description: "联合归因结论",
+            source: "fresh",
+            confidence: 0.8,
+            findings: [
+              {
+                memberId: "member-code-review",
+                memberName: "code-review",
+                objectType: "skill",
+                objectName: "code-review",
+                objectVersion: "v1",
+                role: "contributing",
+                conclusion: "attributed",
+                category: "error",
+                problem: "未拦截越界",
+                analysis: "缺少校验",
+                evidence: [],
+                confidence: 0.7,
+                suggestionClues: [],
+                warnings: [],
+              },
+            ],
+          },
+          {
+            badCaseId: "case-failed",
+            sessionId: "session-failed",
+            attributionId: null,
+            excluded: false,
+            category: null,
+            conclusion: "failed",
+            memberId: "member-code-review",
+            memberName: "code-review",
+            objectLevel: false,
+            joint: false,
+            description: "",
+            source: "failed",
+            confidence: null,
+            failure,
+          },
+        ],
+      },
+    };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { initialData: { items: [] }, staleTime: Infinity } },
+    });
+    const wrapper = mount(StepAttribution, {
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+      props: { wid: "ws-test", step: mixedStep, run: mixedRun },
+    });
+
+    const stats = wrapper.get(".wz-stats").text();
+    expect(stats).toContain("1联合归因");
+    expect(stats).toContain("1多对象 case");
+    expect(stats).toContain("1归因失败");
+
+    expect(wrapper.get("[data-testid='attribution-joint-chip']").text()).toContain(
+      "联合归因 · 1 个对象",
+    );
+    expect(wrapper.find("[data-testid='attribution-joint-findings']").exists()).toBe(
+      true,
+    );
+    expect(wrapper.get("td.membership").text()).toContain("成员簇 1 个");
+    expect(wrapper.text()).toContain("两个成员共同导致该 case");
+
+    const failed = wrapper.get("tr.attr-failure-row");
+    expect(failed.get(".source-chip").text()).toBe("失败");
+    expect(failed.get("td.membership").text()).toBe("不进入聚类");
+    expect(
+      failed.get("[data-testid='attribution-failure-details']").text(),
+    ).toContain("归因执行超时（上限 1200 秒）");
+    expect(
+      wrapper.get("[data-testid='attribution-failure-banner']").text(),
+    ).toContain("本次有 1 个 bad case 归因失败");
+    expect(wrapper.findAll("tbody tr")).toHaveLength(2);
   });
 });

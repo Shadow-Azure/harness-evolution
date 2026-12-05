@@ -44,6 +44,7 @@ from app.service.evolution.attribution_contracts import (
     canonical_json_hash,
     default_execution_manifest,
 )
+from app.service.evolution.attribution_failure import persisted_failure_payloads
 from app.service.evolution.potential import PotentialCase
 from app.service.evolution.stages import (
     _cluster_cases,
@@ -514,6 +515,78 @@ async def test_object_level_report_failure_is_an_explicit_skip() -> None:
         candidates = await _candidates(database, "run-object-level-failure")
         assert candidates[DISCOVERY_CASE_ID].probe_id is None
         assert candidates[MEMBER_CASE_ID].probe_id is not None
+    finally:
+        await database.dispose()
+
+
+async def test_joint_failure_records_member_set_and_keeps_sibling_step_row() -> None:
+    """One joint failure lists every frozen member and never hides the self report."""
+    tmp = Path(tempfile.mkdtemp(prefix="object-mixed-"))
+    database = await _open_database(tmp, "object-mixed")
+    try:
+        await _seed_run(
+            database,
+            "run-object-level-mixed",
+            targets=[
+                _member_target(MEMBER_ONE_ID, MEMBER_ONE_NAME, "agents/code-generator"),
+                _member_target(MEMBER_TWO_ID, MEMBER_TWO_NAME, "skills/codespec"),
+            ],
+        )
+        run = await _load_run(database, "run-object-level-mixed")
+
+        class JointFailureEngine(RecordingEngine):
+            async def attribute(self, item: AttributionInput) -> AttributionResult:
+                if item.bad_case_id == DISCOVERY_CASE_ID and item.scope == "joint":
+                    raise TimeoutError("attribution timed out after 1200 seconds")
+                return await super().attribute(item)
+
+        engine = JointFailureEngine()
+        summary = await AttributionRunner(
+            AttributionRepository(database),
+            engine_factory=lambda _: engine,
+        ).run(run, _runner_cases(), cache_enabled=True)
+
+        assert summary.created == 1
+        assert summary.failed == 1
+        assert summary.failure_reasons == {"timeout": 1}
+        (failure,) = summary.failures
+        assert failure.bad_case_id == DISCOVERY_CASE_ID
+        assert failure.member_id is None
+        assert set(failure.member_ids) == {MEMBER_ONE_ID, MEMBER_TWO_ID}
+        assert failure.reason == "timeout"
+
+        candidate_repo = EvolutionRunCandidateRepository(database)
+        await candidate_repo.record_attribution_failures(
+            run.id,
+            persisted_failure_payloads(summary.failures),
+        )
+        candidates = await _candidates(database, run.id)
+        failed_payload = candidates[DISCOVERY_CASE_ID].attribution_failure
+        assert failed_payload is not None
+        assert failed_payload["memberId"] is None
+        assert set(failed_payload["memberIds"]) == {MEMBER_ONE_ID, MEMBER_TWO_ID}
+        assert {item["memberId"] for item in failed_payload["members"]} == {
+            MEMBER_ONE_ID,
+            MEMBER_TWO_ID,
+        }
+        assert failed_payload["reason"] == "timeout"
+        assert candidates[MEMBER_CASE_ID].attribution_failure is None
+
+        facts = await _facts_with(database, run, with_reports=True)
+        rows = _v2_attribution_rows(facts)
+        discovery_rows = [row for row in rows if row.bad_case_id == DISCOVERY_CASE_ID]
+        (failed_row,) = discovery_rows
+        assert failed_row.source == "failed"
+        assert failed_row.attribution_id is None
+        assert failed_row.conclusion == "failed"
+        assert failed_row.member_id is None
+        assert failed_row.failure is not None
+        assert set(failed_row.failure.member_ids) == {MEMBER_ONE_ID, MEMBER_TWO_ID}
+        assert failed_row.failure.reason == "timeout"
+        member_rows = [row for row in rows if row.bad_case_id == MEMBER_CASE_ID]
+        assert len(member_rows) == 1
+        assert member_rows[0].source == "fresh"
+        assert member_rows[0].conclusion == "attributed"
     finally:
         await database.dispose()
 

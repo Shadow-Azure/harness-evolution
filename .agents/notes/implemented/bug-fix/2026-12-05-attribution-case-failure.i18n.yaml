@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/notes/implemented/bug-fix/2026-12-05-attribution-case-failure.md
+2026-12-05-attribution-case-failure.md: bd6d21e00a68460613ccd830665c7edb05d7eaab
+2026-12-05-attribution-case-failure.en.md: 4bb3150e4cd6a671009cac1da63cc6983b27ac33

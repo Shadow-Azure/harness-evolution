@@ -39,6 +39,7 @@ const run = (overrides: Partial<EvolutionRunCard> = {}): EvolutionRunCard => ({
     attributed: 16,
     reused: 9,
     clusters: 2,
+    failed: 0,
     byCategory: {
       flow: 0,
       context: 0,
@@ -219,6 +220,19 @@ describe("RunRow", () => {
     expect(wrapper.emitted("open")).toEqual([
       ["/workspaces/ws-test/evolution/cluster/run-1"],
     ]);
+    wrapper.unmount();
+  });
+
+  it("shows an attribution-failure badge without blocking the run status", () => {
+    const wrapper = mountRow({
+      stats: { ...run().stats, failed: 2 },
+    });
+
+    expect(wrapper.get("[data-testid='run-attribution-failed']").text()).toBe(
+      "归因失败 2",
+    );
+    expect(wrapper.get(".badge").text()).toBe("正在执行");
+    expect(wrapper.text()).not.toContain("已阻塞");
     wrapper.unmount();
   });
 

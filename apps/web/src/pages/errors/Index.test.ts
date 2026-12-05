@@ -530,6 +530,55 @@ describe("error detail page", () => {
     expect(next.text()).toContain("2 / 2");
   });
 
+  it("shows the latest durable attribution failure in the expanded case area", async () => {
+    mockApi();
+    server.use(
+      http.get(`${badCasesBase}/:caseId/attributions`, ({ params }) => {
+        if (params.caseId !== "case-error") {
+          return HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 2 });
+        }
+        return HttpResponse.json({
+          items: [],
+          total: 0,
+          page: 1,
+          pageSize: 2,
+          latestFailure: {
+            badCaseId: "case-error",
+            memberId: "member-code-review",
+            memberIds: ["member-code-review"],
+            members: [],
+            objectName: "code-review",
+            reason: "timeout",
+            errorType: "TimeoutError",
+            detail: "归因 Skill 运行超过 1200 秒上限后被中止。",
+            attempt: 2,
+            durationMs: 1_222_000,
+            startedAt: "2026-12-05T23:03:20+08:00",
+            finishedAt: "2026-12-05T23:23:42+08:00",
+            jobId: "job-01M9298056Q3HMDW37Z6HCCPKD",
+          },
+        });
+      }),
+    );
+    const { wrapper } = await mountPage(
+      `${ws}/sessions/root-1/errors?case=case-error&tab=attr`,
+    );
+
+    const note = wrapper.get(
+      "[data-bad-case-id='case-error'] [data-testid='case-attribution-failure']",
+    );
+    expect(note.text()).toContain("最近一次归因失败");
+    expect(note.text()).toContain("归因执行超时（上限 1200 秒）");
+    expect(note.text()).toContain("成员 code-review");
+    expect(note.text()).toContain("对象 code-review");
+    expect(note.text()).toContain("TimeoutError");
+    expect(note.text()).toContain("第 2 次");
+    expect(note.text()).toContain("2026-12-05 23:03:20 → 2026-12-05 23:23:42");
+    expect(note.text()).toContain("job-01M9298056Q3HMDW37Z6HCCPKD");
+    expect(note.text()).toContain("只展示脱敏摘要");
+    expect(wrapper.text()).not.toContain("attribution failed");
+  });
+
   it("filters the left list without changing the selected detail", async () => {
     mockApi();
     const { wrapper } = await mountPage(
