@@ -1907,13 +1907,12 @@
      描述不再挤在 9 列表格的一列里，长文本按 2 行截断并可原位展开。 */
   .af-results { border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--bg-card); }
   .af-case + .af-case { border-top:1px solid var(--border); }
-  .af-case-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 12px 7px; background:color-mix(in srgb, var(--bg-panel) 65%, transparent); border-bottom:1px solid color-mix(in srgb, var(--border) 75%, transparent); }
+  .af-case-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:7px 12px 6px; background:color-mix(in srgb, var(--bg-panel) 65%, transparent); border-bottom:1px solid color-mix(in srgb, var(--border) 75%, transparent); }
   .af-case-eyebrow { color:var(--text-faint); font-size:10px; font-weight:600; letter-spacing:.02em; }
   .af-case-head .idlink { font-family:var(--mono); font-size:11.5px; font-weight:600; }
   .af-case-object { color:var(--text-faint); font-size:10.5px; }
-  .af-case-inline { display:inline-flex; align-items:center; gap:6px; min-width:0; }
-  .af-case-inline .idlink { font-family:var(--mono); font-size:11.5px; font-weight:600; }
-  .af-case-head .v2-badge { margin-left:0; }
+  .af-case-badge { margin-left:auto; display:flex; align-items:center; gap:6px; }
+  .af-case-badge .v2-badge { margin-left:0; }
   .af-report { padding:9px 12px 10px; }
   .af-report + .af-report { border-top:1px dashed var(--border); }
   .af-report-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; }
@@ -6393,7 +6392,7 @@ function evCaseFailureBlock(run, row) {
     </details>
   </div>`;
 }
-function evReportBlock(run, row, report, showCase) {
+function evReportBlock(run, row, report) {
   const category = report ? (report.conclusion === 'not-object' ? '非该对象问题' : report.category || '非该对象问题') : null;
   const member = report && report.member ? evRunMembers(run).find(item => item.name === report.member) || null : null;
   const targetChip = report ? evAttributionChip(member) : evAttributionChip(row.objectLevel ? null : evReportMember(run, row));
@@ -6403,12 +6402,8 @@ function evReportBlock(run, row, report, showCase) {
   const reportId = report
     ? `<a class="idlink" href="${caseDeepLink(row.c.id, 'attr', report.id)}" target="_blank" rel="noopener" title="打开这份归因报告">${evEsc(report.id)}</a>`
     : '<span class="af-hint">—</span>';
-  const caseInline = showCase
-    ? `<span class="af-case-inline">${evCaseLink(row.c, 'desc')}<span class="af-case-object">case 对象：${evEsc(row.c.objectName)}</span></span>`
-    : '';
   return `<div class="af-report">
     <div class="af-report-head">
-      ${caseInline}
       <span class="af-member">归因成员 ${targetChip}</span>
       <span class="af-report-id">${reportId}</span>
       ${report ? evTypeChip(category) : row.objectLevel ? '<span class="chip kind muted">对象级 · 未归因</span>' : '<span class="af-hint">—</span>'}
@@ -6455,24 +6450,25 @@ function evStepAttr(run) {
   const reportRows = caseGroups.flatMap(group => group.entries);
   const groupsHtml = caseGroups.map(group => {
     const reportCount = group.entries.filter(entry => entry.report).length;
-    const grouped = group.entries.length > 1 || Boolean(group.failure);
-    const badges = [
-      reportCount > 1 ? `<span class="v2-badge member-report">${reportCount} 份成员报告</span>` : '',
-      group.failure ? '<span class="v2-badge failed">归因失败</span>' : '',
-    ].join('');
-    const head = grouped
-      ? `<header class="af-case-head">
+    // 同一 bad case 无论归因结果是一份、多份、失败还是无报告，都使用同一个
+    // 组头结构，避免用户在不同 case 之间重新学习行布局。
+    const badge = group.failure && reportCount === 0
+      ? '<span class="v2-badge failed">归因失败</span>'
+      : reportCount > 1
+        ? `<span class="v2-badge member-report">${reportCount} 份成员报告</span>`
+        : reportCount === 1
+          ? '<span class="v2-badge">1 份归因报告</span>'
+          : '<span class="v2-badge warn">无报告</span>';
+    return `<section class="af-case${group.failure ? ' is-failed' : ''}" data-af-case="${evEsc(group.c.id)}">
+      <header class="af-case-head">
         <span class="af-case-eyebrow">来源 bad case</span>
         ${evCaseLink(group.c, 'desc')}
         <span class="af-case-object">case 对象：${evEsc(group.c.objectName)}</span>
-        ${badges}
-      </header>`
-      : '';
-    return `<section class="af-case${group.failure ? ' is-failed' : ''}" data-af-case="${evEsc(group.c.id)}">
-      ${head}
+        <span class="af-case-badge">${badge}</span>
+      </header>
       ${[
         group.failure ? evCaseFailureBlock(run, group.failure) : '',
-        ...group.entries.map(entry => evReportBlock(run, entry.row, entry.report, !grouped)),
+        ...group.entries.map(entry => evReportBlock(run, entry.row, entry.report)),
       ].join('')}
     </section>`;
   }).join('');
@@ -6495,7 +6491,7 @@ function evStepAttr(run) {
     ${evAttributionSummary(run)}
     ${afReviewBar(run)}
     <div class="af-results">${groupsHtml || '<div class="af-empty">没有需要归因的潜在 bad case</div>'}</div>
-    <p class="v2-note" style="margin-top:9px">每个成员独立评估并各产出一份报告：一个 bad case 可由多个成员共同贡献证据，因此同一 case 可以有多份报告；同一 case 的报告归入同一组，组内才用虚线分隔，组间用实线分隔。每份报告带自己的成员、分类与结论，并分别进入对应成员的聚类。对象级报告只在无法归属任何成员时出现，不借用首成员。描述默认收起为两行，可原位展开全文。归因失败的 case 保留独立失败行与原因，不写伪造报告、不进入聚类，也不会阻塞整批运行。本次使用 ${evEsc(evRunSkill(run))}；缓存按（case, 成员, 版本）复用。</p>
+    <p class="v2-note" style="margin-top:9px">每个成员独立评估并各产出一份报告：一个 bad case 可由多个成员共同贡献证据，因此同一 case 可以有多份报告；每个 case 都有统一的组头（case ID、case 对象、报告数/失败 badge），单报告、多报告、失败与无报告共用同一布局；同一 case 的报告归入同一组，组内才用虚线分隔，组间用实线分隔。每份报告带自己的成员、分类与结论，并分别进入对应成员的聚类。对象级报告只在无法归属任何成员时出现，不借用首成员。描述默认收起为两行，可原位展开全文。归因失败的 case 保留独立失败行与原因，不写伪造报告、不进入聚类，也不会阻塞整批运行。本次使用 ${evEsc(evRunSkill(run))}；缓存按（case, 成员, 版本）复用。</p>
   </div>`;
 }
 

@@ -32,21 +32,25 @@ github:
 
 | 修改前 · 归因结果列表 | 修改后 · 归因结果列表 |
 |---|---|
-| ![修改前 · 归因结果列表](https://github.com/Shadow-Azure/harness-evolution/releases/download/step4-attribution-layout-evidence-20261205/before-step4-list.png) | ![修改后 · 归因结果列表](https://github.com/Shadow-Azure/harness-evolution/releases/download/step4-attribution-layout-evidence-20261205/after-step4-list.png) |
+| ![修改前 · 归因结果列表](https://github.com/Shadow-Azure/harness-evolution/releases/download/step4-attribution-layout-evidence-20261205/before-step4-list.png) | ![修改后 · 归因结果列表](https://github.com/Shadow-Azure/harness-evolution/releases/download/step4-attribution-layout-evidence-20261205/after-v2-step4-list.png) |
 
 | 修改前 · 第 4 步完整卡 | 修改后 · 第 4 步完整卡 |
 |---|---|
-| ![修改前 · 第 4 步完整卡](https://github.com/Shadow-Azure/harness-evolution/releases/download/step4-attribution-layout-evidence-20261205/before-step4-card.png) | ![修改后 · 第 4 步完整卡](https://github.com/Shadow-Azure/harness-evolution/releases/download/step4-attribution-layout-evidence-20261205/after-step4-card.png) |
+| ![修改前 · 第 4 步完整卡](https://github.com/Shadow-Azure/harness-evolution/releases/download/step4-attribution-layout-evidence-20261205/before-step4-card.png) | ![修改后 · 第 4 步完整卡](https://github.com/Shadow-Azure/harness-evolution/releases/download/step4-attribution-layout-evidence-20261205/after-v2-step4-card.png) |
 
 修改后 · 长描述原位展开：
 
-![修改后 · 长描述展开](https://github.com/Shadow-Azure/harness-evolution/releases/download/step4-attribution-layout-evidence-20261205/after-step4-expanded.png)
+![修改后 · 长描述展开](https://github.com/Shadow-Azure/harness-evolution/releases/download/step4-attribution-layout-evidence-20261205/after-v2-step4-expanded.png)
 
 截图由 `plans/ui-prototype-v2/evidence/step4-attribution-layout/capture.mjs` 以 1500×900 视口、同一段合成长描述生成；基线为原型 `3ba4899a`，数据只用原型内置演示 run `EV-20261109-01`，不含生产内容。
 
+### 布局一致性修订
+
+第一版原型曾按归因结果数量切换结构：单报告把 case ID 内联到元信息行，多报告/失败才加组头。提出人反馈「同样 bad case 会随着归因结果的不同而布局不同，看着有些累」。核对原型既有分组模式（第 5 步 `member-group` 使用固定组头 + 组内条目）后，改为**每个 case 都使用同一个组头**：无论 1 份、多份、失败还是无报告，组头都显示 case ID、case 对象和右侧固定 badge 槽，其下才是报告行。第一版混合布局的 after 截图见 [这里](https://github.com/Shadow-Azure/harness-evolution/releases/download/step4-attribution-layout-evidence-20261205/after-step4-list.png)，最终稿使用 `after-v2-*`。
+
 ## 目标
 
-- 原型第 4 步改为按 case 分组的结果列表：单报告 case 在元信息行首展示 case ID 与 case 对象；多报告/失败 case 有一个组头，展示 case ID、case 对象与「N 份成员报告」/「归因失败」badge。
+- 原型第 4 步改为按 case 分组的结果列表：**每个 case 都有一行统一组头**（case ID、case 对象、右侧固定 badge 槽）；1 份、多份、失败与无报告共用同一布局，不因归因结果数量改变结构。
 - 每份报告一行紧凑元信息（归因成员、报告 ID、分类、结果来源、置信度、本次聚类、反馈）+ 一行全宽描述；描述默认 2 行，溢出时原位「展开全文 / 收起」。
 - 组间用实线分隔，组内成员报告之间才用虚线；删除组前的横贯虚线，避免与组头 badge 形成悬空线。
 - 保持字段、深链、反馈、多成员/对象级/失败语义不变；不改接口契约与后端数据。
@@ -56,7 +60,7 @@ github:
 
 - [08 §10.1 运行详情结构 / §10.2 交互](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/08-frontend-implementation.md#101-结构)：第 4 步的展示要点与深链约定；本 issue 只调整展示层编排，保留全部字段与深链。
 - [18 §6.4 run 详情](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/18-multi-member-evolution-target.md#64-run-详情)：第 4 步按「进化对象 · 归因成员」展示，成员级报告标成员、对象级报告标「对象级」；组头与成员行必须保持该归属。
-- [design-v2.md §7.1.1](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/design-v2.md)：原型第 4 步的 case 分组与成员报告语义；本 issue 把 rowspan 改为分组行。
+- [design-v2.md §7.1.1](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/design-v2.md)：原型第 4 步的 case 分组与成员报告语义；本 issue 把 rowspan 改为「每个 case 一个统一组头 + 组内报告行」。
 - `apps/web/src/pages/evolution/components/StepAttribution.vue`：`caseGroups`、`categoryLabel`、`sourceLabel`、`AttributionFeedback` 与深链已有；新布局复用这些数据与组件。
 - 原型证据脚本与截图：`plans/ui-prototype-v2/evidence/step4-attribution-layout/`（脚本入库，截图走 GitHub release 附件）。
 
@@ -65,7 +69,7 @@ github:
 ### 1. 原型（本 issue 的原型 PR）
 
 - `plans/ui-prototype-v2/harness-evolution.html`：`evStepAttr()` 从 9 列表格改为 `.af-results` 分组列表；新增 `evReportBlock()` / `evCaseFailureBlock()` / `evDescBlock()`；`evInitDescToggles()` 按真实溢出显示展开入口；`ev-desc-toggle` 事件原位展开/收起；新增 `.af-case` / `.af-report` / `.af-desc` 等样式。
-- 单报告 case 不额外占组头：case ID + case 对象放在元信息行首；多报告/失败 case 保留组头与 badge；虚线只用于组内 `.af-report + .af-report`。
+- 每个 case 都渲染组头，单报告不例外；badge 槽固定显示报告数 / 归因失败 / 无报告；虚线只用于组内 `.af-report + .af-report`。
 - `plans/ui-prototype-v2/design-v2.md` §7.1.1 同步「按 case 分组 + 元信息行 + 全宽描述」，删除 rowspan 描述。
 - 证据脚本 `plans/ui-prototype-v2/evidence/step4-attribution-layout/capture.mjs` 生成 before/after；截图通过 GitHub release 附件放入本 issue，不提交图片。
 
@@ -96,7 +100,7 @@ cd plans/ui-prototype-v2/evidence/step4-attribution-layout
 node capture.mjs after
 ```
 
-- 产出 `after-step4-card.png` / `after-step4-list.png` / `after-step4-expanded.png`；1500×900 视口下，长描述显示 2 行 + 「展开全文」，展开后显示全文并出现「收起」；多成员组在组头显示 `2 份成员报告`，组内报告之间为虚线，组间为实线。
+- 产出 `after-step4-card.png` / `after-step4-list.png` / `after-step4-expanded.png`（以 `after-v2-*` 名称上传 release）；1500×900 视口下，每个 case 的组头结构一致；长描述显示 2 行 + 「展开全文」，展开后显示全文并出现「收起」；多成员组在组头显示 `2 份成员报告`，组内报告之间为虚线，组间为实线。
 
 Before 基线：
 
@@ -116,7 +120,7 @@ pnpm lint:docs
 ## 验收标准
 
 - 失败/对象级/成员级报告仍分别显示原分类、来源、置信度、聚类状态与反馈；来源 bad case 与归因报告 ID 深链不变。
-- 单报告 case 的 case ID 与 case 对象在元信息行可见；多报告 case 有且仅有一个组头，badge 显示成员报告数；组内虚线只在报告之间出现，组前无横贯虚线。
+- 每个 case 都有一行组头（case ID、case 对象、固定 badge 槽），单报告不例外；1 份、多份、失败与无报告的组头结构一致；组内虚线只在报告之间出现，组前无横贯虚线。
 - 长描述默认 2 行、可展开/收起；描述占整行宽度；1500×900 下不再出现生产截图里的数百像素空白带。
 - 生产实现后 1500×837 / 1366×768 均无超高行，反馈、恢复、移出等交互不回归。
 
