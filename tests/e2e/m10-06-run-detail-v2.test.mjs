@@ -463,10 +463,10 @@ test("m10-06 run detail pages sessions and potential, explains attribution sourc
       `(() => {
         const text = document.body.textContent;
         if (!text.includes("第 4 步 · 对象归因")) return null;
-        const rows = document.querySelectorAll(".rep tbody tr");
+        const rows = document.querySelectorAll("[data-testid='attribution-report-row']");
         if (rows.length !== 6) return null;
-        const sourceLinks = [...document.querySelectorAll("td.id a")];
-        const reportLinks = [...document.querySelectorAll("td.report-id a")];
+        const sourceLinks = [...document.querySelectorAll(".af-case-head .idlink")];
+        const reportLinks = [...document.querySelectorAll(".af-report-id a")];
         if (sourceLinks.length !== 6 || reportLinks.length !== 6) return null;
         reportLinks[0].focus();
         return {
@@ -787,8 +787,8 @@ test("m10-06 step-4 attribution links resolve to the description and analysis ta
       page.session,
       `(() => {
         if (!document.body.textContent.includes("第 4 步 · 对象归因")) return null;
-        const source = document.querySelector("td.id a")?.getAttribute("href");
-        const report = document.querySelector("td.report-id a")?.getAttribute("href");
+        const source = document.querySelector(".af-case-head .idlink")?.getAttribute("href");
+        const report = document.querySelector(".af-report-id a")?.getAttribute("href");
         return source && report ? { source, report } : null;
       })()`,
       "step-4 attribution links",
