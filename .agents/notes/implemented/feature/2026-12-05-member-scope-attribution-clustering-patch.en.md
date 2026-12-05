@@ -12,7 +12,7 @@ The old model was not data corruption: `probe_reports.member_id` and the executi
 
 ## Decision
 
-- Attribution fans out over candidate members: candidate members = the case's own member ∪ the members observed in its Session; each member gets an independent report (`member_id`/`probe_object`/category/conclusion/confidence/cache key). An object-level report is only the fallback when the candidate set is empty; single-member runs keep the sole-member compatibility path.
+- Attribution fans out over candidate members: a self case belongs only to the member that filed it; a discovery case gets one independent report per member observed in its Session (`member_id`/`probe_object`/category/conclusion/confidence/cache key). An object-level report is only the fallback when the candidate set is empty; single-member runs keep the sole-member compatibility path.
 - A new run-scoped `evolution_run_candidate_probes` junction records every report; `evolution_run_candidates.probe_id` keeps only the first report and is no longer overwritten. Step 4 reads all reports through the junction and groups them by case.
 - The cluster key includes the member: drafts and clusters carry `member_id`; the LLM review rejects cross-member merges and batches oversized inputs by `(type, member)`; degradation buckets also split by member. `probe_clusters.member_id` is persisted (migration 0044).
 - The patch inherits the cluster member: `CandidateTrace.member` comes from the cluster, `allowed_paths` contains only that member's `sub_dir`, and the prompt/commit name that member; object-level rounds keep the union fallback; a cross-member change must be split into another member cluster/turn.

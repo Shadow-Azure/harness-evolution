@@ -12,7 +12,7 @@ Status: implemented
 
 ## Decision
 
-- 归因按候选成员 fan-out：候选成员 = case 自身成员 ∪ 该 Session 命中的成员；每个成员一份独立报告（`member_id`/`probe_object`/分类/结论/置信度/缓存键）。对象级报告只在候选集合为空时兜底；单成员 run 保持唯一成员兼容路径。
+- 归因按候选成员 fan-out：self case 只归上报成员；发现型 case 按该 Session 命中的成员逐成员生成独立报告（`member_id`/`probe_object`/分类/结论/置信度/缓存键）。对象级报告只在候选集合为空时兜底；单成员 run 保持唯一成员兼容路径。
 - 新增 run 级 `evolution_run_candidate_probes` 关联记录全部报告；`evolution_run_candidates.probe_id` 只写首个报告，不再被后续成员覆盖。第 4 步从关联读取全部报告并按 case 分组。
 - 聚类键加入成员：draft/簇带 `member_id`；LLM 审查校验禁止跨成员合并，超限分批也按 `(type, member)`；降级桶同样按成员。`probe_clusters.member_id` 持久化（migration 0044）。
 - patch 继承簇成员：`CandidateTrace.member` 由簇成员解析，`allowed_paths` 只含该成员 `sub_dir`，prompt 与 commit 写该成员；对象级保留并集兜底；跨成员修改拆成不同成员簇/轮次。
