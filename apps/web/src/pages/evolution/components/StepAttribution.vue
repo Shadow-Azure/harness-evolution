@@ -987,8 +987,17 @@ async function cancelJob(jobId: string): Promise<void> {
               </template>
             </span>
             <span class="af-feedback">
+              <button
+                v-if="isFailedRow(row) && canRetryFailedCases && latestJob"
+                type="button"
+                class="btn subtle af-retry"
+                :disabled="mutating"
+                @click="retryJob(latestJob.jobId)"
+              >
+                重试
+              </button>
               <AttributionFeedback
-                v-if="row.attributionId && row.reportRevision"
+                v-else-if="row.attributionId && row.reportRevision"
                 :key="row.reportRevision"
                 :wid="wid"
                 :run-id="run.runId"
