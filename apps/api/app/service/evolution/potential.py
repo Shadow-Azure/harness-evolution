@@ -482,10 +482,11 @@ def _event_matches(
 
     A name-matched member accepts every event of its name. A member whose
     template was split into blocks aligns every fingerprinted event by ordered
-    block matching (whole-body equality short-circuits it); events that predate
-    the fingerprint backfill keep the legacy identity-intersection path so the
-    upgrade only misses, never mismatches. Members without blocks (knowledge,
-    prefixed inputs, legacy snapshots) keep that legacy path unchanged.
+    block matching (whole-body equality short-circuits it); an event that
+    predates the fingerprint backfill cannot be aligned and is excluded unless
+    the member opts into name matching, so the upgrade only misses, never
+    mismatches. Members without blocks (knowledge, prefixed inputs, legacy
+    snapshots) keep the previous candidate-set path unchanged.
 
     Args:
         event: One trigger event with its persisted identities and fingerprints.
@@ -504,14 +505,17 @@ def _event_matches(
         ):
             return True
         parsed = parse_fingerprints(event.body_fingerprints)
-        if parsed is not None:
-            return event_matches_template(
-                definition_hash=event.definition_hash,
-                body_fingerprints=(0, *parsed),
-                blocks=target.blocks,
-                target_revision=target.target_revision,
-                whole_body=not target.has_separator,
-            )
+        if parsed is None:
+            # No fingerprints: the row predates the backfill and cannot be
+            # aligned. Only an explicit name-match member accepts it.
+            return False
+        return event_matches_template(
+            definition_hash=event.definition_hash,
+            body_fingerprints=(0, *parsed),
+            blocks=target.blocks,
+            target_revision=target.target_revision,
+            whole_body=not target.has_separator,
+        )
     if observed_revisions is None:
         return True
     return not observed_revisions.isdisjoint(

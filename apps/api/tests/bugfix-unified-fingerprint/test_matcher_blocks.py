@@ -156,12 +156,11 @@ async def test_flagged_member_aligns_instance_digests_by_blocks(harness: Harness
         SESSION_EXACT,
         SESSION_ALIGNED,
     }
-    # The launch path keeps name association for rows that predate the backfill
-    # (only missed alignments, never mismatched ones).
+    # Unfingerprinted rows cannot align; they are missed on the launch path too
+    # rather than guessed by name.
     assert await _associated(harness, condition, observed=False) == {
         SESSION_EXACT,
         SESSION_ALIGNED,
-        SESSION_LEGACY,
     }
 
 
@@ -183,17 +182,16 @@ async def test_diverged_instance_is_excluded_unless_name_matched(harness: Harnes
     }
 
 
-async def test_legacy_rows_without_fingerprints_keep_the_identity_intersection(
+async def test_legacy_rows_without_fingerprints_are_missed_on_both_paths(
     harness: Harness,
 ) -> None:
     await _seed_sessions(harness.database)
     condition = _condition(harness, blocks=_blocks())
 
-    # Overview path: the legacy row carries an instance digest, so the old
-    # revision filter excludes it exactly as before the upgrade.
+    # A flagged member cannot align a row that predates the backfill: it is
+    # excluded on the launch path and on the historical revision path alike.
     assert SESSION_LEGACY not in await _associated(harness, condition, observed=True)
-    # Launch path: association by name stays in place for unfingerprinted rows.
-    assert SESSION_LEGACY in await _associated(harness, condition, observed=False)
+    assert SESSION_LEGACY not in await _associated(harness, condition, observed=False)
 
 
 async def test_members_without_blocks_keep_the_legacy_digest_path(harness: Harness) -> None:

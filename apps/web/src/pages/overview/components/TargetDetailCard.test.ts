@@ -145,7 +145,7 @@ describe("TargetDetailCard", () => {
     ]);
   });
 
-  it("renders the ref and short commit instead of the digest key", () => {
+  it("renders the ref in the row and keeps the short commit in the dropdown", () => {
     const digest = `digest:${"8e54".repeat(16)}`;
     const merged: TargetDetailResponse = {
       ...detail,
@@ -186,7 +186,9 @@ describe("TargetDetailCard", () => {
     expect(option.text()).toContain("580c97c");
     expect(wrapper.text()).not.toContain(digest);
     expect(wrapper.get("[data-testid='ov-target-detail-version-label']").text()).toContain("main");
-    expect(wrapper.get("[data-testid='ov-target-detail-version-label']").text()).toContain("580c97c");
+    expect(wrapper.get("[data-testid='ov-target-detail-version-label']").text()).not.toContain(
+      "580c97c",
+    );
   });
 
   it("keeps a digest-only historical version visible", () => {
@@ -286,6 +288,49 @@ describe("TargetDetailCard", () => {
     expect(wrapper.text()).toContain("已匹配 1 个版本");
     expect(wrapper.text()).toContain("未通过指纹对齐，不计入版本分布");
     expect(wrapper.find(".td-unmatched").exists()).toBe(true);
+    // The dropdown keeps the full version list even when the distribution is
+    // filtered to matched versions.
+    expect(wrapper.findAll("input[data-version]")).toHaveLength(2);
+  });
+
+  it("renders only the unmatched counter when no version aligned", async () => {
+    const unmatched = `digest:${"ab".repeat(32)}`;
+    const wrapper = mountCard({
+      detail: {
+        ...detail,
+        target: {
+          ...detail.target,
+          versions: [unmatched],
+          separator: "$ARGUMENTS",
+          versionOptions: [{ version: unmatched, occurrences: 2, template: false }],
+        },
+        stats: {
+          sessions: 1,
+          potential: 2,
+          distinctCases: 2,
+          versions: 1,
+          unmatchedVersions: 1,
+        },
+        byVersion: [
+          {
+            version: unmatched,
+            potential: 2,
+            attributed: 1,
+            nonTarget: 1,
+            unanalyzed: 0,
+            occurrences: 2,
+            template: false,
+          },
+        ],
+      },
+    });
+
+    expect(wrapper.findAll("[data-testid='ov-target-detail-version-row']")).toHaveLength(0);
+    expect(wrapper.get("[data-testid='ov-target-detail-unmatched']").text()).toContain(
+      "未匹配 1 个版本",
+    );
+    // The unmatched row replaces the empty-state message, it does not join it.
+    expect(wrapper.find(".waiting").exists()).toBe(false);
   });
 
   it("shows the follow action only for an overridden window", async () => {

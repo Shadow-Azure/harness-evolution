@@ -3342,6 +3342,7 @@
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "Attribution Skill folder ZIP",
+            "format": "binary",
             "title": "File",
             "type": "string"
           }

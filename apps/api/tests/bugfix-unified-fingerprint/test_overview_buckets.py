@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import httpx
 import pytest_asyncio
@@ -124,6 +124,7 @@ async def overview_api(tmp_path: Path) -> AsyncIterator[Any]:
                 event_index=0,
                 kind="skill",
                 name=TARGET_NAME,
+                object_version="main" if index == 1 else None,
                 object_revision=f"digest:{digest}",
                 definition_hash=digest,
                 body_fingerprints=body_fingerprints(body),
@@ -147,7 +148,7 @@ def _detail_path(target_id: str) -> str:
 
 async def _target_id(database: Database) -> str:
     async with database.session() as session:
-        row = (
+        row: str = (
             (
                 await session.execute(
                     select(evolution_targets.c.id).where(
@@ -158,7 +159,7 @@ async def _target_id(database: Database) -> str:
             .scalars()
             .one()
         )
-    return cast(str, row)
+    return row
 
 
 async def test_overview_folds_aligned_instances_into_one_template_row(
@@ -207,5 +208,9 @@ async def test_diverged_instance_stays_its_own_unmatched_version(
     rows = {row["version"]: row for row in body["byVersion"]}
     diverged = rows[f"digest:{_hash(TAMPERED)}"]
     assert diverged["template"] is False
+    assert diverged["ref"] == "main"
     assert diverged["occurrences"] == 1
     assert diverged["potential"] == 1
+    # A ref-bearing instance digest is still unmatched and counted: the card
+    # hides it from the rendered rows, so the single counter must include it.
+    assert body["stats"]["unmatchedVersions"] == 1

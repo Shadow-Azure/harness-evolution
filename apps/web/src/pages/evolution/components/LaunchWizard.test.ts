@@ -1637,6 +1637,38 @@ describe("launch wizard", { timeout: 30000 }, () => {
     expect(wrapper.find("[data-testid='wizard-separator-callout']").exists()).toBe(false);
   });
 
+  it("drops a hint response that belongs to a previous version selection", async () => {
+    useHandlers();
+    let releaseFirst: () => void = () => {};
+    let calls = 0;
+    server.use(
+      http.post(`${apiBase}/preview/target-hint`, () => {
+        calls += 1;
+        if (calls === 1) {
+          return new Promise<Response>((resolve) => {
+            releaseFirst = () => resolve(HttpResponse.json(flaggedHint));
+          });
+        }
+        return HttpResponse.json(cleanHint);
+      }),
+    );
+    const { wrapper } = await mountWizard();
+
+    await wrapper.get("[data-testid='wizard-target']").setValue("tgt-1");
+    await wrapper.get("[data-testid='wizard-version']").setValue("v2.0.0");
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(calls).toBe(1);
+    await wrapper.get("[data-testid='wizard-version']").setValue("v1.9.0");
+    releaseFirst();
+    await flushPromises();
+    expect(wrapper.find("[data-testid='wizard-separator-callout']").exists()).toBe(false);
+
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    await flushPromises();
+    expect(calls).toBe(2);
+    expect(wrapper.find("[data-testid='wizard-separator-callout']").exists()).toBe(false);
+  });
+
   it("closes from the dialog, the close button, and Escape", async () => {
     useHandlers();
     const { wrapper } = await mountWizard();

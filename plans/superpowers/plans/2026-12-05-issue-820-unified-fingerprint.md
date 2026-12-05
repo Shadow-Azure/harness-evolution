@@ -24,7 +24,7 @@
 | 分割行如何切块 | issue 实现内容 | `normalize` 后逐行找 `separator in line` 的行；分割行本身不进任何块（归入未知跨）；相邻分割行产生的空块跳过并计入 `empty_blocks` 诊断；首行或末行是分割行记 `edge=True` |
 | 无分隔符成员 | issue 场景二 | 单块 = 整个正文，块 0 同时锚头锚尾，语义等价于旧 sha256 精确匹配；走同一流程 |
 | 目标侧无内容可读（`digest:`/`tag:`/`provider:` 前缀输入、knowledge） | 05 §4.20 | `blocks=None` → 匹配层走旧候选集合路径（含 sha256 等值），行为与升级前一致 |
-| 轨迹事件无指纹（存量未回填） | issue 老数据兼容 | `body_fingerprints IS NULL` → 走旧候选集合路径；向导/启动路径 `observed_revisions=None` 时保持按名称关联；只漏配不错配 |
+| 轨迹事件无指纹（存量未回填） | issue 老数据兼容 | 有块结构的成员：整段 sha256 等值仍命中；其余无法对齐，成员 `matchByName=true` 时按名称接受，否则不参与关联；只漏配不错配 |
 | 成员 `matchByName=true` | 07 §5.12 + bugfix-73 | 完全忽略版本/块过滤（名称匹配分支），与现状一致 |
 | 指纹事件的对齐失败 | issue 退化语义 | 该事件不参与该成员关联；成员未开 `matchByName` 时 Session 不关联 |
 | sha256 整体等值 | issue「可保留为短路」 | 事件 `definition_hash == target digest` 时直接视为命中（已证明正文相同，免块匹配） |
@@ -45,7 +45,7 @@
 - [ ] `parsers/base.py`：`TraceEvidence.body_fingerprints`、`ParsedEvent.body_fingerprints`、`ParsedTranscript.agent_body_fingerprints`、`ParseContext.agent_body_fingerprints`、`set_agent_definition(..., body_fingerprints=)`、`_resolve_event_revisions` 把 skill 证据指纹绑到对应 skill 事件。
 - [ ] `parsers/claude_code.py`：`_skill_injection` 返回四元组（追加 `body_fingerprints(body)`）；`_record_agent_definition` 计算 `body_fingerprints(body)` 传入 `set_agent_definition`；`parser_version = 9`；`replay_scope = "all"`。
 - [ ] `agent_tree.py::_apply_agent_revisions`：把子 transcript 的 `agent_body_fingerprints` 挂到父节点 `kind=agent` 事件（`event.body_fingerprints or transcript.agent_body_fingerprints`）。
-- [ ] `db/models/domain.py`：`agent_events` 增 `body_fingerprints JSON nullable`。`db/models/evolution.py`：`evolution_run_targets` 增 `blocks JSON nullable`，`EvolutionRunTargetRecord.blocks: tuple[TemplateBlock,...] | None`，`record_from_evolution_run_target` 解析。Alembic `0045_body_fingerprints.py`（复用 0044 的 `_has_table/_columns` 与 batch 模式）。
+- [ ] `db/models/domain.py`：`agent_events` 增 `body_fingerprints JSON nullable`。`db/models/evolution.py`：`evolution_run_targets` 增 `blocks JSON nullable`，`EvolutionRunTargetRecord.blocks: tuple[TemplateBlock,...] | None`，`record_from_evolution_run_target` 解析。Alembic `0046_body_fingerprints.py`（复用 0044 的 `_has_table/_columns` 与 batch 模式）。
 - [ ] `db/crud/acquisition_replay.py` 事件插入写 `body_fingerprints`（list[str] 或 None）；`db/crud/evolution.py::_run_target_rows` 写 `blocks`；`db/crud/potential.py`：`ObjectEventRecord.body_fingerprints`，`list_object_events` select 并解析；`db/crud/overview_targets.py`：新增 `ObjectVersionEventRecord(object_version, object_revision, definition_hash, body_fingerprints)` 与 `list_object_version_events(session_ids, object_type, object_name)`（逐事件，不 distinct）。
 - [ ] 回填入口：`ReplayTriggerRequest` 增 `workspace_id`（alias `workspaceId`），`root_ids` 改为可选，校验器要求二者恰一；`ReplayWaiverService.unwaive_workspace(workspace_id) -> list[str]` 返回解除的根；`SyncCoordinator.trigger(source, created_by, root_ids=None)` 把 `rootIds` 写进 job payload，`_handle_sync` 透传 `root_ids`；端点按 `workspaceId`/`rootIds` 限定。**注意：`api/acquisition.py` 与 `service/acquisition/**` 不在 issue scope —— 实现时若 `verify:flow --diff` 报红，按「交互问题」第 10 条扩 scope 三件套（zh/en yaml 同步）。**
 - [ ] 测试 `tests/bugfix-unified-fingerprint/`：`test_trace_fingerprints.py`（合成 JSONL：isMeta skill 注入含 `$ARGUMENTS` 实参替换 → 事件指纹非空且 `definition_hash` 与 v8 相同；prompt_snapshot agent 定义 → 父 `kind=agent` 事件指纹；`parser_version==9`、`replay_scope=="all"`）、`test_replay_backfill.py`（v8 残留根重放后指纹非空、`definition_hash` 不变；`source_locator IS NULL` 根记 `MISSING_PAYLOAD_SOURCE`；`POST /api/acquisition/replay` 的 `workspaceId` 只解除该空间根、`rootIds` 只重放请求的根、二者同给/同缺 422）。

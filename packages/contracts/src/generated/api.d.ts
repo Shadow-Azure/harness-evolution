@@ -3625,6 +3625,7 @@ export interface components {
         Body_upload_attribution_skill_package_api_workspaces__wid__attribution_skill_packages_post: {
             /**
              * File
+             * Format: binary
              * @description Attribution Skill folder ZIP
              */
             file: string;

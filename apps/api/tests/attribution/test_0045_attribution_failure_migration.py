@@ -114,7 +114,7 @@ async def test_0045_adds_a_nullable_failure_column_and_keeps_old_rows(
                 ).scalar_one(),
             )
         assert value is None
-        assert revision == "0045"
+        assert revision == "0046"
 
         payload = '{"reason": "timeout", "detail": "timed out"}'
         async with database.transaction() as session:

@@ -415,7 +415,7 @@ function versionChanged(version: string, event: Event): void {
               </div>
             </div>
             <p
-              v-if="visibleVersionRows.length === 0"
+              v-if="visibleVersionRows.length === 0 && !(isFlagged && unmatchedVersions)"
               class="waiting"
             >
               当前条件下没有关联 Session 或潜在 bad case
@@ -423,9 +423,9 @@ function versionChanged(version: string, event: Event): void {
             <div
               v-for="row in visibleVersionRows"
               :key="row.version"
-              class="row"
+              class="row version-row"
               data-testid="ov-target-detail-version-row"
-              :title="`${row.ref ?? row.version}${row.commit ? ' ' + row.commit : ''} · 出现 ${row.occurrences ?? 1} 次 · 潜在 ${row.potential} · 是 ${row.attributed} / 非 ${row.nonTarget} / 未 ${row.unanalyzed}`"
+              :title="`${row.ref ?? row.version} · 出现 ${row.occurrences ?? 1} 次 · 潜在 bad case ${row.potential}`"
             >
               <span
                 class="name mono"
@@ -443,10 +443,6 @@ function versionChanged(version: string, event: Event): void {
                   data-testid="ov-target-detail-version-template"
                   title="前缀指纹对齐成功的事件归一于此版本（指纹仅内部比对，不展示）"
                 >模板</span>
-                <span
-                  v-if="row.commit"
-                  class="commit"
-                >{{ row.commit }}</span>
               </span>
               <span class="bar">
                 <span
@@ -477,7 +473,7 @@ function versionChanged(version: string, event: Event): void {
               data-testid="ov-target-detail-unmatched"
               :title="`${unmatchedVersions} 个实例指纹未通过指纹对齐`"
             >
-              <span class="name">未匹配 {{ unmatchedVersions }} 个版本</span>
+              <span class="name mono">未匹配 {{ unmatchedVersions }} 个版本</span>
               <span class="bar" />
               <span class="num faint">实例指纹 · 未对齐</span>
             </div>
@@ -776,10 +772,6 @@ select.inp {
   font-size: 10px;
 }
 
-.td-unmatched .name {
-  color: var(--text-faint);
-}
-
 .no-options {
   margin: 6px 7px;
   color: var(--text-faint);
@@ -938,6 +930,26 @@ select.inp {
   gap: 10px;
   align-items: center;
   padding: 4px 0;
+}
+
+.version-row {
+  grid-template-columns: 240px minmax(0, 1fr) 130px;
+}
+
+.version-row .name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.version-row .name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.version-row .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .name {

@@ -240,7 +240,7 @@ class TargetAnalysis:
         return sum(
             1
             for label in self.version_labels.values()
-            if label.ref is None and label.digest is not None and not label.template
+            if label.digest is not None and not label.template
         )
 
     @property
@@ -1325,9 +1325,7 @@ class TargetOverviewService:
                 baseline_labels,
                 deadline=deadline,
             )
-            aligned = (
-                _align_events(events, templates) if events else tuple(observed)
-            )
+            aligned = _align_events(events, templates) if events else tuple(observed)
             versions, labels = _build_version_labels(
                 target.default_ref,
                 (*aligned, *analyzed),

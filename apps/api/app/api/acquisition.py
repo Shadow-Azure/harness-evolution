@@ -372,7 +372,9 @@ async def trigger_replay(
     result = await coordinator.trigger(
         "manual",
         created_by=principal.user_id,
-        root_ids=root_ids or None,
+        # An empty workspace selection is an empty replay, not a global one:
+        # `trigger` counts zero pending roots and stays idle.
+        root_ids=root_ids,
     )
     if result.status == "idle":
         response.status_code = 200

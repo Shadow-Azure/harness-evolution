@@ -34,7 +34,8 @@ scope:
   - tests/e2e/**
   - .env.example
   - scripts/**
-adr: []
+adr:
+  - ../../notes/implemented/architecture/2026-12-05-unified-prefix-fingerprint-matching.md
 github:
   number: 820
   url: https://github.com/Shadow-Azure/harness-evolution/issues/820

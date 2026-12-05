@@ -508,7 +508,7 @@ Index.vue
 │   ├── BadCaseTable.vue（8 条/页 + 列表级日期/来源/类型筛选 + 空态）
 │   ├── TargetsOverview.vue（对象统计条 + 趋势三态 chip + 两块分布）
 │   ├── TargetSideList.vue（5 条/页，可进化降序；启用对象后追加置灰的已停用分组，可启用/编辑/移除）
-│   ├── TargetDetailCard.vue（单对象分析卡：对象+版本多选+独立时间窗）
+│   ├── TargetDetailCard.vue（单对象分析卡：对象+版本多选+独立时间窗；含分隔符成员只渲染已匹配版本）
 │   └── PotentialCaseTable.vue（8 条/页 + 对象/来源/状态筛选）
 └── 空态：图表空态 + 列表空态 + 无对象时「去配置进化对象」
 ```
@@ -524,7 +524,7 @@ Index.vue
 | 页头动作 | 仅 `canManageWorkspace(currentRole)` 渲染写入口，并随 tab 切换：bad case 总览为「上报接入」「启动自进化」，前者复用当前空间的 `admin?tab=ingest`；进化对象总览为「+ 新增进化对象」「启动自进化」。两个 tab 的启动入口共用同一个 `openLaunchWizard` 和既有 `LaunchWizard`，无权限时只显示「只读访问」提示 |
 | 运营上下文 | 复用 summary 的 `used/quota/sources` 与会话里的 `memberCount/spaceAdminCount/role`；上报地址由 `location.origin` + 当前空间 ID 推导为完整 URL（`POST <origin>/api/workspaces/:wid/bad-cases`），只复制地址，不复制凭据；summary 未就绪时额度显示「—」而不是 0 |
 | 来源多选 | 空 = 全部；多选 = 并集；chip 逐项移除；写 `?objects=`（逗号分隔、URL 可读）；只作用于图表与统计 |
-| 对象卡版本 | 版本多选和版本行显示 `ref` + 浅色 7 位 commit；无 ref 证据时显示 digest；复选框仍以规范版本键写入 `dversions`，旧链接里的 ref 由服务端按别名映射；成员 `matchByName=true` 时该成员对象只显示 `defaultRef` 一行，同名 Session 与历史报告都挂在该行，开关位于对象配置的成员行 |
+| 对象卡版本 | 版本多选和版本行显示 `ref` + 浅色 7 位 commit；无 ref 证据时显示 digest；复选框仍以规范版本键写入 `dversions`，旧链接里的 ref 由服务端按别名映射；成员 `matchByName=true` 时该成员对象只显示 `defaultRef` 一行，同名 Session 与历史报告都挂在该行，开关位于对象配置的成员行；含分隔符成员的版本行只渲染对齐后的模板桶并带 `×occ`，未匹配实例并入单一计数（§6.5） |
 | 列表筛选 | 列表头独立提供开始/结束日期、上报来源、问题类型，写 `?lfrom=&lto=&lobject=&type=`；日期为空时列表请求带 `allTime=true`（真正不限时间），空来源/`all=类型` 不限制；任一变化重置 `page=1` 并把上一有效结果保留到新查询返回 |
 | 列表加载 | 首次加载且没有数据时显示 4 行骨架；翻页或筛选加载保留上一有效行与分页条，列表标记 `aria-busy` 并在分页信息显示「加载中…」，不改变列表高度与阅读位置 |
 | 列表分页 | `page` 只改列表页码，保留全部列表筛选与滚动阅读位置；全局时间/来源/粒度变化不重置它 |
@@ -551,6 +551,18 @@ Index.vue
 | 加载 | 图表灰块骨架 + 列表 4 行骨架；不整页 spinner；运营上下文随 summary 显示「—」占位 |
 | 空 | 图表空态文案 + 「清除筛选」；列表空态；对象视角无对象给配置入口；来源 × 时间在无来源或全部桶为空时给诚实空态 |
 | 错误 | 区块级 `ErrorState`（错误码 + 重试）；`404 WORKSPACE_NOT_FOUND` 整页跳空间选择；运营上下文在 summary 失败时显示「—」，不伪造额度数字 |
+
+### 6.5 对象卡版本渲染（前缀指纹对齐，V2）
+
+`TargetDetailCard.vue` 按 `target.separator` 切换展示口径；数据契约见 [05 §4.18](05-api-design.md)，桶键与未匹配统计见 [06 §7.5](06-database-design.md)。
+
+- `target.separator` 非空即 flagged：工具栏在对象选择器后渲染「分隔符 `<sep>`」徽标（`data-testid=ov-target-detail-separator`），提示该对象按前缀指纹关联、未知跨不限长。
+- 版本分布只渲染已匹配版本：flagged 时 `visibleVersionRows = byVersion.filter(row => row.template)`；无分隔符成员（`separator=null`）仍渲染全部行。
+- 行标签显示 `ref ?? version` 与浅色 7 位 commit；`occurrences > 1` 时追加 `×occ`（`data-testid=ov-target-detail-version-occ`）；`row.template=true` 时追加「模板」徽标（title 说明指纹仅内部比对、不在界面展示）；指纹哈希始终不出现。
+- 未匹配实例不单独成行：flagged 且 `stats.unmatchedVersions > 0` 时，在分布区末尾渲染「未匹配 N 个版本」计数行（`data-testid=ov-target-detail-unmatched`，右列「实例指纹 · 未对齐」）。
+- 「覆盖版本」统计格：flagged 时显示 `versionOptions.filter(option => option.template).length`（模板桶数），非 flagged 仍用 `stats.versions`；`stats.unmatchedVersions > 0` 时附「未匹配 N」小字（`data-testid=ov-target-detail-unmatched-count`）。
+- 脚注：flagged 时为「已匹配 N 个版本 [· 未匹配 N 个实例指纹（未通过指纹对齐，不计入版本分布）] · 当前查看…」；无分隔符成员保持「共 N 个版本 · 当前查看…」。
+- 版本筛选下拉保持全量：`versionOptions` 来自 `target.versions`，未匹配实例版本仍可选择与展开；`detailLimit` 与「查看全部」逻辑不变。版本分布空态改用 `visibleVersionRows.length`，只有未匹配行时不误显示空态。
 
 ## 7. 错误详情页（`pages/errors/Index.vue`）
 
@@ -672,6 +684,7 @@ GET /api/workspaces/{wid}/catalogs/models     → 模型清单（V2 向导不再
 - 时间段：`from/to` 必填，校验 `from <= to`（后端再判 ≤366 天）。日期输入框同一行提供「近 7 天 / 近 30 天 / 近半年」胶囊预设：点选后以今天（含当天）倒推并填入具体日期（近 7 天 `today - 6`、近 30 天 `today - 29`、近半年 `today - 6 个月`，月末收敛），只填值不锁定，仍可手动微调；当前值命中预设时胶囊用浅蓝底和蓝色文字高亮，手动改日期后取消高亮，不使用与主按钮抢眼的实心蓝。预设不新增请求字段，也不改变 `from/to` 校验与潜在匹配口径。
 - **潜在策略**：默认策略单选 + 「自定义」三开关（`includeSelfReport` / `includeAfterObject` / `sameObjectOnly`）；custom 至少勾一条，否则本地拦截（后端 `422 POLICY_INVALID` 兜底）。
 - 从错误详情进入（`focusCaseId`）：第 1 步显示只读提示「以 bad case <id> 启动」，自动带出它的对象/版本线索；不改变潜在判定口径。
+- 分隔符提示：目标与版本都就绪后，`watch([targetId, targetVersion])` 防抖 400ms 调 `POST …/evolution/preview/target-hint`（失败静默、丢弃过期响应）。任一成员 `hasSeparator=true` 时在版本说明下渲染 info callout（`data-testid=wizard-separator-callout`）：标题「检测到分隔符 {separator}」，正文「关联将启用前缀指纹（未知跨不限长，按块指纹匹配）。分隔符贴边（首/末行）时建议开启成员的名称匹配。」。提示只读，不自动修改任何成员的 `matchByName`。
 - 「下一步」：字段级校验（对象/版本/时间段缺失、版本 ref 格式非法都标红 `aria-invalid`）→ 服务端 git 存在性校验（tag/分支/commit 必须解析到 commit）→ `POST …/evolution/preview/sessions` → Step 2；ref 不存在或内容解析失败回到第 1 步，`409 NO_ASSOCIATED_SESSIONS` 同样进 Step 2 渲染「没有对象出现过的 Session」空态并禁用前进。
 
 **Step 2 Session 关联**
@@ -700,7 +713,7 @@ GET /api/workspaces/{wid}/catalogs/models     → 模型清单（V2 向导不再
 
 ### 9.2.1 预览请求的等待反馈
 
-三个 `preview/*` 都是同步请求；第 1 步在冷缓存时先做目标内容读取（必要时 `git clone --mirror`），再关联 Session。生产 `LaunchWizard.vue` 已实现：
+`preview/sessions|potential|attribution` 三个步进请求都是同步请求；第 1 步在冷缓存时先做目标内容读取（必要时 `git clone --mirror`），再关联 Session，条件变化时还会防抖拉取只读的 `preview/target-hint`。生产 `LaunchWizard.vue` 已实现：
 
 - 点击「下一步」后立即把主按钮改成当前阶段文案并带 spinner；表单 `inert` + `locked`（保留内容、禁止编辑）。
 - 在主按钮上方显示阶段进度卡：第 1 步「读取目标版本 → 关联 Session」，第 2 步「筛选潜在 bad case」，第 3 步「检查归因缓存」；当前阶段高亮，显示已等待秒数。服务端尚未上报子阶段，第 1 步只把「读取目标版本」标为进行中、「关联 Session」保持等待，不伪造完成。

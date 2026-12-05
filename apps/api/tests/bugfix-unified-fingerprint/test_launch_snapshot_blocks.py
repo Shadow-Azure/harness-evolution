@@ -22,7 +22,12 @@ from app.main import create_app
 from app.service.evolution.prepare import EvolutionPrepareService
 from app.service.evolution.target_content import ResolvedTargetVersion
 from app.service.evolution.template_blocks import split_template
-from app.utils.definition import TemplateBlock, definition_hash, normalize_definition_body
+from app.utils.definition import (
+    TemplateBlock,
+    body_fingerprints,
+    definition_hash,
+    normalize_definition_body,
+)
 from app.utils.time import SHANGHAI
 from tests.identity.helpers import identity_settings
 from tests.m10_02_potential_support import (
@@ -108,6 +113,7 @@ async def hint_client(tmp_path: Path) -> AsyncIterator[Any]:
             workspace_role="space_admin",
         )
         main_id = await seed_session(database, session_id="session-820-hint", started_at=NOW)
+        aligned = TEMPLATE.replace("$ARGUMENTS", "本次参数")
         await seed_event(
             database,
             agent_id=main_id,
@@ -115,6 +121,9 @@ async def hint_client(tmp_path: Path) -> AsyncIterator[Any]:
             kind="skill",
             name=TARGET_NAME,
             object_version=TARGET_VERSION,
+            object_revision=f"digest:{definition_hash(aligned)}",
+            definition_hash=definition_hash(aligned),
+            body_fingerprints=body_fingerprints(aligned),
             triggered_at=NOW,
         )
         await seed_case(

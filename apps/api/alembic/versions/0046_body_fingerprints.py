@@ -13,8 +13,8 @@ carries an argument placeholder. Two nullable JSON columns carry the structure:
   that template carried the placeholder (a separator-less template keeps the
   exact whole-body match semantics).
 
-Revision ID: 0045
-Revises: 0044
+Revision ID: 0046
+Revises: 0045
 Create Date: 2026-12-05
 """
 
@@ -25,8 +25,8 @@ from sqlalchemy import inspect
 
 from alembic import op
 
-revision: str = "0045"
-down_revision: str | None = "0044"
+revision: str = "0046"
+down_revision: str | None = "0045"
 branch_labels: str | None = None
 depends_on: str | None = None
 

@@ -18,7 +18,7 @@ import httpx
 import pytest_asyncio
 from fastapi import FastAPI
 from pydantic import SecretStr
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select
 
 from app.config import DatabaseDialect, Settings
 from app.db.base import Database
@@ -453,6 +453,39 @@ async def test_both_or_neither_selector_is_rejected(
 
     assert both.status_code == 422
     assert neither.status_code == 422
+
+
+async def test_empty_workspace_selector_stays_idle_instead_of_replaying_globally(
+    app_environment: tuple[FastAPI, httpx.AsyncClient, Database, dict[str, str]],
+) -> None:
+    """A workspace with no reported roots must not fall back to a global replay."""
+    _, client, database, headers = app_environment
+    await seed_workspace(database, WORKSPACE)
+    await seed_workspace(database, WORKSPACE_B)
+    await seed_stale_root(
+        database,
+        root_id=ROOT_B,
+        workspace_id=WORKSPACE_B,
+        index=0,
+        waived_version=CURRENT,
+        with_case=True,
+    )
+
+    response = await client.post(
+        "/api/acquisition/replay",
+        headers=headers,
+        json={"workspaceId": WORKSPACE},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "idle"
+    async with database.session() as session:
+        jobs = (
+            await session.execute(
+                select(func.count()).select_from(job_runs).where(job_runs.c.kind == "sync"),
+            )
+        ).scalar_one()
+    assert jobs == 0
 
 
 async def _sync_run_errors(database: Database, sync_run_id: str) -> list[dict[str, object]]:

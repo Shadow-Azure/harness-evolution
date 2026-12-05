@@ -889,13 +889,16 @@ async function loadSeparatorHint(): Promise<void> {
 
 /** Debounce the hint request while the target or version changes. */
 function scheduleSeparatorHint(): void {
+  // Invalidate any in-flight response for the previous selection before the
+  // debounce window starts; only the request started for the current
+  // selection may update the callout.
+  separatorHintGeneration += 1;
   if (separatorHintTimer !== null) {
     clearTimeout(separatorHintTimer);
   }
   separatorHint.value = null;
   if (!targetId.value || !targetVersion.value.trim()) {
     separatorHintTimer = null;
-    separatorHintGeneration += 1;
     return;
   }
   separatorHintTimer = setTimeout(() => {

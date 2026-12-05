@@ -30,7 +30,7 @@ Claude Code substitutes a Skill invocation's arguments for `$ARGUMENTS` in the i
 ## Consequences
 
 - The launch path tightens from "associate by name" to "fingerprinted events must align": Sessions that used an older version of the Skill no longer associate with a `main` launch, which is the intended content-derived identity semantics; `matchByName` remains the explicit escape hatch.
-- Within the backfill window, events with NULL fingerprints take the legacy path, so the overview's unmatched count drops as backfill progresses; that drift is expected.
+- Within the backfill window, an event with NULL fingerprints can only hit through whole-body sha256 equality; otherwise it cannot align and is excluded unless the member opts into `matchByName` (only misses, never mismatches). The overview's unmatched count drops as backfill progresses; that drift is expected.
 - The separator only affects later launch snapshots, and changing it never triggers a replay; the trace side never sees it.
 - Fingerprint lists store hashes, never body text: line counts and range fingerprints locate blocks but cannot reconstruct the arguments.
 - Overview template resolution is bounded by the shared deadline; a version whose content cannot be read falls back to the legacy path instead of blocking the page.
