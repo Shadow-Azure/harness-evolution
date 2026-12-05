@@ -15,9 +15,6 @@ import asyncio
 from datetime import datetime
 from pathlib import Path
 
-from pydantic import SecretStr
-from sqlalchemy import delete, select
-
 from app.config import DatabaseDialect, Settings
 from app.db.crud.fixtures import (
     backfill_legacy_associations,
@@ -26,12 +23,16 @@ from app.db.crud.fixtures import (
 from app.db.factory import create_database
 from app.db.migrate import upgrade_database
 from app.db.models.domain import (
+    agent_events,
     bad_case_analysis,
     bad_cases,
     evolution_targets,
     probe_reports,
 )
+from app.utils.definition import body_fingerprints, definition_hash
 from app.utils.time import SHANGHAI
+from pydantic import SecretStr
+from sqlalchemy import delete, select, update
 
 BASE_CASE_ID = "badcase-synthetic-0003"
 NON_TARGET_CASE_ID = "badcase-m11-04-nontarget"
@@ -84,12 +85,16 @@ async def _seed(data_dir: Path) -> None:
         await ensure_fixture_external_tables(database)
         async with database.transaction() as session:
             base = (
-                await session.execute(
-                    select(bad_cases).where(
-                        bad_cases.c.bad_case_id == BASE_CASE_ID,
-                    ),
+                (
+                    await session.execute(
+                        select(bad_cases).where(
+                            bad_cases.c.bad_case_id == BASE_CASE_ID,
+                        ),
+                    )
                 )
-            ).mappings().one()
+                .mappings()
+                .one()
+            )
             base_row = dict(base)
             workspace_id = str(base_row["workspace_id"])
             session_id = str(base_row["bad_case_session_id"])
@@ -149,6 +154,25 @@ async def _seed(data_dir: Path) -> None:
             if exists is None:
                 await session.execute(probe_reports.insert().values(**probe))
 
+            # The demo trace predates fingerprint backfill. Give the
+            # synthetic-review injection the exact identity the target
+            # resolver computes for "# synthetic-review" so the no-separator
+            # single-block match exercises the whole-body sha256 short-circuit.
+            await session.execute(
+                update(agent_events)
+                .where(
+                    agent_events.c.kind == "skill",
+                    agent_events.c.name == "synthetic-review",
+                )
+                .values(
+                    object_version="synthetic-1",
+                    object_revision="tag:synthetic-1",
+                    definition_hash=definition_hash("# synthetic-review"),
+                    body_fingerprints=list(
+                        body_fingerprints("# synthetic-review") or ()
+                    ),
+                ),
+            )
             await session.execute(
                 delete(bad_case_analysis).where(
                     bad_case_analysis.c.bad_case_id == NON_TARGET_CASE_ID,

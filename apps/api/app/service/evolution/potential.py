@@ -499,23 +499,79 @@ def _event_matches(
     if target.match_by_name:
         return True
     if target.blocks:
-        if (
+        digest_equal = (
             event.definition_hash is not None
             and f"digest:{event.definition_hash}" == target.target_revision
-        ):
-            return True
-        parsed = parse_fingerprints(event.body_fingerprints)
-        if parsed is None:
-            # No fingerprints: the row predates the backfill and cannot be
-            # aligned. Only an explicit name-match member accepts it.
-            return False
-        return event_matches_template(
-            definition_hash=event.definition_hash,
-            body_fingerprints=(0, *parsed),
-            blocks=target.blocks,
-            target_revision=target.target_revision,
-            whole_body=not target.has_separator,
         )
+        if not digest_equal:
+            parsed = parse_fingerprints(event.body_fingerprints)
+            if parsed is None:
+                # No fingerprints: the row predates the backfill and cannot be
+                # aligned. Only an explicit name-match member accepts it.
+                return False
+            if not event_matches_template(
+                definition_hash=event.definition_hash,
+                body_fingerprints=(0, *parsed),
+                blocks=target.blocks,
+                target_revision=target.target_revision,
+                whole_body=not target.has_separator,
+            ):
+                return False
+        if target.has_separator:
+            # A separator-split template is the identity: two refs pointing at
+            # the same body are the same version, so do not re-apply the legacy
+            # revision scope.
+            return True
+        # A no-separator whole-body equality proves the content, not the ref;
+        # still require the event's version evidence to match this version.
+        return _event_in_version_scope(event, observed_revisions)
+    return _event_in_revisions(event, observed_revisions)
+
+
+def _event_in_version_scope(
+    event: ObjectEventRecord,
+    observed_revisions: frozenset[str] | None,
+) -> bool:
+    """Return whether a no-separator event belongs to the requested version.
+
+    The content hash proves the body, not the ref: two refs can point at the
+    same body. When the event carries version/revision evidence, that evidence
+    alone decides the version scope, so the overview cannot count the same
+    session under both refs. A hash-only event falls back to the content
+    identity.
+
+    Args:
+        event: The trigger event with its persisted identities.
+        observed_revisions: The version's candidate identities; ``None`` means
+            no scope.
+
+    Returns:
+        ``True`` when the event is inside the version scope.
+    """
+    if observed_revisions is None:
+        return True
+    identities = (event.object_version, event.object_revision, event.document_revision)
+    if any(value is not None and value in observed_revisions for value in identities):
+        return True
+    if any(value is not None for value in identities):
+        return False
+    return event.definition_hash is not None and event.definition_hash in observed_revisions
+
+
+def _event_in_revisions(
+    event: ObjectEventRecord,
+    observed_revisions: frozenset[str] | None,
+) -> bool:
+    """Return whether one event falls inside the legacy revision scope.
+
+    Args:
+        event: The trigger event with its persisted identities.
+        observed_revisions: The version's candidate identities; ``None`` means
+            no scope (launch/preview paths).
+
+    Returns:
+        ``True`` when the scope is absent or one persisted identity matches.
+    """
     if observed_revisions is None:
         return True
     return not observed_revisions.isdisjoint(

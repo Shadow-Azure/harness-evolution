@@ -1338,16 +1338,27 @@ class TargetOverviewService:
                 baseline_labels,
                 deadline=deadline,
             )
-            aligned = _align_events(events, templates) if events else tuple(observed)
-            versions, labels = _build_version_labels(
-                target.default_ref,
-                (*aligned, *analyzed),
-                runs,
-                bound_revision=target.definition["revision"] if target.definition else None,
-            )
-            labels = _with_version_stats(labels, versions, aligned, templates)
-            if any(template.has_separator for template in templates.values()):
+            flagged = any(template.has_separator for template in templates.values())
+            if flagged:
+                # Only a separator-split template needs the aligned digest
+                # bucket; a no-separator member keeps its pre-#820 version
+                # discovery, where the whole-body sha256 match is one version.
+                aligned = _align_events(events, templates) if events else tuple(observed)
+                versions, labels = _build_version_labels(
+                    target.default_ref,
+                    (*aligned, *analyzed),
+                    runs,
+                    bound_revision=target.definition["revision"] if target.definition else None,
+                )
+                labels = _with_version_stats(labels, versions, aligned, templates)
                 separator = self._separator
+            else:
+                versions, labels = _build_version_labels(
+                    target.default_ref,
+                    (*observed, *analyzed),
+                    runs,
+                    bound_revision=target.definition["revision"] if target.definition else None,
+                )
             selected = _select_versions(versions, labels, version_scope)
             resolved = list(
                 await asyncio.gather(
