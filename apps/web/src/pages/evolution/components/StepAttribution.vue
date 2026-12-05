@@ -1485,6 +1485,11 @@ table.rep tr:last-child td {
   background: color-mix(in srgb, var(--red) 3.5%, transparent);
 }
 
+.attr-failure {
+  display: block;
+  min-width: 300px;
+}
+
 .attr-failure summary {
   display: flex;
   align-items: center;
