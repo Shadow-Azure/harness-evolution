@@ -6230,15 +6230,13 @@ function evStepAttr(run) {
     const category = report ? (report.conclusion === 'not-object' ? '非该对象问题' : report.category) : '非该对象问题';
     const member = report && report.member ? members.find(item => item.name === report.member) || null : null;
     const targetChip = report ? evAttributionChip(member) : evAttributionChip(r.objectLevel ? null : evReportMember(run, r));
-    const sourceCell = first
-      ? `<td rowspan="${span}" class="mono attr-source">${evCaseLink(r.c)}<span class="cell-sub">case 对象：${evEsc(r.c.objectName)}</span>${span > 1 ? `<span class="v2-badge member-report">${span} 份成员报告</span>` : ''}</td>`
-      : '';
-    return `<tr class="${span > 1 ? 'multi-report-row' : ''}">
-      ${sourceCell}
-      <td class="evo-member">${targetChip}<span class="cell-sub">${report ? (report.objectLevel ? '对象级结论' : `归属 ${evEsc(report.member)}`) : '无报告'}</span></td>
+    const sourceCell = `<td class="mono attr-source">${evCaseLink(r.c)}<span class="cell-sub">case 对象：${evEsc(r.c.objectName)}</span>${first && span > 1 ? `<span class="v2-badge member-report">${span} 份成员报告</span>` : ''}</td>`;
+    return `<tr class="${!first && span > 1 ? 'multi-report-row' : ''}">
       <td class="mono attr-report">${report ? `<a class="idlink" href="${caseDeepLink(r.c.id, 'attr', report.id)}" target="_blank" rel="noopener" title="打开这份归因报告">${evEsc(report.id)}</a>` : '—'}</td>
-      <td>${report ? evTypeChip(category) : (r.objectLevel ? '<span class="chip kind muted">对象级 · 未归因</span>' : '—')}</td>
       <td class="attr-desc"><span title="${evEsc(report ? report.reason : r.c.detail)}">${evEsc(report ? report.reason : r.c.detail)}</span></td>
+      <td class="evo-member">${targetChip}<span class="cell-sub">${report ? (report.objectLevel ? '对象级结论' : `归属 ${evEsc(report.member)}`) : '无报告'}</span></td>
+      <td>${report ? evTypeChip(category) : (r.objectLevel ? '<span class="chip kind muted">对象级 · 未归因</span>' : '—')}</td>
+      ${sourceCell}
       <td>${report ? (report.objectLevel ? '<span class="v2-badge warn">对象级</span>' : (report.cached ? '<span class="v2-badge">缓存</span>' : '<span class="v2-badge">重算</span>')) : '<span class="v2-badge warn">跳过</span>'}</td>
       <td class="mono">${report ? (report.confidence * 100).toFixed(0) + '%' : '—'}</td>
       <td class="af-review-status">${report ? afMembership(run, r, report) : '<span class="af-hint">无报告</span>'}</td>
@@ -6261,8 +6259,8 @@ function evStepAttr(run) {
     </div>
     ${evAttributionSummary(run)}
     ${afReviewBar(run)}
-    <div class="af-table"><table class="rep"><thead><tr><th>来源 bad case</th><th>进化对象 · 归因成员</th><th>归因报告 ID</th><th>分类</th><th>问题现象/描述</th><th>结果来源</th><th>置信度</th><th>本次聚类</th><th>我的反馈</th></tr></thead><tbody>${rows || '<tr><td colspan="9" class="waiting">没有需要归因的潜在 bad case</td></tr>'}</tbody></table></div>
-    <p class="v2-note" style="margin-top:9px">每个成员独立评估并各产出一份报告：一个 bad case 可由多个成员共同贡献证据，因此同一 case 可以有多行报告；每份报告带自己的成员、分类与结论，并分别进入对应成员的聚类。对象级报告只在无法归属任何成员时出现，不借用首成员。本次使用 ${evEsc(evRunSkill(run))}；缓存按（case, 成员, 版本）复用。</p>
+    <div class="af-table"><table class="rep"><thead><tr><th>归因报告</th><th>归因问题描述</th><th>进化对象 · 归因成员</th><th>分类</th><th>上报 bad case</th><th>结果来源</th><th>置信度</th><th>本次聚类</th><th>我的反馈</th></tr></thead><tbody>${rows || '<tr><td colspan="9" class="waiting">没有需要归因的潜在 bad case</td></tr>'}</tbody></table></div>
+    <p class="v2-note" style="margin-top:9px">聚类以本表的归因报告为来源；「上报 bad case」只表示这份报告对应的输入问题，同一 case 可以有多份成员报告。每个成员独立评估并各产出一份报告：一个 bad case 可由多个成员共同贡献证据，因此同一 case 可以有多行报告；每份报告带自己的成员、分类与结论，并分别进入对应成员的聚类。对象级报告只在无法归属任何成员时出现，不借用首成员。本次使用 ${evEsc(evRunSkill(run))}；缓存按（case, 成员, 版本）复用。</p>
   </div>`;
 }
 
@@ -6317,7 +6315,7 @@ function evClusterReportCount(run, c) { return evClusterReportRows(run, c).lengt
 function evClusterReportTable(run, c) {
   const rows = evClusterReportRows(run, c);
   if (!rows.length) return '<div class="v2-note">无来源归因报告</div>';
-  return `<table class="rep"><thead><tr><th>归因报告</th><th>归因问题描述</th><th>进化对象 · 成员</th><th>分类</th><th>来源 bad case</th><th>报告时间</th></tr></thead><tbody>
+  return `<table class="rep"><thead><tr><th>归因报告</th><th>归因问题描述</th><th>进化对象 · 成员</th><th>分类</th><th>上报 bad case</th><th>报告时间</th></tr></thead><tbody>
     ${rows.map(({ c: x, report, category }) => {
       const member = report && report.member ? (run.targets || []).find(m => m.name === report.member) || null : null;
       const desc = report ? report.reason || '' : '';
@@ -9856,7 +9854,7 @@ function afOpenDrawer(entry, vote) {
   v2Modal(`<dialog class="modal af-drawer" aria-labelledby="af-title">
     <div class="modal-head"><h2 id="af-title">补充归因反馈</h2><span class="v2-badge" data-af-status role="status">记录中…</span><button class="x" aria-label="关闭补充反馈" data-af-close>✕</button></div>
     <div class="modal-body"><div><span class="v2-badge ${direction === 'up' ? 'ok' : 'warn'}">${afVoteLabel[direction]}</span> <b>${evEsc(c.title)}</b></div>
-      <dl class="af-context"><div><dt>来源 bad case</dt><dd>${evEsc(c.id)}</dd></div>${pairs.map(([k,v]) => `<div><dt>${k}</dt><dd>${evEsc(v)}</dd></div>`).join('')}</dl>
+      <dl class="af-context"><div><dt>上报 bad case</dt><dd>${evEsc(c.id)}</dd></div>${pairs.map(([k,v]) => `<div><dt>${k}</dt><dd>${evEsc(v)}</dd></div>`).join('')}</dl>
       <div class="f-row"><div class="f-label">${direction === 'up' ? '哪些地方准确？' : '哪些地方有误？'} <span class="af-hint">选填，可多选</span></div>
         <div class="af-reasons">${Object.entries(afReasons[direction]).map(([id,label]) => `<button type="button" class="btn sm" data-af-reason="${id}" aria-pressed="${(notes.reasons || []).includes(id)}">${label}</button>`).join('')}</div></div>
       ${direction === 'down' ? `<label class="f-row"><span class="f-label">预期归因结论 <span class="af-hint">选填</span></span><select id="af-expected" class="inp"><option value="">请选择</option><option value="attributed">可归因到本对象</option><option value="non_target">非该对象问题</option><option value="inconclusive">证据不足</option></select></label>
