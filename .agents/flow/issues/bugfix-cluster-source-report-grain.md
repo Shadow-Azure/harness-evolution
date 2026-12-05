@@ -43,7 +43,7 @@ github:
 | 生产第 4 步（run `01M9297...`，`swe-ba7af...` 行） | 723px | 259×723 | `-webkit-line-clamp: none`，`overflow: visible` |
 | V2 原型第 4 步（run `EV-20261118-07`） | 54px | 409×54 | `td.attr-desc span` 两行截断 |
 
-生产 `StepAttribution.vue` 的 `td.desc` 只设置了 `max-width: 320px` 和 `vertical-align: top`，没有两行截断；`StepCaseTable.vue`（第 5/6 步）和 V2 原型都有 `-webkit-line-clamp: 2`。这是生产与原型之间可直接定位的差异：一段 1000 字级的归因描述被完整铺开，单行被撑到 723px，左列只剩顶部一行字。
+生产 `StepAttribution.vue` 的 `td.desc` 只设置了 `max-width: 320px` 和 `vertical-align: top`，没有两行截断；`StepCaseTable.vue`（第 5/6 步）和 V2 原型都有 `-webkit-line-clamp: 2`。这是生产与原型之间可直接定位的差异：一段 1000 字级的归因描述被完整铺开，单行被撑到 723px，左列只剩顶部一行字。 原型第 4 步虽然行高正常，但列序同样把 bad case 放在首列、报告放在第三列，因此来源语义两边一致，需要一起改成报告优先；行高差异只来自生产缺少的两行截断。
 
 ### 根因
 

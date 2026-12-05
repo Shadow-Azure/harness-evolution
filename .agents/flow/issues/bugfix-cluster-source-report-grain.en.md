@@ -43,7 +43,7 @@ At the same 1500×837 viewport:
 | Production step 4 (run `01M9297...`, row `swe-ba7af...`) | 723px | 259×723 | `-webkit-line-clamp: none`, `overflow: visible` |
 | V2 prototype step 4 (run `EV-20261118-07`) | 54px | 409×54 | `td.attr-desc span` clamped to two lines |
 
-Production `StepAttribution.vue` sets only `max-width: 320px` and `vertical-align: top` on `td.desc`, without the two-line clamp that `StepCaseTable.vue` (steps 5/6) and the V2 prototype already use. A 1000-character attribution description is therefore rendered in full and stretches the row to 723px, leaving the row-spanning first column with only its top line populated.
+Production `StepAttribution.vue` sets only `max-width: 320px` and `vertical-align: top` on `td.desc`, without the two-line clamp that `StepCaseTable.vue` (steps 5/6) and the V2 prototype already use. A 1000-character attribution description is therefore rendered in full and stretches the row to 723px, leaving the row-spanning first column with only its top line populated. The prototype's step 4 keeps a normal row height, but it also puts the bad case first and the report third, so the source semantics are the same on both sides and need the same report-first change; the row-height difference comes only from the missing clamp in production.
 
 ### Root cause
 

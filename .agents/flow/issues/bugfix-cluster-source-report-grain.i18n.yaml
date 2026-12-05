@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-cluster-source-report-grain.md
-bugfix-cluster-source-report-grain.md: 6b6a6840737dee52c53bde237655894ba355ba91
-bugfix-cluster-source-report-grain.en.md: 33c9b180cf10ef5d9959a8ed7b57fc282e6c114d
+bugfix-cluster-source-report-grain.md: 6d44473c20f7e0e13421c1d3c299eb03bd89e22c
+bugfix-cluster-source-report-grain.en.md: b34d63c07b05ec71a639f8f6566e6067c3f9117e
