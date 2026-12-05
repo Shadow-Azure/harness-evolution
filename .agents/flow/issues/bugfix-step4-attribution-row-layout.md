@@ -8,12 +8,13 @@ id: bugfix-119
 milestone: bugfix
 depends: []
 priority: P2
-status: ready
+status: in-progress
 scope:
   - plans/ui-prototype-v2/**
   - plans/fullstack-design/08-frontend-implementation.md
   - plans/fullstack-design/18-multi-member-evolution-target.md
   - apps/web/src/pages/evolution/**
+  - tests/e2e/**
   - .agents/flow/**
   - .agents/notes/**
 adr: []

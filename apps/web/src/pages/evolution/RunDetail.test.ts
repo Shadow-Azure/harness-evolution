@@ -1368,7 +1368,7 @@ describe("evolution run detail page", () => {
     expect(info.text()).toContain("非该对象 1");
     expect(info.text()).toContain("＝ 归因 2 · 报告 4 · 复用缓存 0 · 本次新增 2");
     expect(wrapper.get(".wz-stats").text()).toContain("8潜在 bad case4归因报告0多成员 case0联合归因0多对象 case0未归因到成员4已出报告");
-    expect(wrapper.findAll("tbody tr")).toHaveLength(4);
+    expect(wrapper.findAll("[data-testid='attribution-report-row']")).toHaveLength(4);
   });
 
   it("counts a multi-member case once while exposing the report count", async () => {

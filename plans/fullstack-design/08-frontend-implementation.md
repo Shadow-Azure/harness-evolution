@@ -804,12 +804,12 @@ RunDetail.vue
 | 1 选择范围 | 条件摘要（对象@版本、时间窗、策略、缓存开关）+ 统计 |
 | 2 Session 关联 | 4 条/页表格（Session 短标签 + 完整 Session ID / 对象触发点 / bad case 数 / 潜在数）；Session 单元格用 `short` 单行省略，`title` 悬停展示完整标题，固定列宽保证四列同屏；存量 run 缺 `short` 时用 `title[:120]` 兜底 + 跳过统计 |
 | 3 潜在 bad case | 5 条/页，含「命中原因」列；`unknown` 标注触发点顺序待重放 |
-| 4 对象归因 | 统计潜在 / 可归因 / 非该对象 / 复用缓存 / 缺报告 / 本次新增 / 归因失败 + 表格（来源 bad case / 归因 ID / 分类 / 现象 / 结果来源 cached\|fresh\|skipped\|failed / 置信度）；对象·版本与本次 Skill 在 step 标题，不在表格重复「结论」；来源 bad case 与归因报告 ID 均为新窗口深链（问题描述 / 归因分析，`at` 选中该行归因） |
+| 4 对象归因 | 统计潜在 / 可归因 / 非该对象 / 复用缓存 / 缺报告 / 本次新增 / 归因失败 + 按 case 分组的结果列表：每个 case 一行统一组头（来源 bad case、case 对象、右侧固定 badge 槽），组内每份报告一行紧凑元信息（归因成员、归因报告 ID、分类、结果来源 cached\|fresh\|skipped\|failed、置信度、本次聚类、我的反馈）+ 一行全宽描述；描述默认 2 行，溢出时原位「展开全文 / 收起」；组间实线、组内报告虚线，失败与无报告 case 共用同一组头结构；对象·版本与本次 Skill 在 step 标题，不在行内重复「结论」；来源 bad case 与归因报告 ID 均为新窗口深链（问题描述 / 归因分析，`at` 选中该行归因） |
 | 5 聚类与严重度 | 簇卡片按 severity 降序，每簇标题 + 聚类描述 + 可折叠来源归因报告表（归因报告 / 归因问题描述 / 进化对象 · 成员 / 分类 / 来源 bad case / 报告时间；报告 ID 与来源 bad case 分别为新窗口深链，报告缺失的单元格显示「—」），默认展开第一簇（或 active 簇）；报告回退行与 legacy V1 run 保留旧 7 列 bad-case 表 |
 | 6 迭代优化 | 沿用既有轮次卡（patch/candidate/push/eval/接纳），来源问题为 `cases[]`（与第 5 步同表、同报告口径） |
 | 7 测试集终评 | 沿用 V1（verdict/metrics/changes） |
 
-**第 4 步失败展示**：失败 case 追加独立行（`source=failed`、`conclusion=failed`、`attributionId=null`），显示「归因失败 · <原因>」徽章；展开后显示成员、错误类型、脱敏 detail、尝试次数与起止时间。统计卡显示「归因失败 N」（取 `summary.failed`，按 case 去重）；同一 case 的成功成员行保留，不替换也不合并。部分失败时在 step 顶部显示 warn 横幅（取 `attribution_partial` 的 message，如「归因失败 N 个，保留其他报告并继续」），不显示 blocked 横幅；对象级失败仍是 `OBJECT_LEVEL_ATTRIBUTION_FAILED` 跳过，不进失败行。重试入口与准入见 §10.2。
+**第 4 步失败展示**：失败 case 在所属 case 组内追加独立报告行（`source=failed`、`conclusion=failed`、`attributionId=null`），组头 badge 槽显示「N 个成员归因失败」，行内显示「归因失败 · <原因>」徽章；展开后显示成员、错误类型、脱敏 detail、尝试次数与起止时间。统计卡显示「归因失败 N」（取 `summary.failed`，按 case 去重）；同一 case 的成功成员行保留，不替换也不合并。部分失败时在 step 顶部显示 warn 横幅（取 `attribution_partial` 的 message，如「归因失败 N 个，保留其他报告并继续」），不显示 blocked 横幅；对象级失败仍是 `OBJECT_LEVEL_ATTRIBUTION_FAILED` 跳过，不进失败行。重试入口与准入见 §10.2。
 
 ### 10.2 交互
 

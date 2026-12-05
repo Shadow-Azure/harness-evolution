@@ -1076,13 +1076,14 @@ describe("evolution step content", () => {
     expect(wrapper.text()).toContain("82%");
     expect(wrapper.text()).toContain("非该对象问题");
     expect(wrapper.text()).toContain("attr-1");
-    expect(wrapper.get("td.evo-member").text()).toBe(
-      "research-suite · deep-research",
-    );
+    expect(wrapper.get(".af-member-label").text()).toBe("归因成员");
+    expect(wrapper.get(".af-member .member-chip").text()).toBe("deep-research");
     expect(
-      wrapper.get("td.report-id a").attributes("href"),
+      wrapper.get(".af-report-id a").attributes("href"),
     ).toContain("tab=attr&at=attr-1");
-    expect(wrapper.get("td.id a").attributes("href")).toContain("tab=desc");
+    expect(wrapper.get(".af-case-head .idlink").attributes("href")).toContain(
+      "tab=desc",
+    );
   });
 
   it("marks a failed member row with fixed reason, sanitized details and partial banner", () => {
@@ -1146,20 +1147,24 @@ describe("evolution step content", () => {
     expect(banner.find("button").exists()).toBe(false);
 
     const group = wrapper.get("[data-testid='attribution-case-group']");
-    expect(group.attributes("rowspan")).toBe("2");
+    expect(group.find(".af-case-head").text()).toContain("case-1");
     expect(group.text()).not.toContain("份成员报告");
     expect(group.text()).toContain("1 个成员归因失败");
 
-    const failed = wrapper.get("tr.attr-failure-row");
-    expect(failed.get("td.report-id").text()).toBe("—");
-    expect(failed.get("td.evo-member").text()).toContain("code-review");
-    expect(failed.get("td.evo-member").text()).toContain("归因失败");
+    const failed = wrapper.get("[data-testid='attribution-report-row'].is-failed");
+    expect(failed.get(".af-report-id").text()).toBe("—");
+    expect(failed.get(".af-member").text()).toContain("code-review");
+    expect(failed.get(".af-member").text()).toContain("归因失败");
     expect(failed.get(".type-chip").text()).toBe(
       "归因失败 · 归因执行超时（上限 1200 秒）",
     );
     expect(failed.get(".source-chip").text()).toBe("失败");
-    expect(failed.get("td.membership").text()).toBe("不进入聚类");
-    expect(failed.findAll("td")[6]!.text()).toBe("—");
+    expect(failed.get("[data-testid='attribution-report-membership']").text()).toContain(
+      "不进入聚类",
+    );
+    expect(
+      failed.get("[data-testid='attribution-report-confidence'] .mono").text(),
+    ).toBe("—");
 
     const details = failed.get("[data-testid='attribution-failure-details']");
     expect((details.element as HTMLDetailsElement).open).toBe(false);
@@ -1175,10 +1180,14 @@ describe("evolution step content", () => {
       "只展示脱敏摘要，不含异常堆栈 / Prompt / Session 正文。",
     );
 
-    const success = wrapper.findAll("tbody tr")[1]!;
-    expect(success.get("td.report-id a").text()).toBe("attr-1");
+    const success = wrapper.findAll("[data-testid='attribution-report-row']")[1]!;
+    expect(success.get(".af-report-id a").text()).toBe("attr-1");
     expect(success.get(".type-chip").text()).toBe("错误");
-    expect(success.get("td.membership").text()).toBe("参与");
+    const successMembership = success
+      .get("[data-testid='attribution-report-membership']")
+      .text();
+    expect(successMembership).toContain("本次聚类");
+    expect(successMembership).toContain("参与");
   });
 
   it("lists every member and keeps object-level attribution rows unbundled", () => {
@@ -1274,17 +1283,17 @@ describe("evolution step content", () => {
       .find((stat) => stat.text().includes("对象级未归因/失败"));
     expect(skippedStat?.get("b").text()).toBe("1");
 
-    const rows = wrapper.findAll("tbody tr");
+    const rows = wrapper.findAll("[data-testid='attribution-report-row']");
     expect(rows).toHaveLength(3);
     const objectRow = rows[2]!;
-    expect(objectRow.get("td.evo-member").text()).toContain(
-      "research-suite · 对象级 · 未归因",
-    );
-    expect(objectRow.get("td.report-id").text()).toBe("—");
-    expect(objectRow.find("td.report-id a").exists()).toBe(false);
+    expect(objectRow.get(".af-member").text()).toContain("对象级 · 未归因");
+    expect(objectRow.get(".af-report-id").text()).toBe("—");
+    expect(objectRow.find(".af-report-id a").exists()).toBe(false);
     expect(objectRow.get(".type-chip").text()).toBe("对象级 · 未归因");
     expect(objectRow.get(".source-chip").text()).toBe("对象级");
-    expect(objectRow.get("td.membership").text()).toBe("未归因");
+    expect(
+      objectRow.get("[data-testid='attribution-report-membership']").text(),
+    ).toContain("未归因");
     expect(objectRow.find("button.restore").exists()).toBe(false);
     expect(
       wrapper.get("[data-testid='attribution-object-level-note']").text(),
@@ -1350,17 +1359,21 @@ describe("evolution step content", () => {
       props: { wid: "ws-test", step: multiStep, run: multiRun },
     });
 
-    const row = wrapper.get("tbody tr");
-    expect(row.get("td.evo-member").text()).toContain("对象级 · 已归因");
+    const row = wrapper.get("[data-testid='attribution-report-row']");
+    expect(row.get(".af-member").text()).toContain("对象级 · 已归因");
     expect(row.get(".type-chip").text()).toBe("对象级 · 提示词问题");
-    expect(row.get("td.membership").text()).toBe("参与");
-    expect(row.get("td.report-id a").text()).toBe("attr-object");
+    const membership = row
+      .get("[data-testid='attribution-report-membership']")
+      .text();
+    expect(membership).toContain("本次聚类");
+    expect(membership).toContain("参与");
+    expect(row.get(".af-report-id a").text()).toBe("attr-object");
     const summary = wrapper.get("[data-testid='attribution-member-summary']");
     expect(summary.get("[data-member='__object__']").text()).toContain("1");
     expect(summary.get("[data-member='__object__']").text()).toContain("条报告");
   });
 
-  it("groups a multi-member bad case into one rowspan case cell", () => {
+  it("groups a multi-member bad case under one shared case header", () => {
     const baseRow = attributionStep.payload.rows[0]!;
     const groupedStep = {
       ...attributionStep,
@@ -1409,16 +1422,19 @@ describe("evolution step content", () => {
 
     const groups = wrapper.findAll("[data-testid='attribution-case-group']");
     expect(groups).toHaveLength(2);
-    expect(groups[0]!.attributes("rowspan")).toBe("2");
-    expect(groups[0]!.text()).toContain("2 份成员报告");
-    expect(groups[1]!.attributes("rowspan")).toBe("1");
-    expect(wrapper.findAll("thead th")).toHaveLength(9);
+    expect(groups[0]!.find(".af-case-head").text()).toContain("case-1");
+    expect(
+      groups[0]!.get("[data-testid='attribution-group-report-count']").text(),
+    ).toBe("2 份成员报告");
+    expect(
+      groups[1]!.get("[data-testid='attribution-group-report-count']").text(),
+    ).toBe("1 份归因报告");
 
-    const rows = wrapper.findAll("tbody tr");
+    const rows = wrapper.findAll("[data-testid='attribution-report-row']");
     expect(rows).toHaveLength(3);
-    expect(rows[0]!.get("td.evo-member .member-chip").text()).toBe("deep-research");
-    expect(rows[1]!.get("td.evo-member .member-chip").text()).toBe("code-review");
-    expect(rows[1]!.classes()).toContain("multi-report-row");
+    expect(rows[0]!.get(".af-member .member-chip").text()).toBe("deep-research");
+    expect(rows[1]!.get(".af-member .member-chip").text()).toBe("code-review");
+    expect(rows[1]!.classes()).toContain("is-multi-report");
 
     const stat = (label: string) =>
       wrapper.findAll(".wz-stats .st").find((item) => item.text().includes(label));
@@ -1428,6 +1444,125 @@ describe("evolution step content", () => {
     const distribution = wrapper.get("[data-testid='attribution-member-summary']");
     expect(distribution.get("[data-member='deep-research']").text()).toContain("2");
     expect(distribution.get("[data-member='code-review']").text()).toContain("1");
+  });
+
+  it("clamps a long description and expands it in place", async () => {
+    const scrollHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "scrollHeight",
+    );
+    const clientHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "clientHeight",
+    );
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get: () => 80,
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+      configurable: true,
+      get: () => 20,
+    });
+    try {
+      const longDescription =
+        "归因报告描述了检索越界、证据链不完整以及上下文拼接顺序错误等多个连续问题，".repeat(
+          4,
+        );
+      const baseRow = attributionStep.payload.rows[0]!;
+      const longStep = {
+        ...attributionStep,
+        payload: {
+          summary: attributionStep.payload.summary,
+          rows: [
+            {
+              ...baseRow,
+              description: longDescription,
+              reportRevision: "rev-long",
+            },
+          ],
+        },
+      } satisfies EvolutionStepAttribution;
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { initialData: { items: [] }, staleTime: Infinity } },
+      });
+      const wrapper = mount(StepAttribution, {
+        global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+        props: { wid: "ws-test", step: longStep, run },
+      });
+
+      await wrapper.vm.$nextTick();
+      const description = wrapper.get(".af-desc");
+      expect(description.classes()).not.toContain("is-expanded");
+      const toggle = description.get("[data-testid='attribution-desc-toggle']");
+      expect(toggle.text()).toBe("展开全文");
+      expect(toggle.attributes("aria-expanded")).toBe("false");
+
+      await toggle.trigger("click");
+      expect(description.classes()).toContain("is-expanded");
+      expect(
+        description.get("[data-testid='attribution-desc-toggle']").text(),
+      ).toBe("收起");
+      expect(description.text()).toContain(longDescription);
+
+      await description.get("[data-testid='attribution-desc-toggle']").trigger("click");
+      expect(description.classes()).not.toContain("is-expanded");
+      expect(
+        description.get("[data-testid='attribution-desc-toggle']").text(),
+      ).toBe("展开全文");
+    } finally {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        "scrollHeight",
+        scrollHeight ?? { configurable: true, value: 0 },
+      );
+      Object.defineProperty(
+        HTMLElement.prototype,
+        "clientHeight",
+        clientHeight ?? { configurable: true, value: 0 },
+      );
+    }
+  });
+
+  it("renders report feedback and a no-report case header", () => {
+    const baseRow = attributionStep.payload.rows[0]!;
+    const mixedStep = {
+      ...attributionStep,
+      payload: {
+        summary: attributionStep.payload.summary,
+        rows: [
+          { ...baseRow, reportRevision: "rev-feedback" },
+          {
+            ...baseRow,
+            badCaseId: "case-noreport",
+            sessionId: "session-noreport",
+            attributionId: null,
+            category: null,
+            conclusion: "non_target" as const,
+            description: "证据不足以归因",
+            source: "skipped" as const,
+            confidence: null,
+          },
+        ],
+      },
+    } satisfies EvolutionStepAttribution;
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { initialData: { items: [] }, staleTime: Infinity } },
+    });
+    const wrapper = mount(StepAttribution, {
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+      props: { wid: "ws-test", step: mixedStep, run },
+    });
+
+    const reportRows = wrapper.findAll("[data-testid='attribution-report-row']");
+    expect(reportRows).toHaveLength(2);
+    expect(reportRows[0]!.find(".af-feedback .feedback-tools").exists()).toBe(true);
+    expect(reportRows[1]!.find(".af-feedback .feedback-tools").exists()).toBe(false);
+    expect(reportRows[1]!.get(".af-report-id").text()).toBe("—");
+
+    const groups = wrapper.findAll("[data-testid='attribution-case-group']");
+    expect(
+      groups[1]!.get("[data-testid='attribution-group-report-count']").text(),
+    ).toBe("无报告");
   });
 
   it("groups clusters by member and audits zero cross-member clusters", () => {
@@ -1882,18 +2017,22 @@ describe("evolution step content", () => {
     expect(wrapper.find("[data-testid='attribution-joint-findings']").exists()).toBe(
       true,
     );
-    expect(wrapper.get("td.membership").text()).toContain("成员簇 1 个");
+    expect(
+      wrapper.get("[data-testid='attribution-report-membership']").text(),
+    ).toContain("成员簇 1 个");
     expect(wrapper.text()).toContain("两个成员共同导致该 case");
 
-    const failed = wrapper.get("tr.attr-failure-row");
+    const failed = wrapper.get("[data-testid='attribution-report-row'].is-failed");
     expect(failed.get(".source-chip").text()).toBe("失败");
-    expect(failed.get("td.membership").text()).toBe("不进入聚类");
+    expect(failed.get("[data-testid='attribution-report-membership']").text()).toContain(
+      "不进入聚类",
+    );
     expect(
       failed.get("[data-testid='attribution-failure-details']").text(),
     ).toContain("归因执行超时（上限 1200 秒）");
     expect(
       wrapper.get("[data-testid='attribution-failure-banner']").text(),
     ).toContain("本次有 1 个 bad case 归因失败");
-    expect(wrapper.findAll("tbody tr")).toHaveLength(2);
+    expect(wrapper.findAll("[data-testid='attribution-report-row']")).toHaveLength(2);
   });
 });

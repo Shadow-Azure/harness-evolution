@@ -12,6 +12,7 @@ import { ElMessage } from "element-plus/es/components/message/index";
 import { computed, ref } from "vue";
 import { useQueryClient } from "@tanstack/vue-query";
 import AttributionFeedback from "../../../components/bad-cases/AttributionFeedback.vue";
+import AttributionDescription from "./AttributionDescription.vue";
 import { updateReview } from "../../../api/attributionFeedback";
 import { queryKeys } from "../../../api/queryKeys";
 
@@ -200,6 +201,30 @@ function groupReportCount(group: AttributionCaseGroup): number {
 
 function groupFailureCount(group: AttributionCaseGroup): number {
   return group.rows.filter((row) => isFailedRow(row)).length;
+}
+
+/** One case keeps one header even when every row is a failure or a skip. */
+function groupCaseRow(group: AttributionCaseGroup): StepAttributionRow {
+  return group.rows[0] as StepAttributionRow;
+}
+
+function groupCaseObject(group: AttributionCaseGroup): string {
+  return (
+    group.rows.find((row) => row.caseObjectName)?.caseObjectName ??
+    evolutionObjectLabel.value
+  );
+}
+
+/** Label the first metadata item by the attribution target of that row. */
+function attributionScopeLabel(row: StepAttributionRow): string {
+  if (row.joint) return "归因结论";
+  if (row.objectLevel) return "归因对象";
+  return "归因成员";
+}
+
+function rowDescription(row: StepAttributionRow): string {
+  if (row.joint) return row.caseSummary || row.description || "—";
+  return row.description || row.caseSummary || "—";
 }
 
 /** Only the frozen row can restore a case; secondary reports follow the case. */
@@ -790,277 +815,289 @@ async function cancelJob(jobId: string): Promise<void> {
     </p>
     <div
       v-if="step.payload.rows.length"
-      class="table-scroll"
+      class="af-results"
+      data-testid="attribution-results"
     >
-      <table class="rep">
-        <thead>
-          <tr>
-            <th>来源 bad case</th>
-            <th>进化对象 · 归因成员</th>
-            <th>归因报告 ID</th>
-            <th>分类</th>
-            <th>问题现象 / 描述</th>
-            <th>结果来源</th>
-            <th>置信度</th>
-            <th>本次聚类</th>
-            <th>我的反馈</th>
-          </tr>
-        </thead>
-        <tbody>
-          <template
-            v-for="group in caseGroups"
-            :key="group.badCaseId"
-          >
-            <tr
-              v-for="(row, rowIndex) in group.rows"
-              :key="`${row.badCaseId}:${rowIndex}`"
-              :class="{
-                'multi-report-row': group.rows.length > 1,
-                'attr-failure-row': isFailedRow(row),
-              }"
+      <section
+        v-for="group in caseGroups"
+        :key="group.badCaseId"
+        class="af-case"
+        :class="{ 'is-failed': groupFailureCount(group) > 0 }"
+        :data-af-case="group.badCaseId"
+        data-testid="attribution-case-group"
+      >
+        <header class="af-case-head">
+          <span class="af-case-eyebrow">来源 bad case</span>
+          <a
+            class="idlink"
+            :href="
+              badCaseDeepLink(
+                wid,
+                groupCaseRow(group).sessionId,
+                group.badCaseId,
+                'desc',
+              )
+            "
+            :title="group.badCaseId"
+            :aria-label="`来源问题 ${group.badCaseId}，在新窗口打开问题描述`"
+            rel="noopener noreferrer"
+            target="_blank"
+          >{{ group.badCaseId }}</a>
+          <span class="af-case-object">case 对象：{{ groupCaseObject(group) }}</span>
+          <span class="af-case-badge">
+            <span
+              v-if="groupFailureCount(group) > 0 && groupReportCount(group) === 0"
+              class="member-report-badge is-failed"
+              data-testid="attribution-group-failure-count"
+            >归因失败</span>
+            <span
+              v-else-if="groupReportCount(group) > 1"
+              class="member-report-badge"
+              data-testid="attribution-group-report-count"
+            >{{ groupReportCount(group) }} 份成员报告</span>
+            <span
+              v-else-if="groupReportCount(group) === 1"
+              class="member-report-badge"
+              data-testid="attribution-group-report-count"
+            >1 份归因报告</span>
+            <span
+              v-else
+              class="member-report-badge is-empty"
+              data-testid="attribution-group-report-count"
+            >无报告</span>
+            <span
+              v-if="groupFailureCount(group) > 0 && groupReportCount(group) > 0"
+              class="member-report-badge is-failed"
+              data-testid="attribution-group-failure-count"
+            >{{ groupFailureCount(group) }} 个成员归因失败</span>
+          </span>
+        </header>
+        <div
+          v-for="(row, rowIndex) in group.rows"
+          :key="`${row.badCaseId}:${rowIndex}`"
+          class="af-report"
+          :class="{
+            'is-multi-report': group.rows.length > 1,
+            'is-failed': isFailedRow(row),
+          }"
+          data-testid="attribution-report-row"
+        >
+          <div class="af-report-head">
+            <span class="af-member">
+              <span class="af-member-label">{{ attributionScopeLabel(row) }}</span>
+              <template v-if="isFailedRow(row)">
+                <span
+                  v-if="row.objectLevel"
+                  class="object-level-chip is-failed"
+                >对象级 · 归因失败</span>
+                <template v-else>
+                  <span
+                    v-for="memberName in attributionFailureMemberNames(
+                      row.failure,
+                      row.memberName,
+                    )"
+                    :key="memberName"
+                    class="member-chip is-failed"
+                  >{{ memberName }}</span>
+                </template>
+                <span
+                  class="failure-badge"
+                  data-testid="attribution-failure-badge"
+                >归因失败</span>
+              </template>
+              <span
+                v-else-if="row.joint"
+                class="joint-chip"
+                data-testid="attribution-joint-chip"
+              >{{ (row.findings?.length ?? 0) ? `联合归因 · ${row.findings?.length} 个对象` : "未归因到成员" }}</span>
+              <span
+                v-else-if="row.objectLevel"
+                class="object-level-chip"
+              >对象级 · {{ row.attributionId ? "已归因" : "未归因" }}</span>
+              <span
+                v-else
+                class="member-chip"
+              >{{ row.memberName ?? "—" }}</span>
+            </span>
+            <span
+              class="af-report-id mono"
+              :title="row.attributionId || undefined"
             >
-              <td
-                v-if="rowIndex === 0"
-                class="id mono attr-source"
-                :rowspan="group.rows.length"
-                :title="row.badCaseId"
-                data-testid="attribution-case-group"
-              >
-                <a
-                  :href="badCaseDeepLink(wid, row.sessionId, row.badCaseId, 'desc')"
-                  :title="row.badCaseId"
-                  :aria-label="`来源问题 ${row.badCaseId}，在新窗口打开问题描述`"
-                  rel="noopener noreferrer"
-                  target="_blank"
-                >{{ row.badCaseId }}</a>
-                <span
-                  v-if="row.caseObjectName"
-                  class="case-object-note"
-                >case 对象：{{ row.caseObjectName }}</span>
-                <span
-                  v-if="groupReportCount(group) > 1"
-                  class="member-report-badge"
-                >{{ groupReportCount(group) }} 份成员报告</span>
-                <span
-                  v-if="groupFailureCount(group) > 0"
-                  class="member-report-badge is-failed"
-                >{{ groupFailureCount(group) }} 个成员归因失败</span>
-              </td>
-              <td class="evo-member">
-                <span class="evo-object">{{ evolutionObjectLabel }}</span> ·
-                <template v-if="isFailedRow(row)">
-                  <span
-                    v-if="row.objectLevel"
-                    class="object-level-chip is-failed"
-                  >对象级 · 归因失败</span>
-                  <template v-else>
-                    <span
-                      v-for="memberName in attributionFailureMemberNames(
-                        row.failure,
-                        row.memberName,
-                      )"
-                      :key="memberName"
-                      class="member-chip is-failed"
-                    >{{ memberName }}</span>
-                  </template>
-                  <span
-                    class="failure-badge"
-                    data-testid="attribution-failure-badge"
-                  >归因失败</span>
-                </template>
-                <span
-                  v-else-if="row.joint"
-                  class="joint-chip"
-                  data-testid="attribution-joint-chip"
-                >{{ (row.findings?.length ?? 0) ? `联合归因 · ${row.findings?.length} 个对象` : "未归因到成员" }}</span>
-                <span
-                  v-else-if="row.objectLevel"
-                  class="object-level-chip"
-                >对象级 · {{ row.attributionId ? "已归因" : "未归因" }}</span>
-                <span
-                  v-else
-                  class="member-chip"
-                >{{ row.memberName ?? "—" }}</span>
-              </td>
-              <td
-                class="report-id mono"
-                :title="row.attributionId || undefined"
-              >
-                <a
-                  v-if="row.attributionId"
-                  :href="
-                    badCaseDeepLink(
-                      wid,
-                      row.sessionId,
-                      row.badCaseId,
-                      'attr',
-                      row.attributionId,
-                      row.reportRevision,
-                    )
-                  "
-                  :aria-label="`归因报告 ${row.attributionId}，在新窗口打开归因分析`"
-                  rel="noopener noreferrer"
-                  target="_blank"
-                  title="归因报告 ID · 打开归因分析"
-                >{{ row.attributionId }}</a>
-                <span v-else>—</span>
-              </td>
-              <td>
-                <span
-                  class="type-chip"
-                  :class="categoryClass(row)"
-                >{{ categoryLabel(row) }}</span>
-              </td>
-              <td class="desc">
-                <details
-                  v-if="isFailedRow(row)"
-                  class="attr-failure"
-                  data-testid="attribution-failure-details"
+              <a
+                v-if="row.attributionId"
+                :href="
+                  badCaseDeepLink(
+                    wid,
+                    row.sessionId,
+                    row.badCaseId,
+                    'attr',
+                    row.attributionId,
+                    row.reportRevision,
+                  )
+                "
+                :aria-label="`归因报告 ${row.attributionId}，在新窗口打开归因分析`"
+                rel="noopener noreferrer"
+                target="_blank"
+                title="归因报告 ID · 打开归因分析"
+              >{{ row.attributionId }}</a>
+              <span v-else>—</span>
+            </span>
+            <span
+              class="type-chip"
+              :class="categoryClass(row)"
+            >{{ categoryLabel(row) }}</span>
+            <span
+              class="af-fact"
+              data-testid="attribution-report-source"
+            ><b>来源</b> <span
+              class="source-chip"
+              :class="row.source"
+            >{{ isFailedRow(row) ? "失败" : row.objectLevel ? "对象级" : sourceLabel(row.source) }}</span></span>
+            <span
+              class="af-fact"
+              data-testid="attribution-report-confidence"
+            ><b>置信度</b> <span class="mono">{{ confidenceLabel(row.confidence) }}</span></span>
+            <span
+              class="af-fact af-membership"
+              data-testid="attribution-report-membership"
+            ><b>本次聚类</b>
+              <template v-if="isFailedRow(row)">
+                不进入聚类
+              </template>
+              <template v-else-if="row.objectLevel && !row.attributionId">
+                未归因
+              </template>
+              <template v-else-if="row.source === 'skipped'">
+                跳过
+              </template>
+              <template v-else-if="row.joint">
+                {{ jointClusteredCount(row) ? `成员簇 ${jointClusteredCount(row)} 个` : "不参与" }}
+              </template>
+              <template v-else>
+                {{ row.excluded ? "已移出" : row.conclusion === "attributed" || (!row.conclusion && row.category) ? "参与" : "不参与" }}
+                <button
+                  v-if="canRestoreRow(row)"
+                  type="button"
+                  class="restore"
+                  :disabled="savingReview"
+                  @click="changeInputs('restore', row.reportRevision ?? undefined)"
                 >
-                  <summary>
-                    <span class="failure-reason">{{ attributionFailureReasonLabel(row.failure?.reason) }}</span>
-                    <span
-                      class="caret"
-                      aria-hidden="true"
-                    >▾</span>
-                  </summary>
-                  <div class="attr-failure-detail">
-                    <div>
-                      <b>成员</b>
-                      <span class="v">{{ failureMemberLabel(row) }}</span>
-                    </div>
-                    <div>
-                      <b>错误类型</b>
-                      <span class="v"><code>{{ row.failure?.errorType || "—" }}</code></span>
-                    </div>
-                    <div>
-                      <b>脱敏 detail</b>
-                      <span class="v">{{ attributionFailureDetail(row.failure) }}</span>
-                    </div>
-                    <div>
-                      <b>尝试次数</b>
-                      <span class="v">第 {{ row.failure?.attempt ?? 1 }} 次</span>
-                    </div>
-                    <div>
-                      <b>起止时间</b>
-                      <span class="v mono">{{ failureTimeRange(row.failure) }}</span>
-                    </div>
-                    <div>
-                      <b>Job</b>
-                      <span class="v"><code>{{ row.failure?.jobId || "—" }}</code></span>
-                    </div>
-                    <div class="sanitized">
-                      只展示脱敏摘要，不含异常堆栈 / Prompt / Session 正文。
-                    </div>
-                  </div>
-                </details>
-                <template v-else-if="row.joint">
-                  <div>{{ row.caseSummary || row.description }}</div>
-                  <details
-                    v-if="row.findings?.length"
-                    class="joint-findings"
-                    data-testid="attribution-joint-findings"
-                  >
-                    <summary>逐对象结论（{{ row.findings.length }}）</summary>
-                    <ul>
-                      <li
-                        v-for="finding in row.findings"
-                        :key="finding.memberId || finding.objectName"
-                        class="joint-finding"
-                      >
-                        <span
-                          class="finding-role"
-                          :class="`is-${finding.role}`"
-                        >{{ findingRoleLabel(finding) }}</span>
-                        <b>{{ findingLabel(finding) }}</b>
-                        <span class="finding-category">{{ finding.category ?? finding.conclusion }}</span>
-                        <p class="finding-problem">
-                          {{ finding.problem }}
-                        </p>
-                        <p class="finding-analysis">
-                          {{ finding.analysis }}
-                        </p>
-                        <p
-                          v-if="finding.evidence?.length"
-                          class="finding-evidence"
-                        >
-                          证据：{{ finding.evidence?.join("；") }}
-                        </p>
-                      </li>
-                    </ul>
-                  </details>
-                  <p
-                    v-else
-                    class="joint-unattributed"
-                  >
-                    未归因到成员：{{ row.caseSummary || "证据不足以定位成员" }}
+                  恢复
+                </button>
+              </template>
+            </span>
+            <span class="af-feedback">
+              <AttributionFeedback
+                v-if="row.attributionId && row.reportRevision"
+                :key="row.reportRevision"
+                :wid="wid"
+                :run-id="run.runId"
+                :case-id="row.badCaseId"
+                :report-id="row.attributionId"
+                :revision="row.reportRevision"
+                :target="run.evolutionObjectName || row.objectName || run.target.name"
+                :member="row.memberId ? row.memberName : null"
+                :target-version="row.objectVersion || run.target.version"
+                :title="row.description"
+                :skill="row.skillKey"
+                :mine="row.feedback"
+                :review="review"
+                :attributed="row.conclusion === 'attributed'"
+                :excluded="row.excluded"
+                :can-adjust="canAdjust"
+              />
+              <span v-else>—</span>
+            </span>
+          </div>
+          <details
+            v-if="isFailedRow(row)"
+            class="attr-failure af-report-details"
+            data-testid="attribution-failure-details"
+          >
+            <summary>
+              <span class="failure-reason">{{ attributionFailureReasonLabel(row.failure?.reason) }}</span>
+              <span
+                class="caret"
+                aria-hidden="true"
+              >▾</span>
+            </summary>
+            <div class="attr-failure-detail">
+              <div>
+                <b>成员</b>
+                <span class="v">{{ failureMemberLabel(row) }}</span>
+              </div>
+              <div>
+                <b>错误类型</b>
+                <span class="v"><code>{{ row.failure?.errorType || "—" }}</code></span>
+              </div>
+              <div>
+                <b>脱敏 detail</b>
+                <span class="v">{{ attributionFailureDetail(row.failure) }}</span>
+              </div>
+              <div>
+                <b>尝试次数</b>
+                <span class="v">第 {{ row.failure?.attempt ?? 1 }} 次</span>
+              </div>
+              <div>
+                <b>起止时间</b>
+                <span class="v mono">{{ failureTimeRange(row.failure) }}</span>
+              </div>
+              <div>
+                <b>Job</b>
+                <span class="v"><code>{{ row.failure?.jobId || "—" }}</code></span>
+              </div>
+              <div class="sanitized">
+                只展示脱敏摘要，不含异常堆栈 / Prompt / Session 正文。
+              </div>
+            </div>
+          </details>
+          <template v-else>
+            <AttributionDescription
+              :text="rowDescription(row)"
+              :case-id="row.badCaseId"
+            />
+            <details
+              v-if="row.joint && row.findings?.length"
+              class="joint-findings"
+              data-testid="attribution-joint-findings"
+            >
+              <summary>逐对象结论（{{ row.findings.length }}）</summary>
+              <ul>
+                <li
+                  v-for="finding in row.findings"
+                  :key="finding.memberId || finding.objectName"
+                  class="joint-finding"
+                >
+                  <span
+                    class="finding-role"
+                    :class="`is-${finding.role}`"
+                  >{{ findingRoleLabel(finding) }}</span>
+                  <b>{{ findingLabel(finding) }}</b>
+                  <span class="finding-category">{{ finding.category ?? finding.conclusion }}</span>
+                  <p class="finding-problem">
+                    {{ finding.problem }}
                   </p>
-                </template>
-                <template v-else>
-                  {{ row.description }}
-                </template>
-              </td>
-              <td>
-                <span
-                  class="source-chip"
-                  :class="row.source"
-                >{{ isFailedRow(row) ? "失败" : row.objectLevel ? "对象级" : sourceLabel(row.source) }}</span>
-              </td>
-              <td class="mono">
-                {{ confidenceLabel(row.confidence) }}
-              </td>
-              <td class="membership">
-                <template v-if="isFailedRow(row)">
-                  不进入聚类
-                </template>
-                <template v-else-if="row.objectLevel && !row.attributionId">
-                  未归因
-                </template>
-                <template v-else-if="row.source === 'skipped'">
-                  跳过
-                </template>
-                <template v-else-if="row.joint">
-                  {{ jointClusteredCount(row) ? `成员簇 ${jointClusteredCount(row)} 个` : "不参与" }}
-                </template>
-                <template v-else>
-                  {{ row.excluded ? "已移出" : row.conclusion === "attributed" || (!row.conclusion && row.category) ? "参与" : "不参与" }}
-                  <button
-                    v-if="canRestoreRow(row)"
-                    type="button"
-                    class="restore"
-                    :disabled="savingReview"
-                    @click="changeInputs('restore', row.reportRevision ?? undefined)"
+                  <p class="finding-analysis">
+                    {{ finding.analysis }}
+                  </p>
+                  <p
+                    v-if="finding.evidence?.length"
+                    class="finding-evidence"
                   >
-                    恢复
-                  </button>
-                </template>
-              </td>
-              <td>
-                <AttributionFeedback
-                  v-if="row.attributionId && row.reportRevision"
-                  :key="row.reportRevision"
-                  :wid="wid"
-                  :run-id="run.runId"
-                  :case-id="row.badCaseId"
-                  :report-id="row.attributionId"
-                  :revision="row.reportRevision"
-                  :target="run.evolutionObjectName || row.objectName || run.target.name"
-                  :member="row.memberId ? row.memberName : null"
-                  :target-version="row.objectVersion || run.target.version"
-                  :title="row.description"
-                  :skill="row.skillKey"
-                  :mine="row.feedback"
-                  :review="review"
-                  :attributed="row.conclusion === 'attributed'"
-                  :excluded="row.excluded"
-                  :can-adjust="canAdjust"
-                />
-                <span v-else>—</span>
-              </td>
-            </tr>
+                    证据：{{ finding.evidence?.join("；") }}
+                  </p>
+                </li>
+              </ul>
+            </details>
+            <p
+              v-else-if="row.joint"
+              class="joint-unattributed"
+            >
+              未归因到成员：{{ row.caseSummary || "证据不足以定位成员" }}
+            </p>
           </template>
-        </tbody>
-      </table>
+        </div>
+      </section>
     </div>
     <p
       v-else
@@ -1074,7 +1111,7 @@ async function cancelJob(jobId: string): Promise<void> {
 <style scoped>
 .review-bar {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--border);border-radius:8px;padding:10px;margin:12px 0;background:var(--bg-inset);font-size:12px}
 .review-bar span {color:var(--text-dim)} .review-bar button {margin-left:8px}
-.membership {white-space:nowrap}.restore {border:0;background:transparent;color:var(--blue);cursor:pointer}
+.restore {border:0;background:transparent;color:var(--blue);cursor:pointer}
 .card {
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -1274,14 +1311,137 @@ async function cancelJob(jobId: string): Promise<void> {
   line-height: 1.6;
 }
 
-.evo-member {
+.af-results {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-card);
+}
+
+.af-case + .af-case {
+  border-top: 1px solid var(--border);
+}
+
+.af-case-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 12px 6px;
+  background: color-mix(in srgb, var(--bg-panel) 65%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+
+.af-case.is-failed .af-case-head {
+  background: color-mix(in srgb, var(--red) 4%, var(--bg-panel));
+}
+
+.af-case-eyebrow {
+  color: var(--text-faint);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.af-case-head .idlink {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.af-case-object {
+  color: var(--text-faint);
+  font-size: 10.5px;
+}
+
+.af-case-badge {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 90px;
+  margin-left: auto;
+}
+
+.af-case-badge .member-report-badge {
+  margin-left: 0;
+}
+
+.af-report {
+  padding: 9px 12px 10px;
+}
+
+.af-report + .af-report {
+  border-top: 1px dashed var(--border);
+}
+
+.af-report.is-failed {
+  background: color-mix(in srgb, var(--red) 3.5%, transparent);
+}
+
+.af-report-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.af-member {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.af-member-label {
+  color: var(--text-faint);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.af-member .member-chip,
+.af-member .joint-chip,
+.af-member .object-level-chip,
+.af-member .failure-badge {
+  margin: 0;
+}
+
+.af-report-id {
+  font-family: var(--mono);
+  font-size: 10.5px;
   white-space: nowrap;
 }
 
-.attr-source {
-  max-width: 240px;
-  vertical-align: top;
-  white-space: normal;
+.af-fact {
+  color: var(--text-faint);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.af-fact b {
+  margin-right: 2px;
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
+.af-membership {
+  white-space: nowrap;
+}
+
+.af-feedback {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.af-report-details {
+  margin-top: 6px;
 }
 
 .member-report-badge {
@@ -1295,17 +1455,9 @@ async function cancelJob(jobId: string): Promise<void> {
   white-space: nowrap;
 }
 
-.multi-report-row > td {
-  border-top-style: dashed;
-}
-
-.evo-object {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.evo-name {
-  color: var(--cyan);
+.member-report-badge.is-empty {
+  background: color-mix(in srgb, var(--text-faint) 8%, transparent);
+  color: var(--text-faint);
 }
 
 .object-level-chip {
@@ -1528,47 +1680,7 @@ async function cancelJob(jobId: string): Promise<void> {
   font-size: 11px;
 }
 
-.table-scroll {
-  overflow-x: auto;
-}
-
-table.rep {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-
-table.rep th,
-table.rep td {
-  padding: 7px 9px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  vertical-align: top;
-}
-
-table.rep th {
-  color: var(--text-faint);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-table.rep tr:last-child td {
-  border-bottom: 0;
-}
-
-.id {
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.report-id {
-  white-space: nowrap;
-}
-
-.id a {
+.idlink {
   display: inline-block;
   max-width: 100%;
   overflow: hidden;
@@ -1576,29 +1688,25 @@ table.rep tr:last-child td {
   vertical-align: bottom;
 }
 
-.id a,
-.report-id a {
+.af-report-id a,
+.idlink {
   color: var(--blue);
   font-family: var(--mono);
   text-decoration: none;
   border-bottom: 1px dashed color-mix(in srgb, var(--blue) 45%, transparent);
 }
 
-.id a:hover,
-.report-id a:hover {
+.af-report-id a:hover,
+.idlink:hover {
   border-bottom-style: solid;
   text-decoration: none;
 }
 
-.id a:focus-visible,
-.report-id a:focus-visible {
+.af-report-id a:focus-visible,
+.idlink:focus-visible {
   border-radius: 2px;
   outline: 2px solid var(--blue);
   outline-offset: 1px;
-}
-
-.desc {
-  max-width: 320px;
 }
 
 .type-chip,
@@ -1643,13 +1751,6 @@ table.rep tr:last-child td {
   color: var(--text-dim);
 }
 
-.case-object-note {
-  display: block;
-  margin-top: 2px;
-  color: var(--text-faint);
-  font-size: 10px;
-}
-
 .source-chip.cached {
   border-color: color-mix(in srgb, var(--text-faint) 28%, transparent);
   color: var(--text-dim);
@@ -1672,13 +1773,9 @@ table.rep tr:last-child td {
   color: var(--red);
 }
 
-.attr-failure-row > td {
-  background: color-mix(in srgb, var(--red) 3.5%, transparent);
-}
-
 .attr-failure {
   display: block;
-  min-width: 300px;
+  min-width: 0;
 }
 
 .attr-failure summary {
