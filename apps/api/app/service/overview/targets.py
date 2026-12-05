@@ -1359,6 +1359,11 @@ class TargetOverviewService:
                     runs,
                     bound_revision=target.definition["revision"] if target.definition else None,
                 )
+                # Count occurrences per event for every version row; without a
+                # separator there is no template bucket, so leave ``template``
+                # false and keep each event's own identity.
+                per_event = _align_events(events, {}) if events else tuple(observed)
+                labels = _with_version_stats(labels, versions, per_event, {})
             selected = _select_versions(versions, labels, version_scope)
             resolved = list(
                 await asyncio.gather(
