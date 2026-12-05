@@ -276,7 +276,7 @@ The event's prefix fingerprint list (60 valid values, persisted as `body_fingerp
 Body of 1 line (no separator → one block equal to the whole body, fingerprint `04b0d7f5116f9204`). With no arguments the trace body matches the template (1 line); block 0 is anchored at both ends: `range_T(0, 1) = 04b0d7f5116f9204` equals the block fingerprint → **hit ✓**. Head+tail anchoring on a single block is semantically equivalent to the old sha256 exact match — no-separator members thereby join the unified flow.
 
 ```text
-  1  使用subagent修改当前PR中还未修复的检视意见。对于每个检视意见。先调用subagent分析检视意见说的是否有道理。如果有问题，提问和我进行讨论…   ← single block = whole body
+  1  使用subagent修改当前PR中还未修复的检视意见。对于每个检视意见。先调用subagent分析检视意见说的是否有道理。如果有问题，提问和我进行讨论…   ← 单块 = 整个 body
 ```
 
 ### Scenario 3 · multi-separator (fictional release-checklist, 13-line body, 2 separators)
