@@ -750,6 +750,62 @@ async def test_empty_page_surfaces_the_latest_durable_case_failure(
     assert latest["jobId"] == "m11-attribution-job"
 
 
+async def test_newer_success_hides_the_older_failure(
+    attribution_api: AttributionApiEnvironment,
+) -> None:
+    """The page reads the newest run's annotation, not an older failure."""
+    async with attribution_api.database.transaction() as session:
+        await session.execute(
+            insert(evolution_run_candidates),
+            [
+                {
+                    "id": "m11-candidate-older-failure",
+                    "run_id": RUN_ID,
+                    "workspace_id": "ws-default",
+                    "session_id": SESSION,
+                    "bad_case_id": CASE_EMPTY,
+                    "order_state": "comparable",
+                    "included": True,
+                    "included_reason": "self_report",
+                    "probe_id": None,
+                    "is_cached": False,
+                    "created_at": NEW_AT + timedelta(hours=1),
+                    "attribution_failure": {
+                        "badCaseId": CASE_EMPTY,
+                        "reason": "timeout",
+                        "errorType": "TimeoutError",
+                        "detail": "older failure",
+                        "startedAt": "2026-11-17T12:00:00+08:00",
+                        "finishedAt": "2026-11-17T12:20:00+08:00",
+                        "durationMs": 1_200_000,
+                    },
+                },
+                {
+                    "id": "m11-candidate-newer-success",
+                    "run_id": RUN_COORD_ID,
+                    "workspace_id": "ws-default",
+                    "session_id": SESSION,
+                    "bad_case_id": CASE_EMPTY,
+                    "order_state": "comparable",
+                    "included": True,
+                    "included_reason": "self_report",
+                    "probe_id": None,
+                    "is_cached": False,
+                    "created_at": NEW_AT + timedelta(hours=2),
+                    "attribution_failure": None,
+                },
+            ],
+        )
+
+    response = await attribution_api.client.get(
+        f"/api/workspaces/ws-default/bad-cases/{CASE_EMPTY}/attributions",
+        headers=attribution_api.admin,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["latestFailure"] is None
+
+
 async def test_page_parameters_are_validated(
     attribution_api: AttributionApiEnvironment,
 ) -> None:

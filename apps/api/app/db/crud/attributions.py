@@ -1333,21 +1333,25 @@ class AttributionRepository:
         workspace_id: str,
         bad_case_id: str,
     ) -> dict[str, Any] | None:
-        """Return the most recent failure annotation for one bad case.
+        """Return the newest run candidate's failure annotation for one bad case.
+
+        The annotation belongs to one candidate row (one run). A newer run for
+        the same case may have succeeded and cleared it, in which case the page
+        must not fall back to an older failure.
 
         Args:
             workspace_id: Workspace owning the run candidates.
-            bad_case_id: Bad case whose latest failure is requested.
+            bad_case_id: Bad case whose latest annotation is requested.
 
         Returns:
-            The persisted camelCase failure JSON, or ``None``.
+            The persisted camelCase failure JSON, or ``None`` for the newest
+            candidate (including a newer successful candidate).
         """
         statement = (
             select(evolution_run_candidates.c.attribution_failure)
             .where(
                 evolution_run_candidates.c.workspace_id == workspace_id,
                 evolution_run_candidates.c.bad_case_id == bad_case_id,
-                evolution_run_candidates.c.attribution_failure.is_not(None),
             )
             .order_by(evolution_run_candidates.c.created_at.desc())
             .limit(1)
