@@ -22,6 +22,17 @@ from app.db.models.evolution import EvolutionRunRecord
 from app.service.evolution.attribution import AttributionRunner
 
 
+def _is_joint_report(record: object) -> bool:
+    """Return whether one persisted report is a case-level joint conclusion."""
+    payload = getattr(record, "report_payload", None) or {}
+    if isinstance(payload, dict):
+        for key in ("targetScope", "target_scope"):
+            if payload.get(key) == "joint":
+                return True
+    manifest = getattr(record, "execution_manifest", None) or {}
+    return isinstance(manifest, dict) and manifest.get("scope") == "joint"
+
+
 @dataclass(frozen=True, slots=True)
 class RepairMatch:
     """One candidate detached from a legacy first-member report."""
@@ -112,9 +123,14 @@ class AttributionRepairService:
         candidates = await self._candidates.list(run.id)
         records = await self._attributions.list_run_attributions(run.id)
         linked = {record.probe_id: record for record in records}
+        joint_cases = {record.bad_case_id for record in records if _is_joint_report(record)}
         matches: list[RepairMatch] = []
         for candidate in candidates:
             if candidate.member_id is not None or candidate.probe_id is None:
+                continue
+            if candidate.bad_case_id in joint_cases:
+                # A joint case legitimately points at its first split member row;
+                # it is not the legacy first-member fallback.
                 continue
             record = linked.get(candidate.probe_id)
             if record is None or record.member_id != first_member_id:

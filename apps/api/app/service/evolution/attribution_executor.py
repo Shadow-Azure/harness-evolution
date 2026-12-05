@@ -38,7 +38,7 @@ class AttributionExecutorTarget(IdentityModel):
     object_version: str | None = None
     introduction_ref: str | None = None
     introduction_at: str | None = None
-    scope: Literal["member", "object"] = "member"
+    scope: Literal["member", "object", "joint"] = "member"
     members: list[AttributionExecutorMember] = Field(default_factory=list)
 
 

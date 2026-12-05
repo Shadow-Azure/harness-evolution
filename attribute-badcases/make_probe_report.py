@@ -20,6 +20,10 @@ from pathlib import Path
 from typing import Any
 
 CONCLUSIONS = ("attributed", "non_target", "inconclusive")
+LEGACY_CONCLUSIONS = CONCLUSIONS
+OUTCOMES = ("attributed", "unattributed", "partial")
+ROLES = ("primary", "contributing", "non_target")
+TARGET_SCOPES = ("member", "object", "joint")
 
 ATTRIBUTE_TYPES: tuple[str, ...] = ("prompt", "model", "error", "flow", "context", "unknown")
 
@@ -88,7 +92,7 @@ def build_report(
     session_id: str,
     bad_case: dict[str, Any],
     selected_target: dict[str, Any],
-    conclusion: str,
+    conclusion: str | None,
     root_cause: str,
     evidence_references: list[str],
     probe_object: str | None,
@@ -99,6 +103,10 @@ def build_report(
     probe_type: str | None,
     detail_description: str | None,
     proposal: dict[str, Any] | None,
+    findings: list[dict[str, Any]] | None = None,
+    case_summary: str | None = None,
+    outcome: str | None = None,
+    target_scope: str | None = None,
 ) -> dict[str, Any]:
     """Assemble a probe_report with structure owned by the program.
 
@@ -109,10 +117,28 @@ def build_report(
     """
     if not isinstance(selected_target, dict) or not _text(selected_target.get("name")).strip():
         raise ValidationError("input_badcase.json has no selected_target name")
-    if conclusion not in CONCLUSIONS:
-        raise ValidationError("invalid --conclusion")
-    if conclusion == "attributed" and attribute_type == "unknown":
-        raise ValidationError("attributed requires a known --attribute-type")
+    if findings is not None:
+        findings = _validate_findings(findings)
+        outcome = outcome or _derive_outcome(findings)
+        if outcome not in OUTCOMES:
+            raise ValidationError("invalid --outcome")
+        target_scope = target_scope or "joint"
+        if target_scope not in TARGET_SCOPES:
+            raise ValidationError("invalid --target-scope")
+        if outcome == "unattributed" and not (case_summary or root_cause).strip():
+            raise ValidationError("unattributed requires a case-level reason")
+        if outcome != "unattributed" and not findings:
+            raise ValidationError("a non-unattributed outcome requires findings")
+        root_cause = root_cause or (case_summary or "")
+        conclusion = "attributed" if any(
+            finding["conclusion"] == "attributed" for finding in findings
+        ) else ("non_target" if findings else "inconclusive")
+        attribute_type = "unknown"
+    else:
+        if conclusion not in LEGACY_CONCLUSIONS:
+            raise ValidationError("invalid --conclusion")
+        if conclusion == "attributed" and attribute_type == "unknown":
+            raise ValidationError("attributed requires a known --attribute-type")
     if not root_cause.strip():
         raise ValidationError("--root-cause requires a cause or an evidence gap")
     if any(not ref.strip() or len(ref) > 512 for ref in evidence_references):
@@ -164,6 +190,16 @@ def build_report(
         "probe_analysis": probe_analysis,
         "from_bad_cases": [from_bad_case],
     }
+    if findings is not None:
+        report.update(
+            {
+                "schema_version": "probe-report/v3",
+                "target_scope": target_scope,
+                "findings": findings,
+                "outcome": outcome,
+                "case_summary": case_summary or root_cause,
+            },
+        )
     if probe_object:
         report["probe_object"] = probe_object
         report["probe_type"] = probe_type or DEFAULT_BAD_CASE_TYPE
@@ -176,6 +212,65 @@ def build_report(
     if proposal:
         report["proposal"] = proposal
     return report
+
+def _load_findings(value: str) -> list[dict[str, Any]]:
+    """Parse the findings argument as inline JSON or a JSON file path."""
+    candidate = Path(value)
+    try:
+        raw = candidate.read_text(encoding="utf-8") if candidate.is_file() else value
+        data = json.loads(raw)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValidationError(f"invalid --findings-json: {exc}") from exc
+    if not isinstance(data, list):
+        raise ValidationError("--findings-json must decode to a list")
+    return data
+
+
+def _validate_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Validate the per-object findings list before it becomes a joint report."""
+    if not isinstance(findings, list):
+        raise ValidationError("--findings-json must decode to a list")
+    validated: list[dict[str, Any]] = []
+    for entry in findings:
+        if not isinstance(entry, dict):
+            raise ValidationError("each finding must be an object")
+        if entry.get("object_type") not in ("skill", "agent", "knowledge"):
+            raise ValidationError("finding object_type must be skill, agent or knowledge")
+        if not _text(entry.get("object_name")).strip():
+            raise ValidationError("finding object_name is required")
+        if entry.get("role") not in ROLES:
+            raise ValidationError("finding role must be primary, contributing or non_target")
+        if entry.get("conclusion") not in LEGACY_CONCLUSIONS:
+            raise ValidationError("finding conclusion is invalid")
+        category = entry.get("category")
+        if entry.get("conclusion") == "attributed" and category not in (
+            "model",
+            "prompt",
+            "error",
+            "flow",
+            "context",
+        ):
+            raise ValidationError("an attributed finding requires a known category")
+        if entry.get("conclusion") != "attributed" and category is not None:
+            raise ValidationError("a non-attributed finding must not carry a category")
+        if not _text(entry.get("problem")).strip() or not _text(entry.get("analysis")).strip():
+            raise ValidationError("each finding requires problem and analysis text")
+        confidence = entry.get("confidence", 0.0)
+        if not isinstance(confidence, (int, float)) or not 0.0 <= float(confidence) <= 1.0:
+            raise ValidationError("finding confidence must be within [0, 1]")
+        validated.append(entry)
+    return validated
+
+
+def _derive_outcome(findings: list[dict[str, Any]]) -> str:
+    """Derive outcome from findings when the author did not pass one."""
+    if not findings:
+        return "unattributed"
+    attributed = sum(finding.get("conclusion") == "attributed" for finding in findings)
+    if attributed == 0:
+        return "unattributed"
+    return "attributed" if attributed == len(findings) else "partial"
+
 
 def _default_output(session_dir: Path, bad_case_id: str) -> Path:
     """Derive the conventional output path under the session work directory."""
@@ -190,8 +285,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
                         help="Path to the session's input_badcase.json")
     parser.add_argument("--bad-case-id", required=True,
                         help="The bad_case_id this probe report is for")
-    parser.add_argument("--conclusion", required=True, choices=CONCLUSIONS,
-                        help="Whether the selected target caused this particular bad case")
+    parser.add_argument("--conclusion", choices=LEGACY_CONCLUSIONS,
+                        help="Legacy single-object verdict; omit when using --findings-json")
     parser.add_argument("--root-cause", required=True,
                         help="Cause supported by evidence, or the gap preventing a determination")
     parser.add_argument("--evidence-ref", action="append", default=[],
@@ -203,7 +298,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
                             "--probe_object differs from the reported object")
     parser.add_argument("--probe_type",
                         help="Probe kind: 'skill', 'agent' or 'knowledge' (default 'skill')")
-    parser.add_argument("--attribute-type", required=True, choices=ATTRIBUTE_TYPES,
+    parser.add_argument("--attribute-type", choices=ATTRIBUTE_TYPES, default="unknown",
                         help="Closed attribution category (prompt/model/error/flow/context/unknown)")
     parser.add_argument("--probe-description", required=True,
                         help="What the problem is and how to fix it (model-provided)")
@@ -216,6 +311,14 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--proposal-change")
     parser.add_argument("--proposal-expected-behavior")
     parser.add_argument("--proposal-evaluation-plan")
+    parser.add_argument("--findings-json",
+                        help="JSON list of per-object findings for a joint case (or a path to one)")
+    parser.add_argument("--case-summary",
+                        help="Case-level joint conclusion; also the reason when unattributed")
+    parser.add_argument("--outcome", choices=OUTCOMES,
+                        help="Case-level outcome; derived from findings when omitted")
+    parser.add_argument("--target-scope", choices=TARGET_SCOPES,
+                        help="Report target scope; defaults to joint with findings")
     parser.add_argument("--output", type=Path,
                         help="Output path; defaults to <input-dir>/badcases/<id>/probe_report.json")
     return parser.parse_args(argv)
@@ -249,6 +352,7 @@ def main(argv: list[str] | None = None) -> int:
         bad_case = _find_bad_case(session_data, args.bad_case_id)
 
         proposal = _build_proposal(args)
+        raw_findings = _load_findings(args.findings_json) if args.findings_json else None
         report = build_report(
             session_id=session_id,
             bad_case=bad_case,
@@ -264,6 +368,10 @@ def main(argv: list[str] | None = None) -> int:
             probe_type=args.probe_type,
             detail_description=args.detail_description,
             proposal=proposal,
+            findings=raw_findings,
+            case_summary=args.case_summary,
+            outcome=args.outcome,
+            target_scope=args.target_scope,
         )
     except ValidationError as exc:
         print(f"error: {exc}", file=sys.stderr)

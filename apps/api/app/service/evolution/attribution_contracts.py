@@ -8,12 +8,14 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator, model_validator
 
 from app.service.evolution.candidate_policy import CandidatePolicy
 from app.service.identity.schemas import IdentityModel
 
 REPORT_SCHEMA_VERSION: Literal["probe-report/v2"] = "probe-report/v2"
+JOINT_REPORT_SCHEMA_VERSION: Literal["probe-report/v3"] = "probe-report/v3"
+ReportSchemaVersion = Literal["probe-report/v2", "probe-report/v3"]
 EXECUTION_MANIFEST_VERSION: Literal["attribution-execution/v1"] = "attribution-execution/v1"
 DEFAULT_SKILL_KEY = "platform-default"
 DEFAULT_SKILL_REVISION = "builtin-v1"
@@ -37,7 +39,9 @@ class AttributionTargetRef(IdentityModel):
     object_version: str | None = Field(default=None, max_length=96)
 
 
-AttributionTargetScope = Literal["member", "object"]
+AttributionTargetScope = Literal["member", "object", "joint"]
+AttributionFindingRole = Literal["primary", "contributing", "non_target"]
+AttributionOutcome = Literal["attributed", "unattributed", "partial"]
 
 
 class AttributionMemberRef(IdentityModel):
@@ -73,12 +77,65 @@ class AttributionAnalysis(IdentityModel):
     reasoning: str
 
 
+class AttributionFinding(IdentityModel):
+    """One object-level member conclusion inside a joint case attribution.
+
+    A joint analysis may name zero, one, or several members. Each finding is the
+    per-object slice the runner persists as its own clusterable report row; the
+    case-level joint report keeps the whole list.
+    """
+
+    member_id: str | None = Field(default=None, max_length=36)
+    object_type: Literal["skill", "agent", "knowledge"]
+    object_name: str = Field(min_length=1, max_length=128)
+    object_version: str | None = Field(default=None, max_length=96)
+    role: AttributionFindingRole = "primary"
+    conclusion: AttributionConclusion
+    category: AttributionCategory | None = None
+    problem: str = Field(min_length=1, max_length=2000)
+    analysis: str = Field(min_length=1, max_length=8000)
+    evidence: list[AttributionEvidence] = Field(default_factory=list)
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    suggestion_clues: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+    @field_validator("evidence", mode="before")
+    @classmethod
+    def coerce_evidence(cls, value: object) -> object:
+        """Accept a bare trace reference as one structured evidence item."""
+        if isinstance(value, list):
+            return [
+                (
+                    {"kind": "trace", "summary": item, "reference": item}
+                    if isinstance(item, str)
+                    else item
+                )
+                for item in value
+            ]
+        return value
+
+    @model_validator(mode="after")
+    def validate_verdict(self) -> AttributionFinding:
+        """Keep role, conclusion, and category inside the closed semantics."""
+        if self.conclusion == "attributed":
+            if self.category not in {"model", "prompt", "error", "flow", "context"}:
+                raise ValueError("attributed findings require a known category")
+            if self.role == "non_target":
+                raise ValueError("non_target role cannot carry an attributed conclusion")
+        else:
+            if self.category is not None:
+                raise ValueError("non-attributed findings must not carry a category")
+            if self.role != "non_target":
+                raise ValueError("non-attributed findings must use the non_target role")
+        return self
+
+
 class AttributionReportV2(IdentityModel):
-    """Structured V2 payload stored beside legacy report text columns."""
+    """Structured V2/V3 payload stored beside legacy report text columns."""
 
     output_id: str | None = None
     source_report: dict[str, object] | None = None
-    schema_version: Literal["probe-report/v2"] = REPORT_SCHEMA_VERSION
+    schema_version: ReportSchemaVersion = REPORT_SCHEMA_VERSION
     target: AttributionTargetRef
     target_scope: AttributionTargetScope = "member"
     conclusion: AttributionConclusion
@@ -89,6 +146,10 @@ class AttributionReportV2(IdentityModel):
     analysis: AttributionAnalysis
     suggestion_clues: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    findings: list[AttributionFinding] = Field(default_factory=list)
+    case_summary: str | None = None
+    outcome: AttributionOutcome | None = None
+    joint_probe_id: str | None = Field(default=None, max_length=64)
 
 
 class AttributionSkillRevision(IdentityModel):
@@ -113,7 +174,7 @@ class AttributionExecutionManifest(IdentityModel):
     skill: AttributionSkillRevision
     model_config_fingerprint: str = Field(min_length=1, max_length=128)
     context_snapshot_hash: str = Field(min_length=1, max_length=128)
-    output_schema_version: Literal["probe-report/v2"] = REPORT_SCHEMA_VERSION
+    output_schema_version: ReportSchemaVersion = REPORT_SCHEMA_VERSION
     evolution_object_id: str | None = Field(default=None, max_length=36)
     member_id: str | None = Field(default=None, max_length=36)
     scope: AttributionTargetScope = "member"
@@ -131,7 +192,7 @@ class AttributionExecutionManifest(IdentityModel):
             for key in ("candidate_policy", "source_matches", "members")
             if not getattr(self, key)
         }
-        if self.scope == "object":
+        if self.scope in {"object", "joint"}:
             if self.evolution_object_id is None:
                 omitted.add("evolution_object_id")
             if self.member_id is None:
@@ -215,6 +276,7 @@ def default_execution_manifest(
     member_id: str | None = None,
     scope: AttributionTargetScope = "member",
     members: Sequence[AttributionMemberRef] = (),
+    output_schema_version: ReportSchemaVersion = REPORT_SCHEMA_VERSION,
 ) -> AttributionExecutionManifest:
     """Build a manifest from candidate coordinates and a frozen Skill snapshot."""
     skill = (
@@ -244,6 +306,7 @@ def default_execution_manifest(
         member_id=member_id,
         scope=scope,
         members=list(members) or None,
+        output_schema_version=output_schema_version,
         context_snapshot_hash=(
             prepared_context_snapshot_hash
             or context_snapshot_hash(
@@ -262,6 +325,7 @@ __all__ = [
     "DEFAULT_SKILL_KEY",
     "DEFAULT_SKILL_REVISION",
     "EXECUTION_MANIFEST_VERSION",
+    "JOINT_REPORT_SCHEMA_VERSION",
     "NO_MODEL_FINGERPRINT",
     "REPORT_SCHEMA_VERSION",
     "AttributionAnalysis",
@@ -269,12 +333,16 @@ __all__ = [
     "AttributionConclusion",
     "AttributionEvidence",
     "AttributionExecutionManifest",
+    "AttributionFinding",
+    "AttributionFindingRole",
     "AttributionMemberRef",
+    "AttributionOutcome",
     "AttributionPoint",
     "AttributionReportV2",
     "AttributionSkillRevision",
     "AttributionTargetRef",
     "AttributionTargetScope",
+    "ReportSchemaVersion",
     "canonical_json_hash",
     "context_snapshot_hash",
     "default_execution_manifest",
