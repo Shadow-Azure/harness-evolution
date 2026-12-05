@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import type { EvolutionStepIteration, StepRound } from "@harness/contracts";
+import type {
+  EvolutionRunCard,
+  EvolutionStepIteration,
+  StepRound,
+} from "@harness/contracts";
 import { computed, ref, watch } from "vue";
 
 import { renderMarkdown } from "../../../utils/markdown";
+import { memberScopeDir, runTargets } from "../runDetail";
 import DiffView from "./DiffView.vue";
 import EvalCompare from "./EvalCompare.vue";
 import StepCaseTable from "./StepCaseTable.vue";
@@ -10,6 +15,8 @@ import StepCaseTable from "./StepCaseTable.vue";
 const props = defineProps<{
   wid: string;
   step: EvolutionStepIteration;
+  /** Run shell carrying the member snapshots used by the scope copy. */
+  run?: EvolutionRunCard;
   blockedStage?: string | null;
   caseSessions?: Record<string, string>;
 }>();
@@ -74,6 +81,55 @@ function typeLabel(type: StepRound["category"]): string {
 
 function roundHasReports(round: StepRound): boolean {
   return round.cases.some((item) => Boolean(item.attributionId));
+}
+
+/**
+ * Read the member that owns a round. A historical round with a null member is
+ * object-level; only a recorded id/name (or a target id match) may name one.
+ * @param round One iteration round.
+ * @returns The member name, or null for the object-level fallback.
+ */
+function roundMemberName(round: StepRound): string | null {
+  const recorded = round.memberName ?? round.patch?.memberName;
+  if (recorded) return recorded;
+  const memberId = round.memberId ?? round.patch?.memberId;
+  if (!memberId || !props.run) return null;
+  const member = runTargets(props.run).find(
+    (item) => item.memberId === memberId,
+  );
+  return member?.name ?? null;
+}
+
+/**
+ * One round's change scope above the diff: a single member directory for a
+ * member round, the union of member directories for the object-level fallback.
+ * @param round One iteration round.
+ * @returns The scope line, or null when the run shell is unavailable.
+ */
+function roundScopeLine(round: StepRound): string | null {
+  if (!props.run) return null;
+  const scopes = memberScopeDir(
+    props.run,
+    round.memberId ?? round.patch?.memberId,
+    round.memberName ?? round.patch?.memberName,
+  )
+    .split("、")
+    .filter(Boolean)
+    .map((dir) => (dir === "—" ? dir : `${dir}/**`))
+    .join("、");
+  const member = roundMemberName(round);
+  if (member) return `改动范围：${scopes}（仅 ${member}）`;
+  return `改动范围：${scopes || "—"} · 对象级兜底（成员并集）`;
+}
+
+/**
+ * Patch label names the only member the round may edit.
+ * @param round One iteration round.
+ * @returns The patch heading text.
+ */
+function patchLabel(round: StepRound): string {
+  const owner = roundMemberName(round) ?? "对象级兜底（成员并集）";
+  return `生成的 edit patch（仅修改 ${owner}）`;
 }
 
 const hasReports = computed(() =>
@@ -225,6 +281,10 @@ function toggleCommit(roundId: string): void {
         >{{ typeLabel(round.category) }}</span>
         <span class="meta">{{ roundHasReports(round) ? "报告" : "bad case" }} ×{{ round.cases.length }}</span>
         <span
+          class="member-chip"
+          :class="{ 'is-object-level': roundMemberName(round) === null }"
+        >{{ roundMemberName(round) ?? "对象级" }}</span>
+        <span
           v-if="round.severity !== null"
           class="meta"
         >严重程度 {{ round.severity.toFixed(1) }}</span>
@@ -260,7 +320,14 @@ function toggleCommit(roundId: string): void {
           class="cb-sec"
         >
           <p class="cb-label">
-            生成的 patch（current → candidate）
+            {{ patchLabel(round) }}
+          </p>
+          <p
+            v-if="roundScopeLine(round)"
+            class="scope-note"
+            data-testid="iteration-scope"
+          >
+            {{ roundScopeLine(round) }}
           </p>
           <DiffView :patch="round.patch" />
         </section>
@@ -474,6 +541,31 @@ function toggleCommit(roundId: string): void {
 
 .type-model {
   color: var(--purple);
+}
+
+.member-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--cyan) 35%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cyan) 7%, transparent);
+  color: var(--cyan);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.member-chip.is-object-level {
+  border-color: color-mix(in srgb, var(--text-faint) 30%, var(--border));
+  background: transparent;
+  color: var(--text-dim);
+}
+
+.scope-note {
+  margin: 0 0 7px;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .badge.accepted {

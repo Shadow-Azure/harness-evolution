@@ -47,6 +47,7 @@ async def main() -> None:
                 _member_target(MEMBER_ONE_ID, MEMBER_ONE_NAME, "agents/code-generator"),
                 _member_target(MEMBER_TWO_ID, MEMBER_TWO_NAME, "skills/codespec"),
             ],
+            session_members=[],
         )
         run = await EvolutionRepository(database).get_run(RUN_ID)
         assert run is not None

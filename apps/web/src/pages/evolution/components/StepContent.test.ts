@@ -155,6 +155,8 @@ const clustersStep = {
         confidence: 0.82,
         severity: 7.4,
         rank: 1,
+        memberId: "member-deep-research",
+        memberName: "deep-research",
       },
     ],
   },
@@ -179,7 +181,18 @@ const attributionStep = {
   status: "done",
   clickable: true,
   payload: {
-    summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 1, objectLevel: 0, objectLevelAttributed: 0, objectLevelSkipped: 0 },
+    summary: {
+      potential: 2,
+      reused: 1,
+      fresh: 1,
+      nonTarget: 1,
+      objectLevel: 0,
+      objectLevelAttributed: 0,
+      objectLevelSkipped: 0,
+      reports: 2,
+      memberReports: 2,
+      multiMemberCases: 0,
+    },
     rows: [
       {
         badCaseId: "case-1",
@@ -227,6 +240,8 @@ const iterationStep = {
         caseCount: 1,
         confidence: 0.82,
         severity: 7.4,
+        memberId: "member-deep-research",
+        memberName: "deep-research",
         cases: [caseItem],
         status: "evaluating",
         candidate: {
@@ -1086,6 +1101,9 @@ describe("evolution step content", () => {
           objectLevel: 1,
           objectLevelAttributed: 0,
           objectLevelSkipped: 1,
+          reports: 3,
+          memberReports: 2,
+          multiMemberCases: 0,
         },
         rows: [
           {
@@ -1188,6 +1206,9 @@ describe("evolution step content", () => {
           objectLevel: 1,
           objectLevelAttributed: 1,
           objectLevelSkipped: 0,
+          reports: 1,
+          memberReports: 0,
+          multiMemberCases: 0,
         },
         rows: [
           {
@@ -1224,6 +1245,231 @@ describe("evolution step content", () => {
     const summary = wrapper.get("[data-testid='attribution-member-summary']");
     expect(summary.get("[data-member='__object__']").text()).toContain("1");
     expect(summary.get("[data-member='__object__']").text()).toContain("条报告");
+  });
+
+  it("groups a multi-member bad case into one rowspan case cell", () => {
+    const baseRow = attributionStep.payload.rows[0]!;
+    const groupedStep = {
+      ...attributionStep,
+      payload: {
+        summary: {
+          potential: 2,
+          reused: 0,
+          fresh: 3,
+          nonTarget: 0,
+          objectLevel: 0,
+          objectLevelAttributed: 0,
+          objectLevelSkipped: 0,
+          reports: 3,
+          memberReports: 3,
+          multiMemberCases: 1,
+        },
+        rows: [
+          { ...baseRow, attributionId: "attr-a" },
+          {
+            ...baseRow,
+            attributionId: "attr-b",
+            category: "prompt" as const,
+            memberId: "member-code-review",
+            memberName: "code-review",
+          },
+          {
+            ...baseRow,
+            badCaseId: "case-2",
+            sessionId: "session-2",
+            attributionId: "attr-c",
+          },
+        ],
+      },
+    } satisfies EvolutionStepAttribution;
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { initialData: { items: [] }, staleTime: Infinity } },
+    });
+    const wrapper = mount(StepAttribution, {
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+      props: { wid: "ws-test", step: groupedStep, run },
+    });
+
+    const groups = wrapper.findAll("[data-testid='attribution-case-group']");
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.attributes("rowspan")).toBe("2");
+    expect(groups[0]!.text()).toContain("2 份成员报告");
+    expect(groups[1]!.attributes("rowspan")).toBe("1");
+    expect(wrapper.findAll("thead th")).toHaveLength(9);
+
+    const rows = wrapper.findAll("tbody tr");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]!.get("td.evo-member .member-chip").text()).toBe("deep-research");
+    expect(rows[1]!.get("td.evo-member .member-chip").text()).toBe("code-review");
+    expect(rows[1]!.classes()).toContain("multi-report-row");
+
+    const stat = (label: string) =>
+      wrapper.findAll(".wz-stats .st").find((item) => item.text().includes(label));
+    expect(stat("归因报告")?.get("b").text()).toBe("3");
+    expect(stat("多成员 case")?.get("b").text()).toBe("1");
+
+    const distribution = wrapper.get("[data-testid='attribution-member-summary']");
+    expect(distribution.get("[data-member='deep-research']").text()).toContain("2");
+    expect(distribution.get("[data-member='code-review']").text()).toContain("1");
+  });
+
+  it("groups clusters by member and audits zero cross-member clusters", () => {
+    const baseCluster = clustersStep.payload.clusters[0]!;
+    const groupedStep = {
+      ...clustersStep,
+      payload: {
+        clusters: [
+          { ...baseCluster, clusterId: "C1", rank: 1 },
+          {
+            ...baseCluster,
+            clusterId: "C2",
+            rank: 2,
+            title: "代码审查遗漏",
+            memberId: "member-code-review",
+            memberName: "code-review",
+            cases: [
+              {
+                ...caseItem,
+                badCaseId: "bc-2",
+                memberId: "member-code-review",
+                memberName: "code-review",
+              },
+            ],
+          },
+          { ...baseCluster, clusterId: "C3", rank: 3, title: "另一个检索问题" },
+          {
+            ...baseCluster,
+            clusterId: "C4",
+            rank: 4,
+            title: "对象级兜底问题",
+            memberId: null,
+            memberName: null,
+            cases: [
+              {
+                ...caseItem,
+                badCaseId: "bc-4",
+                memberId: null,
+                memberName: null,
+                objectLevel: true,
+              },
+            ],
+          },
+        ],
+      },
+    } satisfies EvolutionStepClusters;
+    const wrapper = mount(StepClusters, {
+      props: { wid: "ws-test", step: groupedStep },
+    });
+
+    const groups = wrapper.findAll("[data-testid='cluster-member-group']");
+    expect(groups.map((group) => group.attributes("data-member"))).toEqual([
+      "member-deep-research",
+      "member-code-review",
+      "__object__",
+    ]);
+    expect(groups[0]!.text()).toContain("deep-research");
+    expect(groups[0]!.text()).toContain("2 个簇");
+    expect(groups[0]!.text()).toContain("同成员内按根因聚类");
+    expect(groups[2]!.text()).toContain("对象级");
+    expect(groups[2]!.text()).toContain("对象级兜底");
+    expect(groups[0]!.findAll(".cluster-head")).toHaveLength(2);
+
+    for (const head of wrapper.findAll(".cluster-head")) {
+      expect(head.findAll(".member-chip")).toHaveLength(1);
+    }
+
+    const stat = (label: string) =>
+      wrapper.findAll(".wz-stats .st").find((item) => item.text().includes(label));
+    expect(stat("覆盖成员")?.get("b").text()).toBe("2");
+    expect(stat("跨成员簇")?.get("b").text()).toBe("0");
+  });
+
+  it("falls back to object-level without inventing a historical member", () => {
+    const baseCluster = clustersStep.payload.clusters[0]!;
+    const historicalStep = {
+      ...clustersStep,
+      payload: {
+        clusters: [
+          {
+            ...baseCluster,
+            memberId: null,
+            memberName: null,
+            cases: [
+              {
+                ...caseItem,
+                memberId: null,
+                memberName: null,
+                objectLevel: true,
+              },
+            ],
+          },
+        ],
+      },
+    } satisfies EvolutionStepClusters;
+    const wrapper = mount(StepClusters, {
+      props: { wid: "ws-test", step: historicalStep },
+    });
+
+    expect(
+      wrapper.get("[data-testid='cluster-member-group']").attributes("data-member"),
+    ).toBe("__object__");
+    expect(wrapper.get(".cluster-head .member-chip").text()).toBe("对象级");
+    expect(wrapper.get("[data-testid='cluster-member-group']").text()).toContain(
+      "对象级兜底",
+    );
+  });
+
+  it("scopes an iteration patch to its member and unions members at object level", () => {
+    const multiRun = {
+      ...run,
+      target: { ...run.target, memberId: "member-deep-research" },
+      targets: [
+        {
+          ...run.target,
+          memberId: "member-deep-research",
+          subDir: "skills/deep-research",
+        },
+        {
+          ...run.target,
+          memberId: "member-code-review",
+          name: "code-review",
+          subDir: "skills/code-review",
+        },
+      ],
+    };
+    const memberWrapper = mount(StepIterations, {
+      props: { wid: "ws-test", step: iterationStep, run: multiRun },
+    });
+
+    expect(memberWrapper.get(".cluster-head .member-chip").text()).toBe(
+      "deep-research",
+    );
+    expect(memberWrapper.get("[data-testid='iteration-scope']").text()).toBe(
+      "改动范围：skills/deep-research/**（仅 deep-research）",
+    );
+    expect(memberWrapper.text()).toContain(
+      "生成的 edit patch（仅修改 deep-research）",
+    );
+
+    const baseRound = iterationStep.payload.rounds[0]!;
+    const objectLevelStep = {
+      ...iterationStep,
+      payload: {
+        rounds: [{ ...baseRound, memberId: null, memberName: null }],
+      },
+    } satisfies EvolutionStepIteration;
+    const objectWrapper = mount(StepIterations, {
+      props: { wid: "ws-test", step: objectLevelStep, run: multiRun },
+    });
+
+    const scope = objectWrapper.get("[data-testid='iteration-scope']").text();
+    expect(scope).toContain("对象级兜底（成员并集）");
+    expect(scope).toContain("skills/deep-research/**");
+    expect(scope).toContain("skills/code-review/**");
+    expect(objectWrapper.get(".cluster-head .member-chip").text()).toBe("对象级");
+    expect(objectWrapper.text()).toContain(
+      "生成的 edit patch（仅修改 对象级兜底（成员并集））",
+    );
   });
 
   it("renders an empty case table for clusters without source cases", () => {

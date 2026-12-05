@@ -24,7 +24,18 @@ const step = {
   status: "active",
   clickable: true,
   payload: {
-    summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 0, objectLevel: 0, objectLevelAttributed: 0, objectLevelSkipped: 0 },
+    summary: {
+      potential: 2,
+      reused: 1,
+      fresh: 1,
+      nonTarget: 0,
+      objectLevel: 0,
+      objectLevelAttributed: 0,
+      objectLevelSkipped: 0,
+      reports: 0,
+      memberReports: 0,
+      multiMemberCases: 0,
+    },
     rows: [],
   },
 } as EvolutionStepAttribution;
@@ -182,6 +193,9 @@ function objectLevelSkipStep(
         objectLevel,
         objectLevelAttributed: attributed,
         objectLevelSkipped: skipped,
+        reports: 0,
+        memberReports: 0,
+        multiMemberCases: 0,
       },
       rows: [],
     },
@@ -395,7 +409,18 @@ describe("attribution job observability", () => {
     const objectLevelStep = {
       ...step,
       payload: {
-        summary: { potential: 1, reused: 0, fresh: 0, nonTarget: 0, objectLevel: 1, objectLevelAttributed: 0, objectLevelSkipped: 1 },
+        summary: {
+          potential: 1,
+          reused: 0,
+          fresh: 0,
+          nonTarget: 0,
+          objectLevel: 1,
+          objectLevelAttributed: 0,
+          objectLevelSkipped: 1,
+          reports: 1,
+          memberReports: 0,
+          multiMemberCases: 0,
+        },
         rows: [
           {
             badCaseId: "case-object-level",

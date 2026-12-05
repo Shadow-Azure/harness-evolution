@@ -147,6 +147,7 @@ const attributionRows = Array.from({ length: 28 }, (_, index) => {
     sessionId: `session-${index + 1}`,
     attributionId: `probe-${index + 1}`,
     category: attributed ? "error" : null,
+    conclusion: attributed ? "attributed" : "non_target",
     description: `结论 ${index + 1}`,
     source: attributed && index < 9 ? "cached" : "fresh",
     confidence: 0.8,
@@ -161,7 +162,18 @@ const attributionStep = {
   clickable: true,
   detail: "28 条",
   payload: {
-    summary: { potential: 28, reused: 9, fresh: 19, nonTarget: 12 },
+    summary: {
+      potential: 28,
+      reused: 9,
+      fresh: 19,
+      nonTarget: 12,
+      objectLevel: 0,
+      objectLevelAttributed: 0,
+      objectLevelSkipped: 0,
+      reports: 28,
+      memberReports: 16,
+      multiMemberCases: 0,
+    },
     rows: attributionRows,
   },
 };
@@ -298,6 +310,8 @@ const clustersStep = {
         confidence: 0.82,
         severity: 7.4,
         rank: 1,
+        memberId: "member-deep-research",
+        memberName: "deep-research",
       },
     ],
   },
@@ -632,7 +646,7 @@ describe("evolution run detail page", () => {
     expect(info.text()).toContain("16 / 12");
     expect(info.text()).toContain("潜在 bad case 的归因结论分布（28 条）");
     expect(info.text()).toContain("非该对象 12");
-    expect(info.text()).toContain("＝ 归因 16 · 复用缓存 9 · 本次新增 7");
+    expect(info.text()).toContain("＝ 归因 16 · 报告 28 · 复用缓存 9 · 本次新增 7");
     expect(info.text()).toContain("默认策略");
     expect(info.text()).toContain("复用缓存归因");
     expect(info.text()).not.toContain("模型（多选）");
@@ -757,6 +771,72 @@ describe("evolution run detail page", () => {
     );
     expect(wrapper.get("[data-testid='step-range-change-scope']").text()).toContain(
       "skills/code-review/**",
+    );
+  });
+
+  it("passes the run member snapshots into step 6 so its patch scope is precise", async () => {
+    const targets = [
+      {
+        ...run().target,
+        memberId: "member-deep-research",
+        subDir: "skills/deep-research",
+      },
+      {
+        ...run().target,
+        name: "code-review",
+        memberId: "member-code-review",
+        subDir: "skills/code-review",
+      },
+    ];
+    const multiCard = run({ target: { ...targets[0]! }, targets });
+    const multiDetail = {
+      ...detail(multiCard, [
+        "done",
+        "done",
+        "done",
+        "done",
+        "done",
+        "active",
+        "pending",
+      ]),
+      workspace: {
+        ...detail(multiCard).workspace,
+        subDir: "skills/deep-research",
+        subDirs: ["skills/deep-research", "skills/code-review"],
+      },
+    };
+    const memberRound = iterationStep.payload.rounds[0]!;
+    server.use(
+      http.get(`${evolutionBase}/runs/:runId`, () =>
+        HttpResponse.json(multiDetail)),
+      http.get(`${evolutionBase}/runs/:runId/steps/range`, () =>
+        HttpResponse.json(rangeStep)),
+      http.get(`${evolutionBase}/runs/:runId/steps/attribution`, () =>
+        HttpResponse.json(attributionStep)),
+      http.get(`${evolutionBase}/runs/:runId/steps/:step`, () =>
+        HttpResponse.json({
+          ...iterationStep,
+          payload: {
+            rounds: [
+              {
+                ...memberRound,
+                memberId: "member-deep-research",
+                memberName: "deep-research",
+              },
+            ],
+          },
+        })),
+    );
+    const wrapper = await mountPage("evo-full-1", "?step=iteration");
+
+    expect(wrapper.get(".cluster-head .member-chip").text()).toBe(
+      "deep-research",
+    );
+    expect(wrapper.get("[data-testid='iteration-scope']").text()).toBe(
+      "改动范围：skills/deep-research/**（仅 deep-research）",
+    );
+    expect(wrapper.text()).toContain(
+      "生成的 edit patch（仅修改 deep-research）",
     );
   });
 
@@ -1248,7 +1328,18 @@ describe("evolution run detail page", () => {
         ...attributionStep,
         status: "active",
         payload: {
-          summary: { potential: 8, reused: 0, fresh: count, nonTarget: count ? 1 : 0 },
+          summary: {
+            potential: 8,
+            reused: 0,
+            fresh: count,
+            nonTarget: count ? 1 : 0,
+            objectLevel: 0,
+            objectLevelAttributed: 0,
+            objectLevelSkipped: 0,
+            reports: count,
+            memberReports: count,
+            multiMemberCases: 0,
+          },
           rows: attributionRows.slice(0, count).map((row, index) => ({
             ...row, category: index < 2 ? null : "flow", source: "fresh",
             conclusion: ["non_target", "inconclusive"][index] ?? "attributed",
@@ -1271,9 +1362,80 @@ describe("evolution run detail page", () => {
     expect(info.text()).toContain("证据不足 1");
     expect(wrapper.get(".type-inconclusive").text()).toBe("证据不足");
     expect(info.text()).toContain("非该对象 1");
-    expect(info.text()).toContain("＝ 归因 2 · 复用缓存 0 · 本次新增 2");
-    expect(wrapper.get(".wz-stats").text()).toContain("8潜在 bad case4已出报告");
+    expect(info.text()).toContain("＝ 归因 2 · 报告 4 · 复用缓存 0 · 本次新增 2");
+    expect(wrapper.get(".wz-stats").text()).toContain("8潜在 bad case4归因报告0多成员 case4已出报告");
     expect(wrapper.findAll("tbody tr")).toHaveLength(4);
+  });
+
+  it("counts a multi-member case once while exposing the report count", async () => {
+    server.use(
+      http.get(`${evolutionBase}/runs/:runId`, () =>
+        HttpResponse.json(
+          detail(
+            run({ status: "completed" }),
+            ["done", "done", "done", "done", "done", "done", "done"],
+          ),
+        )),
+      http.get(`${evolutionBase}/runs/:runId/steps/range`, () =>
+        HttpResponse.json(rangeStep)),
+      http.get(`${evolutionBase}/runs/:runId/steps/attribution`, () =>
+        HttpResponse.json({
+          key: "attribution",
+          index: 3,
+          title: "对象归因",
+          status: "done",
+          clickable: true,
+          payload: {
+            summary: {
+              potential: 1,
+              reused: 0,
+              fresh: 2,
+              nonTarget: 0,
+              objectLevel: 0,
+              objectLevelAttributed: 0,
+              objectLevelSkipped: 0,
+              reports: 2,
+              memberReports: 2,
+              multiMemberCases: 1,
+            },
+            rows: [
+              {
+                badCaseId: "case-shared",
+                sessionId: "session-1",
+                attributionId: "probe-member-a",
+                category: "error",
+                conclusion: "attributed",
+                description: "成员 A 的结论",
+                source: "fresh",
+                confidence: 0.8,
+                memberId: "member-deep-research",
+                memberName: "deep-research",
+              },
+              {
+                badCaseId: "case-shared",
+                sessionId: "session-1",
+                attributionId: "probe-member-b",
+                category: "prompt",
+                conclusion: "attributed",
+                description: "成员 B 的结论",
+                source: "fresh",
+                confidence: 0.7,
+                memberId: "member-code-review",
+                memberName: "code-review",
+              },
+            ],
+          },
+        })),
+      http.get(`${evolutionBase}/runs/:runId/steps/:step`, () =>
+        HttpResponse.json(finalStep)),
+    );
+    const wrapper = await mountPage();
+
+    const info = wrapper.get("[data-testid='run-info-panel']");
+    expect(info.text()).toContain("潜在 bad case 的归因结论分布（1 条）");
+    expect(info.text()).toContain("1 / 0");
+    expect(info.text()).toContain("＝ 归因 1 · 报告 2 · 复用缓存 0 · 本次新增 1");
+    expect(info.text()).not.toContain("2 / 0");
   });
 
   it("re-reads the clusters step when the run snapshot advances past clustering", async () => {
@@ -1570,7 +1732,18 @@ describe("evolution run detail page", () => {
           status: "done",
           clickable: true,
           payload: {
-            summary: { potential: 3, reused: 0, fresh: 3, nonTarget: 1 },
+            summary: {
+              potential: 3,
+              reused: 0,
+              fresh: 3,
+              nonTarget: 1,
+              objectLevel: 0,
+              objectLevelAttributed: 0,
+              objectLevelSkipped: 0,
+              reports: 3,
+              memberReports: 0,
+              multiMemberCases: 0,
+            },
             rows: [
               {
                 badCaseId: "legacy-case-1",
@@ -1609,7 +1782,7 @@ describe("evolution run detail page", () => {
 
     const info = wrapper.get("[data-testid='run-info-panel']");
     expect(info.text()).toContain("2 / 1");
-    expect(info.text()).toContain("＝ 归因 2 · 复用缓存 0 · 本次新增 2");
+    expect(info.text()).toContain("＝ 归因 2 · 报告 3 · 复用缓存 0 · 本次新增 2");
     expect(info.text()).not.toContain("3 / 1");
   });
 

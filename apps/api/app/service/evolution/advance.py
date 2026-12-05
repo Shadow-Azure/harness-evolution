@@ -14,6 +14,7 @@ from app.db.crud.probe_query import ProbeHitRow
 from app.db.models.jobs import JobRunRecord
 from app.service.evolution.control import checkpoint
 from app.service.evolution.git_candidate import (
+    CandidateMember,
     CandidateSource,
     CandidateTrace,
     EvolutionCandidateService,
@@ -241,6 +242,8 @@ class EvolutionAdvanceService:
             cluster.probe_cluster_description,
             links,
             rows,
+            targets=getattr(run, "targets", ()),
+            member_id=getattr(cluster, "member_id", None),
         )
 
 
@@ -323,11 +326,36 @@ def build_candidate_trace(
     title: str,
     probe_ids: Sequence[str],
     rows: Sequence[ProbeHitRow],
+    *,
+    targets: Sequence[object] = (),
+    member_id: str | None = None,
 ) -> CandidateTrace:
     """Build complete candidate trace data from one cluster and probe hit rows."""
     by_probe: OrderedDict[str, list[ProbeHitRow]] = OrderedDict()
     for row in rows:
         by_probe.setdefault(row.probe_id, []).append(row)
+    source_members = tuple(
+        dict.fromkeys(
+            member for row in rows if (member := getattr(row, "member_id", None)) is not None
+        )
+    )
+    resolved_member_id = member_id or (
+        source_members[0] if len(targets) > 1 and len(source_members) == 1 else None
+    )
+    member = None
+    if resolved_member_id is not None:
+        for target in targets:
+            target_id = getattr(target, "member_id", None)
+            if target_id == resolved_member_id:
+                member = CandidateMember(
+                    member_id=target_id,
+                    object_type=str(getattr(target, "object_type", "")),
+                    object_name=str(getattr(target, "object_name", "")),
+                    target_version=str(getattr(target, "target_version", "")),
+                    sub_dir=str(getattr(target, "sub_dir", "")),
+                )
+                break
+    cross_member = len(source_members) > 1 and resolved_member_id is None
     sources = tuple(
         CandidateSource(
             probe_id=probe_id,
@@ -350,6 +378,8 @@ def build_candidate_trace(
         )
         or title,
         sources=sources,
+        member=member,
+        cross_member=cross_member,
     )
 
 

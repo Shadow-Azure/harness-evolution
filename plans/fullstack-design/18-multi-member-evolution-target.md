@@ -235,13 +235,16 @@ run card 增加 `evolutionObjectId` 与 `evolutionObjectName`；七步 `StepRang
 
 `BindingWorker` 按进化对象领 claim：快照存 `members[]`（各自 version / revision / definitionKey / memberId）→ `MatchCondition` 带 `evolution_object_id` 与成员列表 → `list_object_events` 用 IN 查询，任一成员出现即关联 → `potential_cases` 用 `case.object_name ∈ 成员` → 每个 case 按自身对象查最新报告，缺的进同一批归因。候选写入 `(evolution_object_id, member_id)`；归因 manifest、缓存键与 `probe_reports` 写入同一对归属列。每个 case 在各自进化对象下独立成行、独立缓存，互不覆盖；失败整批记原因，重试沿用同一 `attribution_generation`，已完成 case 不重复。case 自身对象不是成员时，候选保持 `member_id=null`（对象级）；归因阶段不借用首成员，而是进入 object scope：`AttributionInput` 以进化对象 id/name 为目标，携带全部成员的 `type:name@version`、`subDir` 与冻结定义摘要，执行器输出对象级结论（`member_id=null`、报告 manifest `scope=object`）。对象级报告按分类进入聚类；若证据明确指向某个成员，执行器可返回该成员的 `member_id` 并把报告标为成员级。对象级报告失败只写显式 skip，不阻塞成员级报告；单成员 run 仍走唯一成员的兼容路径。
 
+`#814` 起，多成员 run 的归因按候选成员展开：self case 只归上报成员；发现型 case 按该 Session 命中的成员各写一行 `probe_reports`（独立 `member_id`、`probe_object`、`cache_key` 与分类/结论/置信度）。`evolution_run_candidates.probe_id` 只保留首个报告指针，run 级 `evolution_run_candidate_probes` 记录全部报告（run+case+member 唯一）。对象级报告只在候选集合为空时兜底；单成员 run 仍走唯一成员兼容路径。聚类读取 run-report 关联，而不是单个 candidate 指针。
+
 ### 5.3 启动与准备
 
 `launch` 按 `evolutionObjectId`（`targetId` 为兼容别名）取进化对象 → 逐成员 `resolve` → `create_run` 同事务写 run + `run_targets` → prepare 逐成员 `freeze_revision`，`git cat-file -t {base}:{sub_dir}` 校验每个成员目录，任一缺失 `stage="subdirectory"`。
 
 ### 5.4 Patch 与评测
 
-- `_allowed_paths(sub_dirs)` 返回多个 glob；`_edit_prompt` 列出成员；提交主题 `evolve(配置名@version)`。
+- 聚类键包含归因成员：`(member_id, type/root cause)`；同一 case 的多份成员报告进入各自成员的簇，对象级报告进入独立桶；`probe_clusters.member_id` 记录簇成员。
+- `_allowed_paths` 按簇成员取该成员子目录（对象级为成员并集）；`_edit_prompt` 写“本簇归因成员，只修改该成员”；提交主题与“## 问题”写成员；跨成员修改拆成另一个成员簇/轮次，不静默合并。
 - `EvalRequest.targets[]` → 平台 `asset_paths` 列全部成员 built path、`asset_types` 多 key；baseline 与 candidate 用同一冻结成员集合。
 - `best_version` 取配置基线（成员共用），指标是整个 run 的一个分数。
 

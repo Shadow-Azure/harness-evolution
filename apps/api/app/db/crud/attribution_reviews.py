@@ -196,6 +196,7 @@ class AttributionReviewRepository:
                 row["record"]["attribute_type"] or "error",
                 row["bad_case_id"],
                 row["record"]["probe_description"],
+                row["record"].get("member_id"),
             )
             for row in await self.inputs(run_id)
             if not row["excluded"] and row["record"]["conclusion"] == "attributed"

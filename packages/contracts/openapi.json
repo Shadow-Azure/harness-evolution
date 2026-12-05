@@ -9854,6 +9854,16 @@
             "title": "Fresh",
             "type": "integer"
           },
+          "memberReports": {
+            "default": 0,
+            "title": "Memberreports",
+            "type": "integer"
+          },
+          "multiMemberCases": {
+            "default": 0,
+            "title": "Multimembercases",
+            "type": "integer"
+          },
           "nonTarget": {
             "default": 0,
             "title": "Nontarget",
@@ -9877,6 +9887,11 @@
           "potential": {
             "default": 0,
             "title": "Potential",
+            "type": "integer"
+          },
+          "reports": {
+            "default": 0,
+            "title": "Reports",
             "type": "integer"
           },
           "reused": {
@@ -9957,6 +9972,28 @@
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
+          "memberName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Membername"
           },
           "rank": {
             "anyOf": [
@@ -10842,6 +10879,28 @@
               }
             ]
           },
+          "memberId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
+          "memberName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Membername"
+          },
           "patch": {
             "anyOf": [
               {
@@ -11019,6 +11078,28 @@
             },
             "title": "Files",
             "type": "array"
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
+          "memberName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Membername"
           },
           "note": {
             "anyOf": [

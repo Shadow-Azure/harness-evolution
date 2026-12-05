@@ -684,6 +684,8 @@ class LocalAttribution:
         frozen = await asyncio.to_thread(archive.publish, item.local_input)
         item = replace(item, local_input=frozen)
         output = root / "attribute_output" / _component(item.run_id) / disk_id(item.bad_case_id)
+        if item.report_key:
+            output = output / "reports" / disk_id(item.report_key)
         output.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="attempt-", dir=output) as tmp:
             work = Path(tmp)

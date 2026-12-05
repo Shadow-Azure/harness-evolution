@@ -1,8 +1,9 @@
-import type { EvolutionRunStep } from "@harness/contracts";
+import type { EvolutionRunCard, EvolutionRunStep } from "@harness/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
   defaultRunStepKey,
+  memberScopeDir,
   resolveRunStepKey,
   workspacePushStatusLabel,
 } from "./runDetail";
@@ -86,5 +87,52 @@ describe("run detail step projection", () => {
   it("labels local-only push status without claiming remote success", () => {
     expect(workspacePushStatusLabel("skipped")).toBe("已跳过（本地模式）");
     expect(workspacePushStatusLabel("succeeded")).toBe("推送成功");
+  });
+
+  it("resolves a round scope to its member directory and falls back to the union", () => {
+    const multiMemberRun = {
+      target: {
+        type: "skill" as const,
+        name: "deep-research",
+        version: "v2.0.0",
+        subDir: "skills/deep-research",
+        matchByName: false,
+        memberId: "member-deep-research",
+      },
+      targets: [
+        {
+          type: "skill" as const,
+          name: "deep-research",
+          version: "v2.0.0",
+          subDir: "skills/deep-research",
+          matchByName: false,
+          memberId: "member-deep-research",
+        },
+        {
+          type: "agent" as const,
+          name: "code-review",
+          version: "v2.0.0",
+          subDir: "skills/code-review",
+          matchByName: false,
+          memberId: "member-code-review",
+        },
+      ],
+    } satisfies Pick<EvolutionRunCard, "target" | "targets">;
+
+    expect(memberScopeDir(multiMemberRun, "member-code-review", null)).toBe(
+      "skills/code-review",
+    );
+    expect(memberScopeDir(multiMemberRun, "member-code-review", "deep-research")).toBe(
+      "skills/code-review",
+    );
+    expect(memberScopeDir(multiMemberRun, null, "deep-research")).toBe(
+      "skills/deep-research",
+    );
+    expect(memberScopeDir(multiMemberRun, null, null)).toBe(
+      "skills/deep-research、skills/code-review",
+    );
+    expect(memberScopeDir(multiMemberRun, "missing-member", null)).toBe(
+      "skills/deep-research、skills/code-review",
+    );
   });
 });

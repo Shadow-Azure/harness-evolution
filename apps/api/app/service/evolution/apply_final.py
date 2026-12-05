@@ -214,6 +214,8 @@ class EvolutionApplyService:
             cluster.probe_cluster_description,
             links,
             rows,
+            targets=getattr(run, "targets", ()),
+            member_id=getattr(cluster, "member_id", None),
         )
 
 

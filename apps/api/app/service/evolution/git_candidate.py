@@ -69,6 +69,17 @@ class CandidateSource:
 
 
 @dataclass(frozen=True, slots=True)
+class CandidateMember:
+    """The attribution member that owns one round's patch scope."""
+
+    member_id: str | None
+    object_type: str
+    object_name: str
+    target_version: str
+    sub_dir: str
+
+
+@dataclass(frozen=True, slots=True)
 class CandidateTrace:
     """Human-readable facts shared by candidate and accepted messages."""
 
@@ -80,6 +91,8 @@ class CandidateTrace:
     sources: tuple[CandidateSource, ...] = ()
     patch_file: str = ".harness-evolution.md"
     patch_note: str = PLACEHOLDER_PATCH_NOTE
+    member: CandidateMember | None = None
+    cross_member: bool = False
 
 
 def build_candidate_message(
@@ -94,7 +107,7 @@ def build_candidate_message(
     """Build a hypothesis-shaped candidate commit with stable machine trailers."""
     title = _safe_single_line(trace.cluster_title)
     subject = _bounded_subject(
-        f"{_commit_scope(run)}: 针对「{title}」的候选变更",
+        f"{_commit_scope(run, trace.member)}: 针对「{title}」的候选变更",
     )
     sections = _message_sections(run, trace, web_base_url=web_base_url)
     sections.insert(
@@ -128,7 +141,7 @@ def build_accepted_message(
     """Build the assertion-shaped accepted message while preserving shared facts."""
     title = _safe_single_line(trace.cluster_title)
     subject = _bounded_subject(
-        f"{_commit_scope(run)}: 修复{title}",
+        f"{_commit_scope(run, trace.member)}: 修复{title}",
     )
     sections = _message_sections(run, trace, web_base_url=web_base_url)
     sections.insert(4, f"## 为什么接纳\n\n{_safe_single_line(reason)}")
@@ -1040,8 +1053,12 @@ def _message_sections(
     return [
         (
             "## 问题\n\n"
-            f"{run.target_name}@{run.target_version} 的聚类「{title}」包含需要处理的来源问题："
-            f"{case_list}。"
+            + (
+                f"{trace.member.object_name}@{trace.member.target_version}"
+                if trace.member is not None
+                else f"{run.target_name}@{run.target_version}"
+            )
+            + f" 的聚类「{title}」包含需要处理的来源问题：{case_list}。"
         ),
         f"## 分析\n\n{analysis}",
         f"## 改动\n\n- {modified}（{trace.patch_note}）",
@@ -1214,6 +1231,8 @@ def _with_patch_file(
         sources=trace.sources,
         patch_file=file,
         patch_note=note or trace.patch_note,
+        member=trace.member,
+        cross_member=trace.cross_member,
     )
 
 
@@ -1268,6 +1287,19 @@ def _stored_patch(bundle: PatchBundle) -> dict[str, object]:
         # the durable payload lets step 6 render the real diff instead of
         # interpreting whole-file lines as removals.
         saved["diff"] = bundle.unified_diff
+    if bundle.member is not None:
+        member = bundle.member
+        saved["member"] = {
+            "member_id": getattr(member, "member_id", None),
+            "object_type": getattr(member, "object_type", ""),
+            "object_name": getattr(member, "object_name", ""),
+            "member_name": getattr(member, "object_name", ""),
+            "target_version": getattr(member, "target_version", ""),
+            "sub_dir": getattr(member, "sub_dir", ""),
+        }
+        saved["scope"] = "member"
+    else:
+        saved["scope"] = "object"
     if len(bundle.files) == 1:
         # Keep the legacy single-file keys so old readers and existing runs
         # resolve the same file, lines, and note without a migration.
@@ -1324,8 +1356,12 @@ async def _default_sleep(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
-def _commit_scope(run: EvolutionRunRecord) -> str:
-    """Return the candidate commit scope naming every run member."""
+def _commit_scope(run: EvolutionRunRecord, member: object | None = None) -> str:
+    """Return the candidate commit scope, member-scoped when one owns the round."""
+    if member is not None:
+        name = getattr(member, "object_name", "") or run.target_name
+        version = getattr(member, "target_version", "") or run.target_version
+        return f"evolve({name}@{version})"
     members = run.targets
     if not members:
         return f"evolve({run.target_name}@{run.target_version})"

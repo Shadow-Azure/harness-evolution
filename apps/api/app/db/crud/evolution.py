@@ -818,6 +818,7 @@ class EvolutionRepository:
                     "impact": cluster.impact,
                     "severity": None,
                     "rank": None,
+                    "member_id": cluster.member_id,
                     "created_at": now,
                 },
             )
@@ -889,6 +890,7 @@ class EvolutionRepository:
                     "impact": cluster.impact,
                     "severity": cluster.severity,
                     "rank": cluster.rank,
+                    "member_id": cluster.member_id,
                     "created_at": now,
                 },
             )

@@ -212,6 +212,9 @@ class StepAttributionSummary(IdentityModel):
     object_level: int = 0
     object_level_attributed: int = 0
     object_level_skipped: int = 0
+    reports: int = 0
+    member_reports: int = 0
+    multi_member_cases: int = 0
 
 
 class StepAttributionRow(IdentityModel):
@@ -292,6 +295,8 @@ class StepCluster(IdentityModel):
     severity: float | None
     rank: int | None
     cases: list[StepClusterCase]
+    member_id: str | None = None
+    member_name: str | None = None
 
 
 class StepClustersPayload(IdentityModel):
@@ -345,6 +350,8 @@ class StepRoundPatch(IdentityModel):
     files: list[StepRoundFilePatch]
     note: str | None = None
     diff: list[str] | None = None
+    member_id: str | None = None
+    member_name: str | None = None
 
 
 class StepRoundPush(IdentityModel):
@@ -382,6 +389,8 @@ class StepRound(IdentityModel):
     confidence: float | None
     severity: float | None
     cases: list[StepClusterCase]
+    member_id: str | None = None
+    member_name: str | None = None
     status: RoundStatus
     candidate: StepCandidate | None
     patch: StepRoundPatch | None
@@ -517,12 +526,20 @@ class _RunFacts:
         self.legacy = is_legacy_run(run.attribution_engine)
 
     @property
-    def attribution_by_case(self) -> dict[str, AttributionRecord]:
-        """Return one primary attribution per case."""
-        found: dict[str, AttributionRecord] = {}
+    def attributions_by_case(self) -> dict[str, tuple[AttributionRecord, ...]]:
+        """Return every member report for each case in stable member order."""
+        found: dict[str, list[AttributionRecord]] = {}
         for record in self.attributions:
-            found.setdefault(record.bad_case_id, record)
-        return found
+            found.setdefault(record.bad_case_id, []).append(record)
+        return {
+            case_id: tuple(
+                sorted(
+                    records,
+                    key=lambda record: (record.member_id or "", record.probe_id),
+                ),
+            )
+            for case_id, records in found.items()
+        }
 
     @property
     def reports_by_probe(self) -> dict[str, AttributionRecord]:
@@ -810,10 +827,19 @@ class EvolutionStageService:
         exclusions: dict[str, bool] = {}
         if self._reviews and not facts.legacy:
             frozen = await self._reviews.inputs(facts.run.id)
-            reports = facts.attribution_by_case
+            reports: dict[str, tuple[AttributionRecord, ...]] = dict(
+                facts.attributions_by_case,
+            )
             for item in frozen:
-                reports[item["bad_case_id"]] = archived_record(item["record"])
-                exclusions[item["bad_case_id"]] = item["excluded"]
+                archived = archived_record(item["record"])
+                case_id = item["bad_case_id"]
+                others = tuple(
+                    record
+                    for record in reports.get(case_id, ())
+                    if record.probe_id != archived.probe_id
+                )
+                reports[case_id] = (archived, *others)
+                exclusions[case_id] = item["excluded"]
             rows = _v2_attribution_rows(facts, reports)
             for row in rows:
                 row.excluded = exclusions.get(row.bad_case_id, False)
@@ -838,6 +864,12 @@ class EvolutionStageService:
         non_target = sum(
             row.category is None if facts.legacy else row.conclusion == "non_target" for row in rows
         )
+        report_count = len(rows)
+        member_reports = sum(1 for row in rows if row.member_id is not None)
+        per_case: dict[str, int] = {}
+        for row in rows:
+            per_case[row.bad_case_id] = per_case.get(row.bad_case_id, 0) + 1
+        multi_member_cases = sum(1 for count in per_case.values() if count > 1)
         return EvolutionStepAttribution(
             **self._shell(facts, "attribution", detail=f"{len(rows)} 条"),
             payload=StepAttributionPayload(
@@ -854,6 +886,9 @@ class EvolutionStageService:
                     object_level_skipped=sum(
                         1 for row in rows if row.object_level and not row.attribution_id
                     ),
+                    reports=report_count,
+                    member_reports=member_reports,
+                    multi_member_cases=multi_member_cases,
                 ),
                 rows=rows,
             ),
@@ -1222,7 +1257,8 @@ def _is_object_level_report(facts: _RunFacts, record: AttributionRecord) -> bool
 
 
 def _v2_attribution_rows(
-    facts: _RunFacts, reports: dict[str, AttributionRecord] | None = None
+    facts: _RunFacts,
+    reports: Mapping[str, Sequence[AttributionRecord]] | None = None,
 ) -> list[StepAttributionRow]:
     """Map every included candidate and its primary attribution to step-4 rows.
 
@@ -1230,14 +1266,16 @@ def _v2_attribution_rows(
     being dropped: it keeps the evolution-object association, carries no
     attribution identity, and never borrows a member name.
     """
-    primary = reports if reports is not None else facts.attribution_by_case
+    primary = reports if reports is not None else facts.attributions_by_case
     member_names = _member_names(facts)
     rows: list[StepAttributionRow] = []
     for candidate in facts.candidates:
         if not candidate.included:
             continue
-        record = primary.get(candidate.bad_case_id)
-        if record is None:
+        records = primary.get(candidate.bad_case_id, ())
+        if isinstance(records, AttributionRecord):
+            records = (records,)
+        if not records:
             member_id = candidate.member_id
             member_name = member_names.get(member_id) if member_id else None
             object_level = member_id is None
@@ -1266,43 +1304,41 @@ def _v2_attribution_rows(
                 ),
             )
             continue
-        category = (
-            cast(ClusterType, record.attribute_type)
-            if record.attribute_type in _CLUSTER_TYPES
-            else None
-        )
-        object_level = _is_object_level_report(facts, record)
-        rows.append(
-            StepAttributionRow(
-                bad_case_id=candidate.bad_case_id,
-                session_id=candidate.session_id,
-                attribution_id=record.probe_id,
-                report_revision=revision_of(asdict(record)),
-                object_name=None if object_level else record.probe_object,
-                object_version=record.object_version,
-                skill_key=record.attribution_skill_name,
-                category=category,
-                conclusion=cast(AttributionConclusion, record.conclusion),
-                description=record.probe_description,
-                source="cached" if candidate.is_cached else "fresh",
-                confidence=record.confidence,
-                member_id=None if object_level else record.member_id,
-                # Historical reports can predate the member backfill; keep their
-                # probe object name and category instead of turning them into
-                # object-level skipped rows.
-                member_name=(
-                    None
-                    if object_level
-                    else (
-                        member_names.get(record.member_id)
-                        if record.member_id
-                        else (record.probe_object or candidate.object_name)
-                    )
+        for record in records:
+            category = (
+                cast(ClusterType, record.attribute_type)
+                if record.attribute_type in _CLUSTER_TYPES
+                else None
+            )
+            object_level = _is_object_level_report(facts, record)
+            rows.append(
+                StepAttributionRow(
+                    bad_case_id=candidate.bad_case_id,
+                    session_id=candidate.session_id,
+                    attribution_id=record.probe_id,
+                    report_revision=revision_of(asdict(record)),
+                    object_name=None if object_level else record.probe_object,
+                    object_version=record.object_version,
+                    skill_key=record.attribution_skill_name,
+                    category=category,
+                    conclusion=cast(AttributionConclusion, record.conclusion),
+                    description=record.probe_description,
+                    source="cached" if candidate.is_cached else "fresh",
+                    confidence=record.confidence,
+                    member_id=None if object_level else record.member_id,
+                    member_name=(
+                        None
+                        if object_level
+                        else (
+                            member_names.get(record.member_id)
+                            if record.member_id
+                            else (record.probe_object or candidate.object_name)
+                        )
+                    ),
+                    object_level=object_level,
+                    case_object_name=candidate.object_name,
                 ),
-                object_level=object_level,
-                case_object_name=candidate.object_name,
-            ),
-        )
+            )
     return rows
 
 
@@ -1465,6 +1501,11 @@ def _cluster_links(facts: _RunFacts, cluster_id: str) -> Sequence[str]:
 def _cluster_item(facts: _RunFacts, cluster: ProbeClusterRecord) -> StepCluster:
     """Render one persisted cluster with its cases and stored scores."""
     cases = _cluster_cases(facts, cluster.probe_cluster_id)
+    names = _member_names(facts)
+    fallback_id, fallback_name = (
+        _single_member_fallback(facts) if cluster.member_id is None else (None, None)
+    )
+    member_id = cluster.member_id or fallback_id
     return StepCluster(
         cluster_id=cluster.probe_cluster_id,
         title=_cluster_title(cluster.probe_cluster_description),
@@ -1475,6 +1516,8 @@ def _cluster_item(facts: _RunFacts, cluster: ProbeClusterRecord) -> StepCluster:
         severity=cluster.severity,
         rank=cluster.rank,
         cases=cases,
+        member_id=member_id,
+        member_name=names.get(member_id) if member_id else fallback_name,
     )
 
 
@@ -1508,6 +1551,16 @@ def _round_patch(raw: object) -> StepRoundPatch | None:
     if bundle is None:
         return None
     note = raw.get("note") if isinstance(raw, Mapping) else None
+    member = raw.get("member") if isinstance(raw, Mapping) else None
+    member_id = None
+    member_name = None
+    if isinstance(member, Mapping):
+        candidate = member.get("member_id")
+        if isinstance(candidate, str) and candidate:
+            member_id = candidate
+        candidate = member.get("member_name")
+        if isinstance(candidate, str) and candidate:
+            member_name = candidate
     return StepRoundPatch(
         files=[
             StepRoundFilePatch(
@@ -1519,6 +1572,8 @@ def _round_patch(raw: object) -> StepRoundPatch | None:
         ],
         note=note if isinstance(note, str) and note.strip() else None,
         diff=_patch_diff(bundle),
+        member_id=member_id,
+        member_name=member_name,
     )
 
 
@@ -1582,6 +1637,13 @@ def _round_item(
 ) -> StepRound:
     """Render one persisted round with its cluster facts and outcomes."""
     cases = _cluster_cases(facts, round_.probe_cluster_id)
+    names = _member_names(facts)
+    fallback_id, fallback_name = (
+        _single_member_fallback(facts)
+        if cluster is not None and cluster.member_id is None
+        else (None, None)
+    )
+    member_id = (cluster.member_id if cluster is not None else None) or fallback_id
     return StepRound(
         round_id=round_.id,
         cluster_id=round_.probe_cluster_id,
@@ -1591,6 +1653,8 @@ def _round_item(
         confidence=cluster.confidence if cluster else None,
         severity=cluster.severity if cluster else None,
         cases=cases,
+        member_id=member_id,
+        member_name=names.get(member_id) if member_id else fallback_name,
         status=cast(RoundStatus, round_.status),
         candidate=(
             StepCandidate(

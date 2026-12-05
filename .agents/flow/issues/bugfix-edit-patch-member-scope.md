@@ -13,6 +13,7 @@ priority: P2
 status: ready
 scope:
   - apps/api/app/**
+  - apps/api/alembic/**
   - apps/api/tests/**
   - apps/web/src/**
   - packages/contracts/**

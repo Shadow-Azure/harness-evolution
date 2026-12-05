@@ -109,7 +109,7 @@ async def test_dry_run_lists_without_cleaning(tmp_path: Path) -> None:
 
 
 async def test_repair_cleans_and_regenerates_object_report(tmp_path: Path) -> None:
-    """Repair detaches the wrong pointer, writes an object report, and is idempotent."""
+    """Repair detaches the wrong pointer, regenerates member reports, and is idempotent."""
     database = await _open_database(tmp_path, "repair-run")
     try:
         await _seed_run(
@@ -126,39 +126,36 @@ async def test_repair_cleans_and_regenerates_object_report(tmp_path: Path) -> No
         report = await service.repair(RUN_ID)
         assert report.dry_run is False
         assert report.cleaned == 1
-        assert report.object_level_attributed >= 1
-        assert report.created + report.reused >= 1
-        assert report.report_ids
-        assert {item.bad_case_id for item in engine.items} == {
-            DISCOVERY_CASE_ID,
-            MEMBER_CASE_ID,
-        }
-        object_item = next(item for item in engine.items if item.bad_case_id == DISCOVERY_CASE_ID)
-        assert object_item.scope == "object"
-        assert object_item.member_id is None
-
+        assert report.object_level_attributed == 0
+        assert report.created + report.reused >= 2
+        assert len(report.report_ids) >= 2
         candidates = {
             item.bad_case_id: item
             for item in await EvolutionRunCandidateRepository(database).list(RUN_ID)
         }
         assert candidates[DISCOVERY_CASE_ID].probe_id is not None
         assert candidates[DISCOVERY_CASE_ID].probe_id != "probe-legacy-first-member"
-        records = {
-            record.bad_case_id: record
+        records = [
+            record
             for record in await AttributionRepository(database).list_run_attributions(RUN_ID)
-        }
-        assert records[DISCOVERY_CASE_ID].member_id is None
-        manifest = records[DISCOVERY_CASE_ID].execution_manifest or {}
-        assert manifest.get("scope") == "object"
+            if record.bad_case_id == DISCOVERY_CASE_ID
+        ]
+        assert {record.member_id for record in records} == {MEMBER_ONE_ID, MEMBER_TWO_ID}
+        # The legacy report is a legitimate member-one report and may be reused.
+        legacy = next(
+            record for record in records if record.probe_id == "probe-legacy-first-member"
+        )
+        assert legacy.member_id == MEMBER_ONE_ID
 
         second = await service.repair(RUN_ID)
         assert second.matches == ()
         assert second.cleaned == 0
         records_after = {
-            record.bad_case_id: record
+            record.probe_id
             for record in await AttributionRepository(database).list_run_attributions(RUN_ID)
+            if record.bad_case_id == DISCOVERY_CASE_ID
         }
-        assert records_after[DISCOVERY_CASE_ID].probe_id == report.report_ids[0]
+        assert records_after == set(report.report_ids)
     finally:
         await database.dispose()
 

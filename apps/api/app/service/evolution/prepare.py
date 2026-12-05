@@ -552,7 +552,18 @@ class EvolutionPrepareService:
             self._reviews is not None
             and (run.stats.get("attributionReview") or {}).get("phase") == "frozen"
         ):
-            rows = await self._reviews.cluster_inputs(run.id)
+            reviewed = await self._reviews.cluster_inputs(run.id)
+            # Review snapshots stay case-keyed for compatibility; append the
+            # secondary member reports of every included case from the run
+            # junction so one case can enter several member clusters.
+            all_rows = await self._attributions.list_clusterable_probes(run.id)
+            included_cases = {row.bad_case_id for row in reviewed}
+            seen_probes = {row.probe_id for row in reviewed}
+            rows = tuple(reviewed) + tuple(
+                row
+                for row in all_rows
+                if row.bad_case_id in included_cases and row.probe_id not in seen_probes
+            )
         else:
             rows = await self._attributions.list_clusterable_probes(run.id)
         cases_by_probe: dict[str, set[str]] = {}
@@ -574,6 +585,7 @@ class EvolutionPrepareService:
                         probe_id=row.probe_id,
                         attribute_type=cast(Any, row.attribute_type),
                         text=title_by_probe.get(row.probe_id, ""),
+                        member_id=row.member_id if len(run.targets) > 1 else None,
                     )
                     for row in rows
                     if row.attribute_type in TYPE_CONFIDENCE
@@ -593,6 +605,7 @@ class EvolutionPrepareService:
                     probe_id=row.probe_id,
                     attribute_type=cast(Any, row.attribute_type),
                     text=row.probe_description,
+                    member_id=row.member_id if len(run.targets) > 1 else None,
                 )
                 for row in rows
                 if row.attribute_type in TYPE_CONFIDENCE
@@ -1091,12 +1104,13 @@ def _lexical_writes(
                     probes=draft.probes,
                     impact=float(TYPE_IMPACT[draft.type]),
                     confidence=TYPE_CONFIDENCE[draft.type],
+                    member_id=draft.member_id,
                 ),
             ),
         )
     ordered = sorted(
         scored,
-        key=lambda item: (-item[0], -item[1], item[2].type),
+        key=lambda item: (-item[0], -item[1], item[2].type, item[2].member_id or ""),
     )
     return tuple(
         ClusterWrite(
@@ -1107,6 +1121,7 @@ def _lexical_writes(
             confidence=item[2].confidence,
             severity=item[0],
             rank=rank,
+            member_id=item[2].member_id,
         )
         for rank, item in enumerate(ordered, start=1)
     )
@@ -1125,7 +1140,15 @@ def _enhanced_writes(
         )
         for cluster in enhanced.clusters
     ]
-    ordered = sorted(scored, key=lambda item: (-item[0], -item[1], item[2].type))
+    ordered = sorted(
+        scored,
+        key=lambda item: (
+            -item[0],
+            -item[1],
+            item[2].type,
+            item[2].member_id or "",
+        ),
+    )
     return tuple(
         ClusterWrite(
             type=cluster.type,
@@ -1135,6 +1158,7 @@ def _enhanced_writes(
             confidence=cluster.confidence,
             severity=cluster.severity,
             rank=rank,
+            member_id=cluster.member_id,
         )
         for rank, (_, _, cluster) in enumerate(ordered, start=1)
     )
