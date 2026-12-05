@@ -98,6 +98,15 @@ const visibleVersionRows = computed(() => {
 const coveredVersions = computed(() =>
   isFlagged.value ? templateVersionCount.value : (props.detail?.stats.versions ?? 0),
 );
+const footnoteText = computed(() => {
+  if (!isFlagged.value) {
+    return `共 ${versionOptions.value.length} 个版本 · ${scopeText.value}`;
+  }
+  const unmatched = unmatchedVersions.value
+    ? ` · 未匹配 ${unmatchedVersions.value} 个实例指纹（未通过指纹对齐，不计入版本分布）`
+    : "";
+  return `已匹配 ${templateVersionCount.value} 个版本${unmatched} · ${scopeText.value}`;
+});
 
 function versionRef(version: string): string {
   return versionMeta.value.get(version)?.ref ?? version;
@@ -506,12 +515,7 @@ function versionChanged(version: string, event: Event): void {
         </div>
 
         <div class="footnote">
-          <template v-if="isFlagged">
-            已匹配 {{ templateVersionCount }} 个版本<template v-if="unmatchedVersions"> · 未匹配 {{ unmatchedVersions }} 个实例指纹（未通过指纹对齐，不计入版本分布）</template> · {{ scopeText }}
-          </template>
-          <template v-else>
-            共 {{ versionOptions.length }} 个版本 · {{ scopeText }}
-          </template>
+          {{ footnoteText }}
           <button
             v-if="canExpand"
             type="button"
