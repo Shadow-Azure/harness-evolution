@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-startup-locator-backfill.md
-bugfix-startup-locator-backfill.md: 25627101e820a0a4a0fc298168dba5cb1c80cb27
-bugfix-startup-locator-backfill.en.md: c7d1f36ffe32e13ee78e67ff91fff85550c4c1d0
+bugfix-startup-locator-backfill.md: 1b4ae956e291da1a735e4fb06b8727674aa15cfc
+bugfix-startup-locator-backfill.en.md: 3c3373b26f6e553606e71c94bab6c16266353a30
