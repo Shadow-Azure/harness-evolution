@@ -39,6 +39,7 @@ from app.service.evolution.attribution import (
     _member_target as resolve_member_target,
 )
 from app.service.evolution.attribution_contracts import (
+    AttributionFinding,
     AttributionMemberRef,
     canonical_json_hash,
     default_execution_manifest,
@@ -83,8 +84,36 @@ class RecordingEngine:
         self.items: list[AttributionInput] = []
 
     async def attribute(self, item: AttributionInput) -> AttributionResult:
-        """Record the input and return one attributed report."""
+        """Record the input and return a joint or single attributed report."""
         self.items.append(item)
+        findings: tuple[AttributionFinding, ...] = ()
+        if item.scope == "joint":
+            findings = tuple(
+                AttributionFinding(
+                    member_id=member.member_id,
+                    object_type=member.object_type,
+                    object_name=member.object_name,
+                    object_version=member.object_revision or member.object_version,
+                    role="primary" if index == 0 else "contributing",
+                    conclusion="attributed",
+                    category="prompt",
+                    problem=f"{member.object_name} 的问题",
+                    analysis=f"{member.object_name} 的分析",
+                    confidence=0.8,
+                )
+                for index, member in enumerate(item.object_members)
+            )
+            return AttributionResult(
+                conclusion="attributed",
+                category="prompt",
+                confidence=0.8,
+                reason="联合归因结论",
+                reasoning="联合 reasoning",
+                token_count=3,
+                findings=findings,
+                case_summary="两个成员共同导致该 case",
+                outcome="attributed",
+            )
         return AttributionResult(
             conclusion="attributed",
             category="prompt",
@@ -380,10 +409,10 @@ async def _facts_with(
     )
 
 
-async def test_two_member_run_attributes_the_discovery_case_per_member(
+async def test_two_member_run_attributes_the_discovery_case_jointly(
     two_member: ObjectLevelHarness,
 ) -> None:
-    """A discovery case fans out to every member observed in its Session."""
+    """A discovery case runs once jointly and splits its findings per member."""
     harness = two_member
     run = await _load_run(harness.database, harness.run_id)
     candidates = await _candidates(harness.database, harness.run_id)
@@ -394,27 +423,35 @@ async def test_two_member_run_attributes_the_discovery_case_per_member(
     assert discovery.member_id is None
     assert discovery.probe_id is not None
     assert _target_for(run, discovery_case) is None
-    assert await _probe_count(harness.database, DISCOVERY_CASE_ID) == 2
+    assert await _probe_count(harness.database, DISCOVERY_CASE_ID) == 3
 
     assert member.member_id == MEMBER_ONE_ID
     assert member.probe_id is not None
     discovery_items = [
         item for item in harness.engine.items if item.bad_case_id == DISCOVERY_CASE_ID
     ]
-    assert {item.member_id for item in discovery_items} == {MEMBER_ONE_ID, MEMBER_TWO_ID}
-    assert {item.scope for item in discovery_items} == {"member"}
+    assert len(discovery_items) == 1
+    assert discovery_items[0].scope == "joint"
+    assert discovery_items[0].member_id is None
+    assert {member.member_id for member in discovery_items[0].object_members} == {
+        MEMBER_ONE_ID,
+        MEMBER_TWO_ID,
+    }
     member_item = next(item for item in harness.engine.items if item.bad_case_id == MEMBER_CASE_ID)
     assert member_item.scope == "member"
     assert member_item.member_id == MEMBER_ONE_ID
 
     summary = harness.summary
     assert summary.processed == 2
-    assert summary.created == 3
+    assert summary.created == 4
     assert summary.reused == 0
     assert summary.skipped == 0
     assert summary.object_level_attributed == 0
     assert summary.member_reports == 3
     assert summary.multi_member_cases == 1
+    assert summary.joint_cases == 1
+    assert summary.multi_object_cases == 1
+    assert summary.unattributed_cases == 0
 
     records = [
         record
@@ -423,14 +460,22 @@ async def test_two_member_run_attributes_the_discovery_case_per_member(
         )
         if record.bad_case_id == DISCOVERY_CASE_ID
     ]
-    assert {record.member_id for record in records} == {MEMBER_ONE_ID, MEMBER_TWO_ID}
-    assert {record.probe_object for record in records} == {MEMBER_ONE_NAME, MEMBER_TWO_NAME}
+    assert {record.member_id for record in records} == {
+        MEMBER_ONE_ID,
+        MEMBER_TWO_ID,
+        None,
+    }
+    assert {record.probe_object for record in records if record.member_id} == {
+        MEMBER_ONE_NAME,
+        MEMBER_TWO_NAME,
+    }
 
     facts = await _facts_with(harness.database, run, with_reports=True)
     rows = [row for row in _v2_attribution_rows(facts) if row.bad_case_id == DISCOVERY_CASE_ID]
-    assert {row.member_id for row in rows} == {MEMBER_ONE_ID, MEMBER_TWO_ID}
-    assert len(rows) == 2
-    assert all(row.object_level is False for row in rows)
+    assert len(rows) == 1
+    assert rows[0].joint is True
+    assert rows[0].object_level is False
+    assert {finding.member_id for finding in rows[0].findings} == {MEMBER_ONE_ID, MEMBER_TWO_ID}
 
 
 async def test_object_level_report_failure_is_an_explicit_skip() -> None:

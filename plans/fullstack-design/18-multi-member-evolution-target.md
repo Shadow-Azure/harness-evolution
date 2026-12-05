@@ -237,6 +237,8 @@ run card 增加 `evolutionObjectId` 与 `evolutionObjectName`；七步 `StepRang
 
 `#814` 起，多成员 run 的归因按候选成员展开：self case 只归上报成员；发现型 case 按该 Session 命中的成员各写一行 `probe_reports`（独立 `member_id`、`probe_object`、`cache_key` 与分类/结论/置信度）。`evolution_run_candidates.probe_id` 只保留首个报告指针，run 级 `evolution_run_candidate_probes` 记录全部报告（run+case+member 唯一）。对象级报告只在候选集合为空时兜底；单成员 run 仍走唯一成员兼容路径。聚类读取 run-report 关联，而不是单个 candidate 指针。
 
+多成员 run 中带 Session 成员命中的发现型 case 不再按成员 fan-out，而是先做一次整对象联合归因（无命中的 case 保留对象级兜底）：`AttributionInput.scope="joint"`，目标为进化对象 id，`members[]` 携带全部冻结成员的 `type:name@version`、`subDir`、revision 与定义摘要，缓存键覆盖 case + 全部成员身份/版本 + Skill + policy + context。报告契约升级为 `probe-report/v3`：`target_scope="joint"`，`findings[]` 由 Skill 基于证据输出 0..N 个成员结论，每个 finding 带 `member_id`/对象身份、`role`（primary/contributing/non_target）、结论、分类、问题、分析与证据；0 个 finding 写 `outcome="unattributed"` 的 case 级结果。平台把 findings 拆成每个成员一份 `probe_reports` 行（独立 `member_id`、`probe_object`、派生 `cache_key`，`report_payload.joint_probe_id` 关联），另写一份 `member_id=null` 的联合行（`attribute_type=null`，不进入聚类）；`evolution_run_candidates.probe_id` 指向首个报告，run 级 `evolution_run_candidate_probes` 记录全部行。无成员结果的联合行不进入成员/对象簇；预选阶段没有成员候选的 `scope="object"` 路径继续保留。self case 仍只归上报成员；单成员 run 保持唯一成员兼容路径与旧 v2 报告读取。
+
 ### 5.3 启动与准备
 
 `launch` 按 `evolutionObjectId`（`targetId` 为兼容别名）取进化对象 → 逐成员 `resolve` → `create_run` 同事务写 run + `run_targets` → prepare 逐成员 `freeze_revision`，`git cat-file -t {base}:{sub_dir}` 校验每个成员目录，任一缺失 `stage="subdirectory"`。
@@ -265,7 +267,7 @@ run card 增加 `evolutionObjectId` 与 `evolutionObjectName`；七步 `StepRang
 
 ### 6.4 run 详情
 
-标题「配置名 N 个对象」；第 1 步展示成员与子目录、共享测试工程、改动范围；工作区折叠显示改动范围；第 2/3 步显示命中成员。第 4 步按「进化对象 · 归因成员」展示：成员级报告标成员，对象级报告标「对象级」并保留分类与结论；无报告的对象级候选标「对象级 · 未归因」。运行列表卡片读取 `targets[]` 渲染全部成员 chip，旧数据回退 `target`。第 5/6 步的来源 case 沿用报告的成员/对象级归属，不把 case 自身对象当成成员。
+标题「配置名 N 个对象」；第 1 步展示成员与子目录、共享测试工程、改动范围；工作区折叠显示改动范围；第 2/3 步显示命中成员，第 3 步的潜在关联标为对象级、case 对象与 Session 命中成员分列。第 4 步按 case 分组：联合归因显示「进化对象 · 联合归因 N 个对象」，展开后逐对象显示主因/次因/非目标、结论、分类、问题、分析与证据；单成员结果仍显示成员行，对象级报告标「对象级」，无成员结果标「未归因到成员」并显示 case 级原因，不伪造空的成员行。统计卡保留成员报告口径并增加「联合归因 / 多对象 case / 未归因到成员」。运行列表卡片读取 `targets[]` 渲染全部成员 chip，旧数据回退 `target`。第 5/6 步的来源 case 沿用报告的成员/对象级归属，不把 case 自身对象当成成员。
 
 ### 6.5 原型截图
 

@@ -68,6 +68,11 @@ class AttributionJobObservation(IdentityModel):
     evidence_skips_truncated: int = 0
     object_level_attributed: int = 0
     object_level_skipped: int = 0
+    reports: int = 0
+    member_reports: int = 0
+    joint_cases: int = 0
+    multi_object_cases: int = 0
+    unattributed_cases: int = 0
 
 
 class AttributionJobView(IdentityModel):
@@ -283,6 +288,11 @@ class AttributionJobService:
             evidence_skips_truncated=int(terminal.result.get("evidenceSkipsTruncated", 0)),
             object_level_attributed=int(terminal.result.get("objectLevelAttributed", 0)),
             object_level_skipped=int(terminal.result.get("objectLevelSkipped", 0)),
+            reports=int(terminal.result.get("reports", 0)),
+            member_reports=int(terminal.result.get("memberReports", 0)),
+            joint_cases=int(terminal.result.get("jointCases", 0)),
+            multi_object_cases=int(terminal.result.get("multiObjectCases", 0)),
+            unattributed_cases=int(terminal.result.get("unattributedCases", 0)),
         )
 
     async def submit_scheduled(self, run_id: str) -> JobSubmission:
@@ -369,6 +379,11 @@ class AttributionJobService:
             "evidenceSkipsTruncated": summary.evidence_skips_truncated,
             "objectLevelAttributed": summary.object_level_attributed,
             "objectLevelSkipped": summary.object_level_skipped,
+            "reports": summary.reports,
+            "memberReports": summary.member_reports,
+            "jointCases": summary.joint_cases,
+            "multiObjectCases": summary.multi_object_cases,
+            "unattributedCases": summary.unattributed_cases,
         }
 
     async def history(self, run_id: str) -> AttributionJobList:
@@ -473,6 +488,11 @@ class AttributionJobService:
             evidence_skips_truncated=int(result.get("evidenceSkipsTruncated", 0)),
             object_level_attributed=int(result.get("objectLevelAttributed", 0)),
             object_level_skipped=int(result.get("objectLevelSkipped", 0)),
+            reports=int(result.get("reports", 0)),
+            member_reports=int(result.get("memberReports", 0)),
+            joint_cases=int(result.get("jointCases", 0)),
+            multi_object_cases=int(result.get("multiObjectCases", 0)),
+            unattributed_cases=int(result.get("unattributedCases", 0)),
         )
         return AttributionJobView(
             job_id=job.id,

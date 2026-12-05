@@ -192,6 +192,9 @@ const attributionStep = {
       reports: 2,
       memberReports: 2,
       multiMemberCases: 0,
+      jointCases: 0,
+      multiObjectCases: 0,
+      unattributedCases: 0,
     },
     rows: [
       {
@@ -203,6 +206,7 @@ const attributionStep = {
         memberId: "member-deep-research",
         memberName: "deep-research",
         objectLevel: false,
+        joint: false,
         description: "读取越界",
         source: "cached",
         confidence: 0.82,
@@ -216,6 +220,7 @@ const attributionStep = {
         memberId: "member-code-review",
         memberName: "code-review",
         objectLevel: false,
+        joint: false,
         description: "与所选对象无关",
         source: "fresh",
         confidence: null,
@@ -1104,6 +1109,9 @@ describe("evolution step content", () => {
           reports: 3,
           memberReports: 2,
           multiMemberCases: 0,
+          jointCases: 0,
+          multiObjectCases: 0,
+          unattributedCases: 0,
         },
         rows: [
           {
@@ -1124,6 +1132,7 @@ describe("evolution step content", () => {
             memberId: null,
             memberName: null,
             objectLevel: true,
+            joint: false,
             description: "外部对象发现型",
             source: "skipped" as const,
             confidence: null,
@@ -1209,6 +1218,9 @@ describe("evolution step content", () => {
           reports: 1,
           memberReports: 0,
           multiMemberCases: 0,
+          jointCases: 0,
+          multiObjectCases: 0,
+          unattributedCases: 0,
         },
         rows: [
           {
@@ -1222,6 +1234,7 @@ describe("evolution step content", () => {
             memberId: null,
             memberName: null,
             objectLevel: true,
+            joint: false,
             description: "对象级归因结论",
             source: "fresh" as const,
             confidence: 0.8,
@@ -1263,6 +1276,9 @@ describe("evolution step content", () => {
           reports: 3,
           memberReports: 3,
           multiMemberCases: 1,
+          jointCases: 0,
+          multiObjectCases: 0,
+          unattributedCases: 0,
         },
         rows: [
           { ...baseRow, attributionId: "attr-a" },
@@ -1534,5 +1550,113 @@ describe("evolution step content", () => {
     expect(wrapper.text()).toContain("任务完成率");
     expect(wrapper.text()).toContain("cd34ab12ef56");
     expect(wrapper.text()).toContain("错误");
+  });
+
+  it("renders one joint attribution row with per-object findings", () => {
+    const jointRun = {
+      ...run,
+      targets: [
+        { ...run.target },
+        { ...run.target, name: "code-review", subDir: "skills/code-review" },
+      ],
+    };
+    const jointStep: EvolutionStepAttribution = {
+      key: "attribution",
+      index: 3,
+      title: "对象归因",
+      status: "done",
+      clickable: true,
+      payload: {
+        summary: {
+          potential: 1,
+          reused: 0,
+          fresh: 1,
+          nonTarget: 0,
+          objectLevel: 0,
+          objectLevelAttributed: 0,
+          objectLevelSkipped: 0,
+          reports: 3,
+          memberReports: 2,
+          multiMemberCases: 1,
+          jointCases: 1,
+          multiObjectCases: 1,
+          unattributedCases: 0,
+        },
+        rows: [
+          {
+            badCaseId: "case-joint",
+            sessionId: "session-joint",
+            attributionId: "attr-joint",
+            excluded: false,
+            category: null,
+            conclusion: "attributed",
+            memberId: null,
+            memberName: null,
+            objectLevel: false,
+            joint: true,
+            targetScope: "joint",
+            outcome: "attributed",
+            caseSummary: "两个成员共同导致该 case",
+            description: "联合归因结论",
+            source: "fresh",
+            confidence: 0.8,
+            findings: [
+              {
+                memberId: "member-deep-research",
+                memberName: "deep-research",
+                objectType: "agent",
+                objectName: "deep-research",
+                objectVersion: "v1",
+                role: "primary",
+                conclusion: "attributed",
+                category: "prompt",
+                problem: "检索越界",
+                analysis: "索引未校验",
+                evidence: ["event:1"],
+                confidence: 0.8,
+                suggestionClues: [],
+                warnings: [],
+              },
+              {
+                memberId: "member-code-review",
+                memberName: "code-review",
+                objectType: "skill",
+                objectName: "code-review",
+                objectVersion: "v1",
+                role: "contributing",
+                conclusion: "attributed",
+                category: "error",
+                problem: "未拦截越界",
+                analysis: "缺少校验",
+                evidence: [],
+                confidence: 0.7,
+                suggestionClues: [],
+                warnings: [],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { initialData: { items: [] }, staleTime: Infinity } },
+    });
+    const wrapper = mount(StepAttribution, {
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+      props: { wid: "ws-test", step: jointStep, run: jointRun },
+    });
+
+    expect(wrapper.find("[data-testid='attribution-joint-chip']").text()).toContain(
+      "联合归因",
+    );
+    expect(wrapper.text()).toContain("联合归因");
+    expect(wrapper.text()).toContain("两个成员共同导致该 case");
+    expect(wrapper.find("[data-testid='attribution-joint-findings']").exists()).toBe(
+      true,
+    );
+    expect(wrapper.text()).toContain("主因");
+    expect(wrapper.text()).toContain("次因");
+    expect(wrapper.text()).toContain("deep-research");
+    expect(wrapper.text()).toContain("code-review");
   });
 });

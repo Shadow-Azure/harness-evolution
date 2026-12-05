@@ -140,12 +140,18 @@ async def test_repair_cleans_and_regenerates_object_report(tmp_path: Path) -> No
             for record in await AttributionRepository(database).list_run_attributions(RUN_ID)
             if record.bad_case_id == DISCOVERY_CASE_ID
         ]
-        assert {record.member_id for record in records} == {MEMBER_ONE_ID, MEMBER_TWO_ID}
-        # The legacy report is a legitimate member-one report and may be reused.
+        assert {record.member_id for record in records} == {
+            MEMBER_ONE_ID,
+            MEMBER_TWO_ID,
+            None,
+        }
+        # The legacy report is no longer part of the joint case; if the repair
+        # kept it, it must still be a legitimate member-one row.
         legacy = next(
-            record for record in records if record.probe_id == "probe-legacy-first-member"
+            (record for record in records if record.probe_id == "probe-legacy-first-member"),
+            None,
         )
-        assert legacy.member_id == MEMBER_ONE_ID
+        assert legacy is None or legacy.member_id == MEMBER_ONE_ID
 
         second = await service.repair(RUN_ID)
         assert second.matches == ()
