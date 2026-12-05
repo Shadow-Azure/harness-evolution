@@ -1555,6 +1555,13 @@
 .v2-page .td-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .v2-page .td-head h2 { font-size: 15px; margin: 0; }
 .v2-page .td-head .hint { font-size: 11px; color: var(--text-faint); }
+.v2-page .td-sep-badge { display: inline-flex; align-items: center; background: color-mix(in srgb, #b3453a 12%, transparent); color: #8c2f23; border: 1px solid #e8c2bb; border-radius: 999px; padding: 1px 8px; font-size: 10.5px; white-space: nowrap; }
+.v2-page .td-occ { color: #b3453a; font-weight: 700; font-size: 10.5px; }
+.v2-page .td-ver-row.is-others .ov-obj-name, .v2-page .td-ver-row.is-others .td-ver-others { color: var(--text-faint); }
+.v2-page .td-ver-row.is-others { opacity: .85; }
+.v2-page .td-ver-others { font-size: 12px; }
+.v2-page .wz-hint-sep { margin-top: 6px; background: #fff8e1; border: 1px solid #ecd9a0; color: #7a5b12; border-radius: 6px; padding: 6px 9px; font-size: 11.5px; }
+.v2-page .wz-hint-sep code { background: #f6ecd2; border-radius: 4px; padding: 0 4px; }
 .v2-page .td-toolbar { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 7px 12px; margin: 12px 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-panel); }
 .v2-page .td-toolbar .ov-filter-label { font-size: 10px; color: var(--text-faint); }
 .v2-page .td-toolbar .inp,
@@ -1602,6 +1609,7 @@
 .v2-page .td-limit-btns button.on { border-color: var(--blue); color: var(--blue); }
 .v2-page .td-ver-row { grid-template-columns: 140px minmax(0, 1fr) 172px; }
 .v2-page .td-ver-row .ov-obj-name { display: flex; align-items: baseline; gap: 6px; }
+.v2-page .td-ver-row { grid-template-columns: 240px minmax(0, 1fr) 130px; }
 .v2-page .td-ver-row.is-empty .ov-obj-name { opacity: .6; }
 .v2-page .td-src-dedup { color: var(--text-faint); font-size: 9.5px; }
 .v2-page .td-sec .ov-obj-row + .ov-obj-row { margin-top: 6px; }
@@ -5408,6 +5416,19 @@ const EV_TARGETS = {
         { kind: 'skill', objectName: 'deep-research', subDir: 'skills/deep-research' },
         { kind: 'skill', objectName: 'code-review', subDir: 'skills/code-review' },
       ] },
+    { id: 'g-report-writer', name: 'report-writer', kind: 'group', objectName: 'report-writer',
+      repoUrl: 'https://github.com/acme/skills.git', defaultRef: 'main',
+      tags: ['main'], separator: '$ARGUMENTS',
+      versions: [
+        { ref: 'digest:6d40e21a', commit: 'c9f7a1b', date: '2026-11-26', occ: 14, template: true },
+        { ref: 'digest:3ab17c04', commit: 'd2b8e90', date: '2026-11-25', occ: 2 },
+        { ref: 'digest:77c009d2', commit: 'e4f8a3c', date: '2026-11-24', occ: 1 },
+        { ref: 'digest:e0d941bb', commit: 'a5c2f08', date: '2026-11-23', occ: 1 },
+        { ref: 'digest:19f488ae', commit: 'b3d0c66', date: '2026-11-22', occ: 1 },
+      ],
+      validationProjectId: 'val-rw-2026q4', testProjectId: 'test-rw-2026q4',
+      primaryMetricKey: 'resolved_rate', attributionSkill: 'attribute-badcases', enabled: true,
+      members: [{ kind: 'skill', objectName: 'report-writer', subDir: 'skills/report-writer' }] },
     { id: 'g-agents', name: 'agents', kind: 'group', objectName: 'agents',
       repoUrl: 'git@github.com:acme/agents.git', defaultRef: 'v1.5.0',
       tags: ['v1.5.0', 'v1.4.3'],
@@ -6995,6 +7016,7 @@ function evRenderWizard() {
         </div>
         ${evWzSummary()}
         <div class="wz-note">版本可输入 tag、分支名或 commit id；下拉为该配置仓库的 tag 建议，全部成员共用这一个版本。启动前用 git 校验 ref 是否存在（原型用示例 ref 模拟）。只列出当前空间已启用的配置；点击 <button class="cfg-link" data-action="ev-wz-targets">配置页</button> 调整。</div>
+        ${evWzTarget() && evWzTarget().separator ? `<div class="wz-hint-sep">检测到成员 body 含分隔符 <code>${evEsc(evWzTarget().separator)}</code>：关联将启用<b>前缀指纹</b>（未知跨不限长，按块指纹匹配）。分隔符贴边（首/末行）时建议开启成员的名称匹配。</div>` : ''}
       </div>
       <div class="f-row"><div class="f-label">bad case 时间段 <span class="req">*</span></div>
         <div class="wz-range-row">
@@ -7786,13 +7808,23 @@ function v2TargetDetailData() {
   const from = td.from || V2.overview.from, to = td.to || V2.overview.to;
   const set = v2TargetSet(t, from, to);
   const versions = v2TargetVersions(t);
-  const list = versions.map((v, i) => ({ v, rows: set.rows.filter(r => v2Hash(r.c.id + v.ref) % (i + 1) === 0) }));
+  const occMode = versions.some(v => typeof v.occ === 'number');
+  const totalOcc = versions.reduce((s, v) => s + (v.occ || 1), 0);
+  const occBounds = [];
+  let occAcc = 0;
+  versions.forEach(v => { occAcc += (v.occ || 1); occBounds.push(occAcc); });
+  const list = versions.map((v, i) => ({
+    v,
+    rows: occMode
+      ? set.rows.filter((r, idx) => { const slot = idx % totalOcc; return slot >= (i === 0 ? 0 : occBounds[i - 1]) && slot < occBounds[i]; })
+      : set.rows.filter(r => v2Hash(r.c.id + v.ref) % (i + 1) === 0),
+  }));
   const sel = td.versions;
   const limit = td.limit === 'all' ? list.length : Number(td.limit) || 5;
   const scope = sel.size ? list.filter(b => sel.has(b.v.ref)) : list.slice(0, limit);
   const scopeRows = scope.flatMap(b => b.rows);
   return {
-    td, targets, t, set, versions, list, scope, scopeRows, sel, from, to,
+    td, targets, t, set, versions, list, scope, scopeRows, sel, from, to, occMode,
     stats: {
       sessions: set.assoc,
       potential: scopeRows.length,
@@ -7811,11 +7843,33 @@ function v2TargetDetailCard() {
     </div>`;
   }
   const scopeCounts = v2TargetStatusCounts(d.scopeRows);
+  const multiBlocks = d.occMode ? d.scope.filter(b => (b.v.occ || 0) > 1).sort((a, b) => (b.v.occ || 0) - (a.v.occ || 0)) : [];
+  const singleBlocks = d.occMode ? d.scope.filter(b => !(b.v.occ > 1)) : [];
+  const othersRows = singleBlocks.flatMap(b => b.rows);
+  const ocOthers = v2TargetStatusCounts(othersRows);
   const verMenu = d.versions.map(v => `<label><input type="checkbox" value="${v.ref}" ${td.versions.has(v.ref) ? 'checked' : ''} data-v2-td-version><span class="mono">${v.ref}</span><span class="mono faint">${v.commit}</span></label>`).join('');
   const limitBtns = [5, 10, 20].map(n => `<button class="${td.limit === n ? 'on' : ''}" data-v2-td-limit="${n}">${n}</button>`).join('') + `<button class="${td.limit === 'all' ? 'on' : ''}" data-v2-td-limit="all">全部</button>`;
   const summary = td.versions.size ? `已选 ${td.versions.size} 个版本` : (td.limit === 'all' ? '全部版本' : `最近 ${td.limit} 个版本`);
-  const maxVer = Math.max(1, ...d.scope.map(b => b.rows.length));
-  const verRows = d.scope.map(b => {
+  const maxVer = Math.max(1, ...d.scope.map(b => b.rows.length), othersRows.length);
+  const renderVerRow = (b, others) => {
+    const c = v2TargetStatusCounts(b.rows), total = b.rows.length || 1;
+    const occ = b.v.occ || 0;
+    const label = others
+      ? `<span class="td-ver-others">其他 · ${singleBlocks.length} 个单次版本（已收拢）</span>`
+      : `<span class="ov-obj-name"><span class="mono">${v2Esc(b.v.ref)}</span> <span class="mono faint">${v2Esc(b.v.commit)}</span>${occ > 1 ? ` <span class="td-occ">×${occ}</span>` : ''}${b.v.template ? ' <span class="td-sep-badge" title="前缀指纹对齐成功的事件归一于此模板指纹">模板</span>' : ''}</span>`;
+    const num = `<span class="ov-obj-num"><b>${b.rows.length}</b> · 是 ${c.isTarget} / 非 ${c.notTarget} / 未 ${c.unanalyzed}</span>`;
+    return `<div class="ov-obj-row tg-source-obj td-ver-row ${others ? 'is-others' : ''}" title="${v2Esc(b.v.ref || '其他单次版本')} · 出现 ${occ || 1} 次 · 潜在 bad case ${b.rows.length}">
+      <span class="ov-obj-name">${label}</span>
+      <span class="ov-obj-bar"><span class="tg-source-fill" style="width:${b.rows.length / maxVer * 100}%"><span class="tg-r-is" style="width:${c.isTarget / total * 100}%"></span><span class="tg-r-not" style="width:${c.notTarget / total * 100}%"></span><span class="tg-r-un" style="width:${c.unanalyzed / total * 100}%"></span></span></span>
+      ${num}
+    </div>`;
+  };
+  const verRows = d.occMode
+    ? [
+        ...multiBlocks.map(b => renderVerRow(b, false)),
+        ...(singleBlocks.length ? [renderVerRow({ v: { ref: `其他 · ${singleBlocks.length} 个单次版本` }, rows: othersRows }, true)] : []),
+      ].join('')
+    : d.scope.map(b => {
     const c = v2TargetStatusCounts(b.rows), total = b.rows.length || 1;
     const empty = !b.rows.length;
     const num = empty
@@ -7851,6 +7905,7 @@ function v2TargetDetailCard() {
     <div class="td-toolbar">
       <div class="ov-filter-group"><span class="ov-filter-label">进化对象</span>
         <span class="td-ctl"><select class="inp" data-v2-td-target>${d.targets.map(t => `<option value="${t.id}" ${t.id === td.targetId ? 'selected' : ''}>${v2Esc(evGroupName(t))}（${evGroupMembers(t).length} 个对象）</option>`).join('')}</select></span>
+        ${d.t.separator ? `<span class="td-sep-badge" title="该对象 body 含已配置分隔符，启用前缀指纹关联（未知跨不限长）">分隔符 ${v2Esc(d.t.separator)}</span>` : ''}
       </div>
       <span class="ov-filter-sep"></span>
       <div class="ov-filter-group"><span class="ov-filter-label">版本</span>
@@ -7892,7 +7947,7 @@ function v2TargetDetailCard() {
         ${srcRows || '<div class="waiting">当前条件下没有潜在 bad case</div>'}
       </section>
     </div>
-    <div class="td-footnote">共 ${d.versions.length} 个版本 · ${scopeText}${canExpand ? ` · <button data-v2-td-limit="${nextLimit}">${nextLimit === 'all' ? '查看全部' : `展开到 ${nextLimit}`}</button>` : ''}</div>
+    <div class="td-footnote">共 ${d.versions.length} 个版本${d.occMode && singleBlocks.length ? `（含 ${singleBlocks.length} 个单次版本，已收拢）` : ''} · ${scopeText}${canExpand ? ` · <button data-v2-td-limit="${nextLimit}">${nextLimit === 'all' ? '查看全部' : `展开到 ${nextLimit}`}</button>` : ''}</div>
   </div>`;
 }
 
