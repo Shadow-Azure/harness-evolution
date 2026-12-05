@@ -9,7 +9,7 @@ milestone: bugfix
 depends:
   - bugfix-107
 priority: P2
-status: ready
+status: done
 scope:
   - apps/api/**
   - apps/web/**
