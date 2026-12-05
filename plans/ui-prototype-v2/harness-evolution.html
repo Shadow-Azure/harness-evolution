@@ -844,7 +844,6 @@
 .evo-app .member-group-head .hint { color: var(--text-faint); }
 .evo-app .scope-note { margin: 2px 0 7px; padding: 5px 8px; border-left: 2px solid color-mix(in srgb, var(--blue) 45%, transparent); background: color-mix(in srgb, var(--blue) 4%, transparent); color: var(--text-dim); font-size: 11.5px; }
 .evo-app .v2-badge.member-report { margin-left: 6px; background: color-mix(in srgb, var(--purple) 10%, transparent); color: var(--purple); }
-.evo-app .multi-report-row > td { border-top-style: dashed; }
 .evo-app .cluster-body { border-top: 1px solid var(--border); padding: 14px 16px; display: none; }
 .evo-app .cluster.open .cluster-body { display: block; }
 .evo-app .cb-sec { margin-bottom: 14px; }
@@ -1904,8 +1903,35 @@
   .af-report-feedback .cell-sub { display:block; font-size:11px; color:var(--text-dim); }
   .af-review-bar { justify-content:space-between; padding:10px 12px; border:1px solid var(--border); background:var(--bg-panel); border-radius:8px; margin:10px 0; }
   .af-review-actions, .af-review-status { white-space:nowrap; }
-  .af-table { overflow-x:auto; }
-  .af-table .rep th { white-space:nowrap; }
+  /* 第 4 步归因结果：按 case 分组的「元信息行 + 全宽描述」列表。
+     描述不再挤在 9 列表格的一列里，长文本按 2 行截断并可原位展开。 */
+  .af-results { border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--bg-card); }
+  .af-case + .af-case { border-top:1px solid var(--border); }
+  .af-case-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 12px 7px; background:color-mix(in srgb, var(--bg-panel) 65%, transparent); border-bottom:1px solid color-mix(in srgb, var(--border) 75%, transparent); }
+  .af-case-eyebrow { color:var(--text-faint); font-size:10px; font-weight:600; letter-spacing:.02em; }
+  .af-case-head .idlink { font-family:var(--mono); font-size:11.5px; font-weight:600; }
+  .af-case-object { color:var(--text-faint); font-size:10.5px; }
+  .af-case-inline { display:inline-flex; align-items:center; gap:6px; min-width:0; }
+  .af-case-inline .idlink { font-family:var(--mono); font-size:11.5px; font-weight:600; }
+  .af-case-head .v2-badge { margin-left:0; }
+  .af-report { padding:9px 12px 10px; }
+  .af-report + .af-report { border-top:1px dashed var(--border); }
+  .af-report-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; }
+  .af-member { display:inline-flex; align-items:center; gap:5px; min-width:0; color:var(--text); font-size:11.5px; font-weight:600; }
+  .af-member .member-chip { margin:0; }
+  .af-member .chip { margin:0; }
+  .af-report-id { font-family:var(--mono); font-size:10.5px; white-space:nowrap; }
+  .af-fact { color:var(--text-faint); font-size:10.5px; white-space:nowrap; }
+  .af-fact b { margin-right:2px; color:var(--text-dim); font-weight:500; }
+  .af-feedback { margin-left:auto; display:flex; align-items:center; gap:6px; }
+  .af-desc { display:flex; align-items:flex-end; gap:6px; margin:5px 0 0; color:var(--text-dim); font-size:11.5px; line-height:1.6; }
+  .af-desc-text { flex:1; min-width:0; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+  .af-desc.is-expanded .af-desc-text { display:block; overflow:visible; }
+  .af-desc-toggle { flex-shrink:0; margin:1px 0 0; padding:0; border:0; background:none; color:var(--blue); font:inherit; font-size:10.5px; cursor:pointer; white-space:nowrap; }
+  .af-desc-toggle:hover { text-decoration:underline; }
+  .af-empty { padding:22px 16px; text-align:center; color:var(--text-faint); font-size:11.5px; }
+  .af-case.is-failed .af-case-head { background:color-mix(in srgb, var(--red) 4%, var(--bg-panel)); }
+  .af-failure-details { margin:6px 0 0; }
   .af-link { border:0; background:none; font:inherit; font-size:11.5px; cursor:pointer; color:var(--blue); }
   .evo-app dialog.af-drawer { position:fixed; inset:0 0 0 auto; margin:0; padding:0; width:min(416px,100%); height:100dvh; max-height:100dvh; max-width:100%; border:0; border-left:1px solid var(--border); border-radius:12px 0 0 12px; color:var(--text); }
   .evo-app dialog.af-drawer[open] { display:flex; flex-direction:column; }
@@ -6335,18 +6361,25 @@ function evStepPotential(run) {
   </div>`;
 }
 
-function evCaseFailureRow(run, row) {
+/* 描述默认两行，溢出时由 evInitDescToggles 显示展开按钮。 */
+function evDescBlock(text, caseId) {
+  const full = text || '—';
+  return `<p class="af-desc" data-af-desc="${evEsc(caseId)}"><span class="af-desc-text">${evEsc(full)}</span><button type="button" class="af-desc-toggle" data-action="ev-desc-toggle" aria-expanded="false" hidden>展开全文</button></p>`;
+}
+function evCaseFailureBlock(run, row) {
   const f = row.failure;
   const member = f.member ? evRunMembers(run).find(item => item.name === f.member) || null : null;
   const started = evEsc(f.startedAt || '—');
   const finished = evEsc(f.finishedAt || '—');
   const duration = f.durationMs ? `${(f.durationMs / 1000).toFixed(1)}s` : '—';
-  return `<tr class="attr-failure-row" data-ev-attribution-failure="${evEsc(row.c.id)}">
-    <td class="mono attr-source">${evCaseLink(row.c)}<span class="cell-sub">case 对象：${evEsc(row.c.objectName)}</span></td>
-    <td class="evo-member">${evAttributionChip(member)}<span class="cell-sub">归因成员</span></td>
-    <td class="mono">—</td>
-    <td><span class="v2-badge failed">归因失败</span></td>
-    <td class="attr-failure-cell"><details class="attr-failure" open data-ev-failure-details data-case="${evEsc(row.c.id)}">
+  return `<div class="af-report" data-ev-attribution-failure="${evEsc(row.c.id)}">
+    <div class="af-report-head">
+      <span class="af-member">归因成员 ${evAttributionChip(member)}</span>
+      <span class="af-fact"><b>来源</b> 失败</span>
+      <span class="af-fact"><b>本次聚类</b> 不进入聚类</span>
+      <span class="af-feedback"><button class="btn sm" data-action="ev-retry-attribution" data-id="${run.id}" title="只补失败 case，成功报告不重跑">重试</button></span>
+    </div>
+    <details class="attr-failure af-failure-details" open data-ev-failure-details data-case="${evEsc(row.c.id)}">
       <summary><span>${evEsc(evFailureReasonCopy(f.reason))}</span><span class="caret">▾</span></summary>
       <div class="attr-failure-detail">
         <div><b>成员</b><span class="v">${member ? `${member.kind}:${evEsc(member.name)}` : '对象级'}</span></div>
@@ -6357,12 +6390,35 @@ function evCaseFailureRow(run, row) {
         <div><b>Job</b><span class="v"><code>${evEsc(f.jobId)}</code></span></div>
         <div class="sanitized">只展示脱敏摘要，不含原始异常堆栈 / Prompt / Session 正文。</div>
       </div>
-    </details></td>
-    <td><span class="v2-badge failed">失败</span></td>
-    <td class="mono">—</td>
-    <td><span class="af-hint">不进入聚类</span></td>
-    <td><button class="btn sm" data-action="ev-retry-attribution" data-id="${run.id}" title="只补失败 case，成功报告不重跑">重试</button></td>
-  </tr>`;
+    </details>
+  </div>`;
+}
+function evReportBlock(run, row, report, showCase) {
+  const category = report ? (report.conclusion === 'not-object' ? '非该对象问题' : report.category || '非该对象问题') : null;
+  const member = report && report.member ? evRunMembers(run).find(item => item.name === report.member) || null : null;
+  const targetChip = report ? evAttributionChip(member) : evAttributionChip(row.objectLevel ? null : evReportMember(run, row));
+  const source = report ? (report.objectLevel ? '对象级' : report.cached ? '缓存' : '重算') : '跳过';
+  const confidence = report ? `${(report.confidence * 100).toFixed(0)}%` : '—';
+  const membership = report ? afMembership(run, row, report) : `<span class="af-hint">${row.objectLevel ? '对象级 · 未归因' : '无报告'}</span>`;
+  const reportId = report
+    ? `<a class="idlink" href="${caseDeepLink(row.c.id, 'attr', report.id)}" target="_blank" rel="noopener" title="打开这份归因报告">${evEsc(report.id)}</a>`
+    : '<span class="af-hint">—</span>';
+  const caseInline = showCase
+    ? `<span class="af-case-inline">${evCaseLink(row.c, 'desc')}<span class="af-case-object">case 对象：${evEsc(row.c.objectName)}</span></span>`
+    : '';
+  return `<div class="af-report">
+    <div class="af-report-head">
+      ${caseInline}
+      <span class="af-member">归因成员 ${targetChip}</span>
+      <span class="af-report-id">${reportId}</span>
+      ${report ? evTypeChip(category) : row.objectLevel ? '<span class="chip kind muted">对象级 · 未归因</span>' : '<span class="af-hint">—</span>'}
+      <span class="af-fact"><b>来源</b> ${source}</span>
+      <span class="af-fact"><b>置信度</b> ${confidence}</span>
+      <span class="af-fact"><b>本次聚类</b> ${membership}</span>
+      <span class="af-feedback">${report ? afVoteButtons(row.c, report, run) : '<span class="af-hint">—</span>'}</span>
+    </div>
+    ${evDescBlock(report ? report.reason : row.c.detail, row.c.id)}
+  </div>`;
 }
 /* 归因部分失败横幅：明确“已保留其他报告并继续”，不是 blocked。 */
 function evAttributionFailureBanner(run) {
@@ -6382,31 +6438,43 @@ function evStepAttr(run) {
   const memberCopy = members.length > 1
     ? `本 run 含 ${members.length} 个成员：${members.map(member => evMemberChip(member)).join(' ')}`
     : evEsc(run.target.name);
-  const reportRows = [];
+  const caseGroups = [];
+  const byCase = new Map();
   for (const row of m.potentialRows) {
-    if (row.failure) continue;
+    let group = byCase.get(row.c.id);
+    if (!group) {
+      group = { c: row.c, entries: [], failure: null };
+      byCase.set(row.c.id, group);
+      caseGroups.push(group);
+    }
+    if (row.failure) { group.failure = row; continue; }
     const reports = row.reports || (row.report ? [row.report] : []);
-    if (!reports.length) reportRows.push({ row, report: null, first: true, span: 1 });
-    else reports.forEach((report, index) => reportRows.push({ row, report, first: index === 0, span: reports.length }));
+    if (!reports.length) group.entries.push({ row, report: null });
+    else reports.forEach(report => group.entries.push({ row, report }));
   }
-  const rows = reportRows.map(({ row: r, report, first, span }) => {
-    const category = report ? (report.conclusion === 'not-object' ? '非该对象问题' : report.category) : '非该对象问题';
-    const member = report && report.member ? members.find(item => item.name === report.member) || null : null;
-    const targetChip = report ? evAttributionChip(member) : evAttributionChip(r.objectLevel ? null : evReportMember(run, r));
-    const sourceCell = first
-      ? `<td rowspan="${span}" class="mono attr-source">${evCaseLink(r.c)}<span class="cell-sub">case 对象：${evEsc(r.c.objectName)}</span>${span > 1 ? `<span class="v2-badge member-report">${span} 份成员报告</span>` : ''}</td>`
+  const reportRows = caseGroups.flatMap(group => group.entries);
+  const groupsHtml = caseGroups.map(group => {
+    const reportCount = group.entries.filter(entry => entry.report).length;
+    const grouped = group.entries.length > 1 || Boolean(group.failure);
+    const badges = [
+      reportCount > 1 ? `<span class="v2-badge member-report">${reportCount} 份成员报告</span>` : '',
+      group.failure ? '<span class="v2-badge failed">归因失败</span>' : '',
+    ].join('');
+    const head = grouped
+      ? `<header class="af-case-head">
+        <span class="af-case-eyebrow">来源 bad case</span>
+        ${evCaseLink(group.c, 'desc')}
+        <span class="af-case-object">case 对象：${evEsc(group.c.objectName)}</span>
+        ${badges}
+      </header>`
       : '';
-    return `<tr class="${span > 1 ? 'multi-report-row' : ''}">
-      ${sourceCell}
-      <td class="evo-member">${targetChip}<span class="cell-sub">${report ? (report.objectLevel ? '对象级结论' : `归属 ${evEsc(report.member)}`) : '无报告'}</span></td>
-      <td class="mono attr-report">${report ? `<a class="idlink" href="${caseDeepLink(r.c.id, 'attr', report.id)}" target="_blank" rel="noopener" title="打开这份归因报告">${evEsc(report.id)}</a>` : '—'}</td>
-      <td>${report ? evTypeChip(category) : (r.objectLevel ? '<span class="chip kind muted">对象级 · 未归因</span>' : '—')}</td>
-      <td class="attr-desc"><span title="${evEsc(report ? report.reason : r.c.detail)}">${evEsc(report ? report.reason : r.c.detail)}</span></td>
-      <td>${report ? (report.objectLevel ? '<span class="v2-badge warn">对象级</span>' : (report.cached ? '<span class="v2-badge">缓存</span>' : '<span class="v2-badge">重算</span>')) : '<span class="v2-badge warn">跳过</span>'}</td>
-      <td class="mono">${report ? (report.confidence * 100).toFixed(0) + '%' : '—'}</td>
-      <td class="af-review-status">${report ? afMembership(run, r, report) : '<span class="af-hint">无报告</span>'}</td>
-      <td>${report ? afVoteButtons(r.c, report, run) : '—'}</td>
-    </tr>`;
+    return `<section class="af-case${group.failure ? ' is-failed' : ''}" data-af-case="${evEsc(group.c.id)}">
+      ${head}
+      ${[
+        group.failure ? evCaseFailureBlock(run, group.failure) : '',
+        ...group.entries.map(entry => evReportBlock(run, entry.row, entry.report, !grouped)),
+      ].join('')}
+    </section>`;
   }).join('');
   const attributedReports = m.attributedReports || [];
   const objectReports = m.potentialRows.flatMap(row => row.reports || []).filter(report => report.objectLevel);
@@ -6426,8 +6494,8 @@ function evStepAttr(run) {
     ${evAttributionFailureBanner(run)}
     ${evAttributionSummary(run)}
     ${afReviewBar(run)}
-    <div class="af-table"><table class="rep"><thead><tr><th>来源 bad case</th><th>进化对象 · 归因成员</th><th>归因报告 ID</th><th>分类</th><th>问题现象/描述</th><th>结果来源</th><th>置信度</th><th>本次聚类</th><th>我的反馈</th></tr></thead><tbody>${failures.map(row => evCaseFailureRow(run, row)).join('')}${rows || (failures.length ? '' : '<tr><td colspan="9" class="waiting">没有需要归因的潜在 bad case</td></tr>')}</tbody></table></div>
-    <p class="v2-note" style="margin-top:9px">每个成员独立评估并各产出一份报告：一个 bad case 可由多个成员共同贡献证据，因此同一 case 可以有多行报告；每份报告带自己的成员、分类与结论，并分别进入对应成员的聚类。对象级报告只在无法归属任何成员时出现，不借用首成员。归因失败的 case 保留独立失败行与原因，不写伪造报告、不进入聚类，也不会阻塞整批运行。本次使用 ${evEsc(evRunSkill(run))}；缓存按（case, 成员, 版本）复用。</p>
+    <div class="af-results">${groupsHtml || '<div class="af-empty">没有需要归因的潜在 bad case</div>'}</div>
+    <p class="v2-note" style="margin-top:9px">每个成员独立评估并各产出一份报告：一个 bad case 可由多个成员共同贡献证据，因此同一 case 可以有多份报告；同一 case 的报告归入同一组，组内才用虚线分隔，组间用实线分隔。每份报告带自己的成员、分类与结论，并分别进入对应成员的聚类。对象级报告只在无法归属任何成员时出现，不借用首成员。描述默认收起为两行，可原位展开全文。归因失败的 case 保留独立失败行与原因，不写伪造报告、不进入聚类，也不会阻塞整批运行。本次使用 ${evEsc(evRunSkill(run))}；缓存按（case, 成员, 版本）复用。</p>
   </div>`;
 }
 
@@ -6837,6 +6905,16 @@ function evRenderDetail(id) {
     </div>
     ${tab === 'logs' ? evLogPanel(run) : evDetailSteps(run, sel)}
   </div>`;
+  evInitDescToggles();
+}
+/* 描述两行截断只在真的溢出时显示展开入口；布局完成后按实际高度判断。 */
+function evInitDescToggles() {
+  for (const desc of evApp.querySelectorAll('.af-desc')) {
+    const text = desc.querySelector('.af-desc-text');
+    const button = desc.querySelector('.af-desc-toggle');
+    if (!text || !button) continue;
+    button.hidden = text.scrollHeight <= text.clientHeight + 1;
+  }
 }
 
 function evRenderTargets() {
@@ -7309,6 +7387,13 @@ document.addEventListener('click', async e => {
   else if (a === 'ev-toggle-cluster') { const k = el.dataset.key; EV_STATE.expanded.has(k) ? EV_STATE.expanded.delete(k) : EV_STATE.expanded.add(k); evRoute(); }
   else if (a === 'ev-toggle-commit') { const k = el.dataset.key; EV_STATE.commitOpen.has(k) ? EV_STATE.commitOpen.delete(k) : EV_STATE.commitOpen.add(k); evRoute(); }
   else if (a === 'ev-sel-step') { EV_STATE.detailTab = 'steps'; EV_STATE.selStep = +el.dataset.step; evRoute(); }
+  else if (a === 'ev-desc-toggle') {
+    const desc = el.closest('.af-desc');
+    if (!desc) return;
+    const expanded = desc.classList.toggle('is-expanded');
+    el.setAttribute('aria-expanded', String(expanded));
+    el.textContent = expanded ? '收起' : '展开全文';
+  }
   else if (a === 'ev-detail-tab') { EV_STATE.detailTab = el.dataset.tab === 'logs' ? 'logs' : 'steps'; evRoute(); }
   else if (a === 'ev-log-level') { EV_STATE.logLevel = el.dataset.level || 'all'; evRoute(); }
   else if (a === 'ev-log-refresh') { evRoute(); }
