@@ -19,6 +19,7 @@ scope:
   - apps/api/app/config.py
   - apps/api/app/db/**
   - apps/api/app/main.py
+  - apps/api/pyproject.toml
   - apps/api/app/service/acquisition/**
   - apps/api/app/service/evolution/**
   - apps/api/app/service/overview/**
