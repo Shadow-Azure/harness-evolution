@@ -59,6 +59,14 @@ from app.service.evolution.attribution_executor import (
     AttributionExecutorTarget,
     resolve_attribution_executor,
 )
+from app.service.evolution.attribution_failure import (
+    FAILURE_CASE_LIMIT,
+    AttributionCaseFailure,
+    AttributionCaseFailureView,
+    AttributionFailureReason,
+    bounded_failure_views,
+    failure_from_exception,
+)
 from app.service.evolution.attribution_inputs import disk_id
 from app.service.evolution.candidate_policy import CandidatePolicy, policy_version
 from app.service.evolution.control import PauseAtCheckpoint
@@ -69,6 +77,7 @@ from app.service.evolution.potential import (
     PotentialCase,
 )
 from app.service.evolution.target_content import GitDefinitionRef, resolve_legacy_target_version
+from app.third_party_api.ai_agent.contracts import AgentProviderError
 from app.utils.ids import new_id
 from app.utils.redaction import sanitize_message
 from app.utils.time import now_shanghai
@@ -138,11 +147,20 @@ class AttributionEvidenceUnavailable(Exception):
         super().__init__(f"{self.reason}: {self.detail}" if self.detail else self.reason)
 
 
+class AttributionReportInvalid(ValueError):
+    """One case produced a report that violates the persisted report contract.
+
+    Report construction and validation belong to the case, not the run: a bad
+    emission from one executor attempt becomes a ``report_invalid`` failure
+    annotation while sibling cases, and the batch itself, keep going.
+    """
+
+
 @dataclass(frozen=True, slots=True)
 class _CaseOutcome:
     """One per-case result consumed by the runner's aggregate counters."""
 
-    source: Literal["created", "reused", "evidence_skipped"]
+    source: Literal["created", "reused", "evidence_skipped", "failed"]
     non_target: bool = False
     object_level: bool = False
     latency_ms: float = 0.0
@@ -150,6 +168,7 @@ class _CaseOutcome:
     evidence_covered: bool = False
     token_count: int = 0
     skipped: AttributionSkippedCase | None = None
+    failure: AttributionCaseFailure | None = None
 
 
 class AttributionEngine(Protocol):
@@ -760,6 +779,9 @@ class AttributionRunSummary:
     reports: int = 0
     member_reports: int = 0
     multi_member_cases: int = 0
+    failures: tuple[AttributionCaseFailure, ...] = ()
+    failure_reasons: Mapping[str, int] = field(default_factory=dict)
+    failures_truncated: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -784,6 +806,9 @@ class AttributionRunProgress:
     evidence_skips_truncated: int = 0
     object_level_attributed: int = 0
     object_level_skipped: int = 0
+    failed_cases: tuple[AttributionCaseFailureView, ...] = ()
+    failure_reasons: Mapping[str, int] = field(default_factory=dict)
+    failed_cases_truncated: int = 0
 
 
 AttributionProgressCallback = Callable[[AttributionRunProgress], Awaitable[None]]
@@ -1408,6 +1433,64 @@ class AttributionRunner:
             else self._prepare_input
         )
 
+        def case_failure(
+            candidate: PotentialCase,
+            item: AttributionInput,
+            exc: BaseException,
+            *,
+            reason: AttributionFailureReason,
+            started: float,
+            started_at: datetime,
+        ) -> _CaseOutcome:
+            """Record one member-level failure or keep the object-level skip."""
+            finished_at = self._now()
+            latency_ms = (perf_counter() - started) * 1000
+            detail = sanitize_message(f"{type(exc).__name__}: {exc}", limit=200)
+            if item.scope == "object":
+                logger.warning(
+                    "object-level attribution failed; recording an explicit skip",
+                    extra={
+                        "event": "attribution.object_level_failed",
+                        "run_id": run.id,
+                        "bad_case_id": candidate.bad_case_id,
+                        "reason": reason,
+                    },
+                )
+                return _CaseOutcome(
+                    source="evidence_skipped",
+                    object_level=True,
+                    latency_ms=latency_ms,
+                    skipped=AttributionSkippedCase(
+                        candidate.bad_case_id,
+                        OBJECT_LEVEL_ATTRIBUTION_FAILED,
+                        detail,
+                    ),
+                )
+            logger.warning(
+                "member-level attribution failed; recording a durable case failure",
+                extra={
+                    "event": "attribution.case_failed",
+                    "run_id": run.id,
+                    "bad_case_id": candidate.bad_case_id,
+                    "member_id": item.member_id,
+                    "reason": reason,
+                },
+            )
+            return _CaseOutcome(
+                source="failed",
+                latency_ms=latency_ms,
+                failure=failure_from_exception(
+                    bad_case_id=candidate.bad_case_id,
+                    exc=exc,
+                    reason=reason,
+                    started_at=started_at,
+                    finished_at=finished_at,
+                    duration_ms=int(latency_ms),
+                    member_id=item.member_id,
+                    object_name=item.probe_object or None,
+                ),
+            )
+
         async def attribute_one(
             candidate: PotentialCase,
             owner: AttributionTarget | None,
@@ -1418,51 +1501,71 @@ class AttributionRunner:
                 if before_case is not None:
                     await before_case()
                 started = perf_counter()
-                try:
-                    now = self._now()
-                    if (
-                        prepare_input is not None
-                        and item.attribution_skill_executor_type == "local_agent"
-                    ):
-                        try:
-                            item = await prepare_input(item)
-                        except AttributionEvidenceUnavailable as exc:
-                            logger.warning(
-                                "skipping attribution case whose evidence is unavailable",
-                                extra={
-                                    "event": "attribution.evidence_skip",
-                                    "run_id": run.id,
-                                    "bad_case_id": candidate.bad_case_id,
-                                    "reason": exc.reason,
-                                },
-                            )
-                            return _CaseOutcome(
-                                source="evidence_skipped",
-                                object_level=object_level,
-                                latency_ms=(perf_counter() - started) * 1000,
-                                skipped=AttributionSkippedCase(
-                                    candidate.bad_case_id,
-                                    exc.reason,
-                                    exc.detail,
-                                ),
-                            )
-                    if cache_enabled:
-                        cached = await self._store.get_probe_by_cache_key(item.cache_key)
-                        if cached is not None:
-                            await self._store.reuse_probe_and_link(
-                                cached.probe_id,
-                                run.id,
+                started_at = self._now()
+                now = self._now()
+                if (
+                    prepare_input is not None
+                    and item.attribution_skill_executor_type == "local_agent"
+                ):
+                    try:
+                        item = await prepare_input(item)
+                    except AttributionEvidenceUnavailable as exc:
+                        logger.warning(
+                            "skipping attribution case whose evidence is unavailable",
+                            extra={
+                                "event": "attribution.evidence_skip",
+                                "run_id": run.id,
+                                "bad_case_id": candidate.bad_case_id,
+                                "reason": exc.reason,
+                            },
+                        )
+                        return _CaseOutcome(
+                            source="evidence_skipped",
+                            object_level=object_level,
+                            latency_ms=(perf_counter() - started) * 1000,
+                            skipped=AttributionSkippedCase(
                                 candidate.bad_case_id,
-                                now,
-                                member_id=item.member_id,
-                            )
-                            return _CaseOutcome(
-                                source="reused",
-                                object_level=object_level,
-                                non_target=cached.conclusion == "non_target",
-                                latency_ms=(perf_counter() - started) * 1000,
-                                evidence_covered=True,
-                            )
+                                exc.reason,
+                                exc.detail,
+                            ),
+                        )
+                    except PauseAtCheckpoint:
+                        raise
+                    except (ConfigError, RunBlocked):
+                        # Frozen Skill/target-definition and engine identity checks
+                        # are run-level fatal; they must never become case failures.
+                        raise
+                    except Exception as exc:
+                        # An unexpected per-case evidence read is durable but local:
+                        # sibling reports and the batch continue.
+                        return case_failure(
+                            candidate,
+                            item,
+                            exc,
+                            reason="evidence_unavailable",
+                            started=started,
+                            started_at=started_at,
+                        )
+                # Cache reads and report writes are run-level infrastructure. A
+                # failure there propagates to the batch loop and blocks the run.
+                if cache_enabled:
+                    cached = await self._store.get_probe_by_cache_key(item.cache_key)
+                    if cached is not None:
+                        await self._store.reuse_probe_and_link(
+                            cached.probe_id,
+                            run.id,
+                            candidate.bad_case_id,
+                            now,
+                            member_id=item.member_id,
+                        )
+                        return _CaseOutcome(
+                            source="reused",
+                            object_level=object_level,
+                            non_target=cached.conclusion == "non_target",
+                            latency_ms=(perf_counter() - started) * 1000,
+                            evidence_covered=True,
+                        )
+                try:
                     result = await engine.attribute(item)
                     now = self._now()
                     manifest = item.execution_manifest
@@ -1476,121 +1579,144 @@ class AttributionRunner:
                         object_version=probe.object_version,
                         scope=probe.scope,
                     ).model_copy(update={"output_id": output_id})
-                    await self._store.write_probe_and_link(
-                        ProbeWrite(
-                            probe_id=output_id,
-                            feedback_provenance={
-                                "trigger": item.batch_trigger,
-                                "batchId": item.run_id,
-                                "inputHash": item.local_input_hash,
-                                "inputArchive": (
-                                    f"attribute_input/batches/{disk_id(item.run_id)}/"
-                                    f"{disk_id(item.bad_case_id)}"
-                                    + (
-                                        f"/reports/{disk_id(item.report_key)}"
-                                        if item.report_key
-                                        else ""
-                                    )
-                                    + "/manifest.json"
-                                )
-                                if item.local_input_hash
-                                else None,
-                                "promptHash": (
-                                    item.attribution_skill_content.get("files") or {}
-                                ).get("SKILL.md"),
-                                "skillArchive": (
-                                    "attribute_skill/snapshots/"
-                                    f"{item.attribution_skill_content_hash}/skill/SKILL.md"
-                                )
-                                if item.attribution_skill_executor_type == "local_agent"
-                                else None,
-                                "objectTriggerAt": item.object_trigger_at.isoformat()
-                                if item.object_trigger_at
-                                else None,
-                                "caseTriggerAt": item.case_trigger_at.isoformat()
-                                if item.case_trigger_at
-                                else None,
-                                "orderState": item.order_state,
-                            },
-                            workspace_id=run.workspace_id,
-                            session_id=candidate.session_id,
-                            bad_case_id=candidate.bad_case_id,
-                            probe_type=probe.probe_type,
-                            probe_object=probe.probe_object,
-                            object_version=probe.object_version,
-                            attribute_type=result.category,
-                            conclusion=result.conclusion,
-                            confidence=result.confidence,
-                            probe_description=result.reason,
-                            probe_analysis=result.reasoning,
-                            policy_version=item.policy_version,
-                            attribution_engine=engine.key,
-                            report_schema_version=REPORT_SCHEMA_VERSION,
-                            report_payload=report.model_dump(
-                                mode="json",
-                                by_alias=True,
-                                exclude_none=False,
-                                exclude={"source_report"}
-                                if result.canonical_report is None
-                                else set(),
-                            ),
-                            execution_manifest=manifest.snapshot(),
-                            execution_manifest_hash=manifest.content_hash,
-                            legacy_rule=item.legacy_rule,
-                            attribution_skill_name=manifest.skill.key,
-                            binding_generation=run.id if isinstance(run, BindingBatch) else None,
-                            binding_owner=run.owner if isinstance(run, BindingBatch) else None,
-                            analysis_id=run.id
-                            if isinstance(run, BindingBatch)
-                            or (
-                                not cache_enabled
-                                and item.attribution_skill_executor_type == "local_agent"
-                            )
-                            else None,
-                            created_run_id=None if isinstance(run, BindingBatch) else run.id,
-                            created_at=now,
-                            updated_at=now,
-                            evolution_object_id=item.evolution_object_id,
-                            member_id=probe.member_id,
-                        ),
-                        None if isinstance(run, BindingBatch) else run.id,
-                        now,
-                    )
-                    return _CaseOutcome(
-                        source="created",
-                        object_level=object_level,
-                        non_target=result.conclusion == "non_target",
-                        latency_ms=(perf_counter() - started) * 1000,
-                        warnings=len(result.warnings),
-                        evidence_covered=bool(result.evidence_references),
-                        token_count=result.token_count,
-                    )
                 except PauseAtCheckpoint:
                     raise
+                except (ConfigError, RunBlocked):
+                    raise
+                except TimeoutError as exc:
+                    return case_failure(
+                        candidate,
+                        item,
+                        exc,
+                        reason="timeout",
+                        started=started,
+                        started_at=started_at,
+                    )
+                except AgentProviderError as exc:
+                    return case_failure(
+                        candidate,
+                        item,
+                        exc,
+                        reason="provider_error",
+                        started=started,
+                        started_at=started_at,
+                    )
+                except AttributionReportInvalid as exc:
+                    return case_failure(
+                        candidate,
+                        item,
+                        exc,
+                        reason="report_invalid",
+                        started=started,
+                        started_at=started_at,
+                    )
+                except ValueError as exc:
+                    # Pydantic validation and report construction are case-level:
+                    # a malformed result belongs to this one attempt.
+                    return case_failure(
+                        candidate,
+                        item,
+                        exc,
+                        reason="report_invalid",
+                        started=started,
+                        started_at=started_at,
+                    )
                 except Exception as exc:
-                    if not object_level:
-                        raise
-                    # An object-level report failure is one explicit skip; it must
-                    # never block sibling member-level cases or the whole batch.
-                    logger.warning(
-                        "object-level attribution failed; recording an explicit skip",
-                        extra={
-                            "event": "attribution.object_level_failed",
-                            "run_id": run.id,
-                            "bad_case_id": candidate.bad_case_id,
+                    return case_failure(
+                        candidate,
+                        item,
+                        exc,
+                        reason="unknown",
+                        started=started,
+                        started_at=started_at,
+                    )
+                await self._store.write_probe_and_link(
+                    ProbeWrite(
+                        probe_id=output_id,
+                        feedback_provenance={
+                            "trigger": item.batch_trigger,
+                            "batchId": item.run_id,
+                            "inputHash": item.local_input_hash,
+                            "inputArchive": (
+                                f"attribute_input/batches/{disk_id(item.run_id)}/"
+                                f"{disk_id(item.bad_case_id)}"
+                                + (
+                                    f"/reports/{disk_id(item.report_key)}"
+                                    if item.report_key
+                                    else ""
+                                )
+                                + "/manifest.json"
+                            )
+                            if item.local_input_hash
+                            else None,
+                            "promptHash": (item.attribution_skill_content.get("files") or {}).get(
+                                "SKILL.md"
+                            ),
+                            "skillArchive": (
+                                "attribute_skill/snapshots/"
+                                f"{item.attribution_skill_content_hash}/skill/SKILL.md"
+                            )
+                            if item.attribution_skill_executor_type == "local_agent"
+                            else None,
+                            "objectTriggerAt": item.object_trigger_at.isoformat()
+                            if item.object_trigger_at
+                            else None,
+                            "caseTriggerAt": item.case_trigger_at.isoformat()
+                            if item.case_trigger_at
+                            else None,
+                            "orderState": item.order_state,
                         },
-                    )
-                    detail = sanitize_message(f"{type(exc).__name__}: {exc}", limit=200)
-                    return _CaseOutcome(
-                        source="evidence_skipped",
-                        object_level=True,
-                        latency_ms=(perf_counter() - started) * 1000,
-                        skipped=AttributionSkippedCase(
-                            candidate.bad_case_id,
-                            OBJECT_LEVEL_ATTRIBUTION_FAILED,
-                            detail,
+                        workspace_id=run.workspace_id,
+                        session_id=candidate.session_id,
+                        bad_case_id=candidate.bad_case_id,
+                        probe_type=probe.probe_type,
+                        probe_object=probe.probe_object,
+                        object_version=probe.object_version,
+                        attribute_type=result.category,
+                        conclusion=result.conclusion,
+                        confidence=result.confidence,
+                        probe_description=result.reason,
+                        probe_analysis=result.reasoning,
+                        policy_version=item.policy_version,
+                        attribution_engine=engine.key,
+                        report_schema_version=REPORT_SCHEMA_VERSION,
+                        report_payload=report.model_dump(
+                            mode="json",
+                            by_alias=True,
+                            exclude_none=False,
+                            exclude={"source_report"} if result.canonical_report is None else set(),
                         ),
-                    )
+                        execution_manifest=manifest.snapshot(),
+                        execution_manifest_hash=manifest.content_hash,
+                        legacy_rule=item.legacy_rule,
+                        attribution_skill_name=manifest.skill.key,
+                        binding_generation=run.id if isinstance(run, BindingBatch) else None,
+                        binding_owner=run.owner if isinstance(run, BindingBatch) else None,
+                        analysis_id=run.id
+                        if isinstance(run, BindingBatch)
+                        or (
+                            not cache_enabled
+                            and item.attribution_skill_executor_type == "local_agent"
+                        )
+                        else None,
+                        created_run_id=None if isinstance(run, BindingBatch) else run.id,
+                        created_at=now,
+                        updated_at=now,
+                        evolution_object_id=item.evolution_object_id,
+                        member_id=probe.member_id,
+                    ),
+                    None if isinstance(run, BindingBatch) else run.id,
+                    now,
+                )
+                return _CaseOutcome(
+                    source="created",
+                    object_level=object_level,
+                    non_target=result.conclusion == "non_target",
+                    latency_ms=(perf_counter() - started) * 1000,
+                    warnings=len(result.warnings),
+                    evidence_covered=bool(result.evidence_references),
+                    token_count=result.token_count,
+                )
 
         tasks = [
             asyncio.create_task(attribute_one(candidate, owner, item))
@@ -1608,12 +1734,22 @@ class AttributionRunner:
         token_count = 0
         latencies: list[float] = []
         errors: list[Exception] = []
+        failures: list[AttributionCaseFailure] = []
+        failure_reasons: dict[str, int] = {}
         paused = False
         try:
             for future in asyncio.as_completed(tasks):
                 try:
                     outcome = await future
-                    if outcome.source == "evidence_skipped":
+                    if outcome.source == "failed":
+                        failed += 1
+                        if outcome.failure is not None:
+                            failures.append(outcome.failure)
+                            failure_reasons[outcome.failure.reason] = (
+                                failure_reasons.get(outcome.failure.reason, 0) + 1
+                            )
+                        latencies.append(outcome.latency_ms)
+                    elif outcome.source == "evidence_skipped":
                         evidence_skipped += 1
                         if outcome.object_level:
                             object_level_skipped += 1
@@ -1640,7 +1776,6 @@ class AttributionRunner:
                     paused = True
                     continue
                 except Exception as exc:  # keep sibling cases durable before surfacing failure
-                    failed += 1
                     errors.append(exc)
                 if on_progress is not None:
                     await on_progress(
@@ -1661,6 +1796,8 @@ class AttributionRunner:
                             evidence_skips_truncated=max(0, evidence_skipped - len(evidence_skips)),
                             object_level_attributed=object_level_attributed,
                             object_level_skipped=object_level_skipped,
+                            failures=tuple(failures),
+                            failure_reasons=failure_reasons,
                         ),
                     )
         except BaseException:
@@ -1694,8 +1831,16 @@ class AttributionRunner:
             evidence_skips_truncated=max(0, evidence_skipped - len(evidence_skips)),
             object_level_attributed=object_level_attributed,
             object_level_skipped=object_level_skipped,
+            failures=tuple(failures),
+            failure_reasons=failure_reasons,
         )
 
+        ordered_failures = tuple(
+            sorted(
+                failures,
+                key=lambda item: (item.bad_case_id, item.member_id or "", item.started_at),
+            ),
+        )
         return AttributionRunSummary(
             processed=len(pending_all),
             created=created,
@@ -1718,6 +1863,9 @@ class AttributionRunner:
             reports=created + reused,
             member_reports=member_reports,
             multi_member_cases=len(multi_member_case_ids),
+            failures=ordered_failures,
+            failure_reasons=dict(failure_reasons),
+            failures_truncated=progress.failed_cases_truncated,
         )
 
     def _build_input(
@@ -1914,11 +2062,17 @@ def _progress(
     evidence_skips_truncated: int = 0,
     object_level_attributed: int = 0,
     object_level_skipped: int = 0,
+    failures: tuple[AttributionCaseFailure, ...] = (),
+    failure_reasons: Mapping[str, int] | None = None,
 ) -> AttributionRunProgress:
     """Build one bounded observation without trace or Skill content."""
     ordered = sorted(latencies)
     p95_index = max(0, math.ceil(len(ordered) * 0.95) - 1)
     completed = created + reused + failed + evidence_skipped
+    bounded_failures, failures_truncated = bounded_failure_views(
+        failures,
+        limit=FAILURE_CASE_LIMIT,
+    )
     return AttributionRunProgress(
         total=total,
         completed=completed,
@@ -1938,6 +2092,9 @@ def _progress(
         evidence_skips_truncated=evidence_skips_truncated,
         object_level_attributed=object_level_attributed,
         object_level_skipped=object_level_skipped,
+        failed_cases=tuple(bounded_failures),
+        failure_reasons=dict(failure_reasons or {}),
+        failed_cases_truncated=failures_truncated,
     )
 
 
@@ -1946,9 +2103,11 @@ __all__ = [
     "EVIDENCE_SKIP_LIMIT",
     "EVIDENCE_UNAVAILABLE_REASONS",
     "AgentSkillStubEngine",
+    "AttributionCaseFailure",
     "AttributionEngine",
     "AttributionEvidenceUnavailable",
     "AttributionInput",
+    "AttributionReportInvalid",
     "AttributionResult",
     "AttributionRunProgress",
     "AttributionRunSummary",

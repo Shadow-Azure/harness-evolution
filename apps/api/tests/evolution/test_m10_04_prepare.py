@@ -18,7 +18,6 @@ from app.service.evolution.attribution import (
     AttributionRunner,
     RuleBasedEngine,
 )
-from app.service.evolution.engine.contracts import RunBlocked
 from app.service.evolution.prepare import EvolutionPrepareService
 from app.third_party_api.git.workspace import PreparedWorkspace
 from app.utils.time import SHANGHAI
@@ -147,10 +146,22 @@ async def _seed_self_case(harness: Harness) -> None:
     )
 
 
+class RecordingEvents:
+    """Capture durable phase events without depending on the event service."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, dict[str, object]]] = []
+
+    async def record(self, run_id: str, event_type: str, **kwargs: object) -> None:
+        """Record one event call for assertions."""
+        self.calls.append((run_id, event_type, dict(kwargs)))
+
+
 def _service(
     harness: Harness,
     *,
     engine_factory: Callable[[str], AttributionEngine] | None = None,
+    events: RecordingEvents | None = None,
 ) -> EvolutionPrepareService:
     """Compose the prepare service over the migrated test database."""
     runs = EvolutionRepository(harness.database)
@@ -167,6 +178,7 @@ def _service(
         harness.matcher,
         runner,
         FakeWorkspacePreparer(),
+        events=events,
     )
 
 
@@ -393,37 +405,71 @@ async def test_prepare_keeps_association_until_potential_cursor_commits(
     assert len(await EvolutionRunCandidateRepository(harness.database).list(RUN_ID)) == 1
 
 
-async def test_blocked_attribution_resumes_without_duplicate_candidates(
-    harness: Harness,
-) -> None:
-    """A retried attribution stage only fills missing probe links."""
+async def test_partial_attribution_failure_advances_without_blocking(harness: Harness) -> None:
+    """A timeout becomes a durable case failure; stats advance and nothing blocks."""
     await _seed_self_case(harness)
-    await _create_run(harness.database)
+    await _create_run(harness.database, mode="cluster_only")
+    events = RecordingEvents()
+
+    result = await _service(
+        harness,
+        engine_factory=lambda _key: FailingEngine(),
+        events=events,
+    ).handle(_job())
+
     runs = EvolutionRepository(harness.database)
-
-    with pytest.raises(RunBlocked) as blocked:
-        await _service(
-            harness,
-            engine_factory=lambda _key: FailingEngine(),
-        ).handle(_job())
-    assert blocked.value.stage == "attribution"
-    after_failure = await runs.get_run(RUN_ID)
-    assert after_failure is not None
-    assert after_failure.progress_unit == 3
-    assert len(await EvolutionRunCandidateRepository(harness.database).list(RUN_ID)) == 1
-
-    await runs.mark_blocked(
-        RUN_ID,
-        stage="attribution",
-        message="engine timed out",
-        error_stage="prepare",
-    )
-    await runs.mark_resumed(RUN_ID)
-    await _service(harness).handle(_job())
-
     run = await runs.get_run(RUN_ID)
     assert run is not None
+    assert result["status"] == "completed"
+    assert run.status == "completed"
     assert run.progress_unit == 5
+    assert run.blocked_stage is None
+    assert run.stats["failed"] == 1
+    assert run.stats["attributed"] == 0
     candidates = await EvolutionRunCandidateRepository(harness.database).list(RUN_ID)
     assert len(candidates) == 1
-    assert candidates[0].probe_id is not None
+    failure = candidates[0].attribution_failure
+    assert failure is not None
+    assert failure["badCaseId"] == "case-m10-04"
+    assert failure["reason"] == "timeout"
+    assert failure["errorType"] == "TimeoutError"
+    assert failure["attempt"] == 1
+    assert failure["jobId"] == "job-m10-04"
+    assert len(failure["detail"]) <= 200
+    assert await runs.list_clusters(RUN_ID) == ()
+    partial = [call for call in events.calls if call[1] == "attribution_partial"]
+    assert len(partial) == 1
+    _, _, payload = partial[0]
+    assert payload["level"] == "warn"
+    assert payload["payload"] == {
+        "count": 1,
+        "reasons": {"timeout": 1},
+        "truncated": 0,
+        "source": "empty",
+    }
+
+
+async def test_run_level_config_failure_still_fails_without_failure_json(
+    harness: Harness,
+) -> None:
+    """Frozen-Skill configuration errors remain fatal and write no case failure."""
+    from app.service.evolution.engine.contracts import ConfigError
+
+    await _seed_self_case(harness)
+    await _create_run(harness.database)
+
+    class BrokenConfigEngine(RuleBasedEngine):
+        async def attribute(self, item: AttributionInput) -> AttributionResult:
+            del item
+            raise ConfigError("frozen attribution Skill revision cannot be resolved")
+
+    with pytest.raises(ConfigError, match="frozen attribution Skill"):
+        await _service(harness, engine_factory=lambda _key: BrokenConfigEngine()).handle(_job())
+
+    runs = EvolutionRepository(harness.database)
+    run = await runs.get_run(RUN_ID)
+    assert run is not None
+    assert run.progress_unit == 3
+    candidates = await EvolutionRunCandidateRepository(harness.database).list(RUN_ID)
+    assert len(candidates) == 1
+    assert candidates[0].attribution_failure is None

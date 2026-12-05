@@ -67,6 +67,7 @@ const run = (
     attributed: 2,
     reused: 1,
     clusters: 1,
+    failed: 0,
     byCategory: { flow: 0, context: 0, model: 1, prompt: 1, error: 0 },
   },
   progress: {

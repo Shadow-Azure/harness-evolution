@@ -6,6 +6,12 @@ import ErrorState from "../../../components/ui/ErrorState.vue";
 import LoadingSkeleton from "../../../components/ui/LoadingSkeleton.vue";
 import { useAttributionPage } from "../../../composables/useBadCases";
 import {
+  attributionFailureDetail,
+  attributionFailureMemberNames,
+  attributionFailureReasonLabel,
+  attributionFailureTime,
+} from "../../../utils/attributionFailure";
+import {
   badCaseDeepLink,
   shortBadCaseId,
 } from "../../../utils/badCaseId";
@@ -42,6 +48,24 @@ const total = computed(
 );
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
 const items = computed(() => attributionsQuery.data.value?.items ?? []);
+const latestFailure = computed(
+  () => attributionsQuery.data.value?.latestFailure ?? null,
+);
+const failureReason = computed(() =>
+  attributionFailureReasonLabel(latestFailure.value?.reason),
+);
+const failureMembers = computed(() =>
+  attributionFailureMemberNames(latestFailure.value),
+);
+const failureDetail = computed(() =>
+  attributionFailureDetail(latestFailure.value),
+);
+const failureWindow = computed(
+  () =>
+    `${attributionFailureTime(latestFailure.value?.startedAt)} → ${attributionFailureTime(
+      latestFailure.value?.finishedAt,
+    )}`,
+);
 const descriptionLink = computed(() =>
   badCaseDeepLink(
     props.wid,
@@ -144,6 +168,34 @@ watch(
         @retry="attributionsQuery.refetch()"
       />
       <template v-else>
+        <div
+          v-if="latestFailure"
+          class="attr-failure-note"
+          data-testid="case-attribution-failure"
+        >
+          <div class="afn-head">
+            <span class="afn-badge">最近一次归因失败</span>
+            <b>{{ failureReason }}</b>
+          </div>
+          <p class="afn-detail">
+            {{ failureDetail }}
+          </p>
+          <div class="afn-meta">
+            成员 {{ failureMembers.join(" · ") }}
+            <template v-if="latestFailure.objectName">
+              · 对象 {{ latestFailure.objectName }}
+            </template>
+            · {{ latestFailure.errorType || "Exception" }}
+            · 第 {{ latestFailure.attempt }} 次
+            · {{ failureWindow }}
+            <template v-if="latestFailure.jobId">
+              · Job {{ latestFailure.jobId }}
+            </template>
+          </div>
+          <div class="afn-sanitized">
+            只展示脱敏摘要，不含异常堆栈 / Prompt / Session 正文。
+          </div>
+        </div>
         <AttributionItem
           v-for="attribution in items"
           :key="attribution.attributionId"
@@ -160,7 +212,8 @@ watch(
           class="attr-empty"
           data-testid="case-attributions-empty"
         >
-          <span>暂无归因。尚未进入自进化。</span>
+          <span v-if="latestFailure">暂无成功归因；最近一次归因失败。</span>
+          <span v-else>暂无归因。尚未进入自进化。</span>
           <button
             v-if="canStart"
             class="attr-start"
@@ -341,6 +394,60 @@ watch(
   padding: 3px 0 2px;
   color: var(--text-faint);
   font-size: 9.5px;
+}
+
+.attr-failure-note {
+  margin: 3px 2px 5px;
+  padding: 7px 8px;
+  border: 1px solid color-mix(in srgb, var(--orange) 40%, transparent);
+  border-left: 3px solid var(--orange);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--orange) 6%, transparent);
+}
+
+.afn-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.afn-badge {
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--red) 38%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--red) 8%, transparent);
+  color: var(--red);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.afn-head b {
+  color: var(--red);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+.afn-detail {
+  margin: 4px 0 0;
+  color: var(--text-dim);
+  font-size: 10px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.afn-meta {
+  margin-top: 3px;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+
+.afn-sanitized {
+  margin-top: 2px;
+  color: var(--text-faint);
+  font-size: 9px;
 }
 
 .attr-empty {

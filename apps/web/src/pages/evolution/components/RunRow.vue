@@ -212,6 +212,12 @@ function toggleError(): void {
           class="plain"
           data-testid="run-cache"
         >不复用缓存</span>
+        <span
+          v-if="run.stats.failed > 0"
+          class="chip failed"
+          data-testid="run-attribution-failed"
+          :title="`${run.stats.failed} 个 bad case 归因失败；成功报告已保留并继续聚类，运行不会因单个 case 失败而阻塞。`"
+        >归因失败 {{ run.stats.failed }}</span>
       </div>
 
       <div
@@ -465,6 +471,13 @@ function toggleError(): void {
   color: var(--cyan);
   border-color: color-mix(in srgb, var(--cyan) 35%, transparent);
   background: color-mix(in srgb, var(--cyan) 9%, transparent);
+  font-size: 10.5px;
+}
+
+.chip.failed {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 38%, transparent);
+  background: color-mix(in srgb, var(--red) 8%, transparent);
   font-size: 10.5px;
 }
 

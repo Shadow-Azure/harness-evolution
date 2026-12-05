@@ -233,9 +233,11 @@ run card 增加 `evolutionObjectId` 与 `evolutionObjectName`；七步 `StepRang
 
 ### 5.2 绑定归因
 
-`BindingWorker` 按进化对象领 claim：快照存 `members[]`（各自 version / revision / definitionKey / memberId）→ `MatchCondition` 带 `evolution_object_id` 与成员列表 → `list_object_events` 用 IN 查询，任一成员出现即关联 → `potential_cases` 用 `case.object_name ∈ 成员` → 每个 case 按自身对象查最新报告，缺的进同一批归因。候选写入 `(evolution_object_id, member_id)`；归因 manifest、缓存键与 `probe_reports` 写入同一对归属列。每个 case 在各自进化对象下独立成行、独立缓存，互不覆盖；失败整批记原因，重试沿用同一 `attribution_generation`，已完成 case 不重复。case 自身对象不是成员时，候选保持 `member_id=null`（对象级）；归因阶段不借用首成员，而是进入 object scope：`AttributionInput` 以进化对象 id/name 为目标，携带全部成员的 `type:name@version`、`subDir` 与冻结定义摘要，执行器输出对象级结论（`member_id=null`、报告 manifest `scope=object`）。对象级报告按分类进入聚类；若证据明确指向某个成员，执行器可返回该成员的 `member_id` 并把报告标为成员级。对象级报告失败只写显式 skip，不阻塞成员级报告；单成员 run 仍走唯一成员的兼容路径。
+`BindingWorker` 按进化对象领 claim：快照存 `members[]`（各自 version / revision / definitionKey / memberId）→ `MatchCondition` 带 `evolution_object_id` 与成员列表 → `list_object_events` 用 IN 查询，任一成员出现即关联 → `potential_cases` 用 `case.object_name ∈ 成员` → 每个 case 按自身对象查最新报告，缺的进同一批归因。候选写入 `(evolution_object_id, member_id)`；归因 manifest、缓存键与 `probe_reports` 写入同一对归属列。每个 case 在各自进化对象下独立成行、独立缓存，互不覆盖；单个成员级归因失败只写该候选的 durable 失败标注，不阻塞同批其他报告；重试沿用同一 `attribution_generation`，已完成 case 不重复。case 自身对象不是成员时，候选保持 `member_id=null`（对象级）；归因阶段不借用首成员，而是进入 object scope：`AttributionInput` 以进化对象 id/name 为目标，携带全部成员的 `type:name@version`、`subDir` 与冻结定义摘要，执行器输出对象级结论（`member_id=null`、报告 manifest `scope=object`）。对象级报告按分类进入聚类；若证据明确指向某个成员，执行器可返回该成员的 `member_id` 并把报告标为成员级。对象级报告失败只写显式 skip，不阻塞成员级报告；单成员 run 仍走唯一成员的兼容路径。
 
 `#814` 起，多成员 run 的归因按候选成员展开：self case 只归上报成员；发现型 case 按该 Session 命中的成员各写一行 `probe_reports`（独立 `member_id`、`probe_object`、`cache_key` 与分类/结论/置信度）。`evolution_run_candidates.probe_id` 只保留首个报告指针，run 级 `evolution_run_candidate_probes` 记录全部报告（run+case+member 唯一）。对象级报告只在候选集合为空时兜底；单成员 run 仍走唯一成员兼容路径。聚类读取 run-report 关联，而不是单个 candidate 指针。
+
+成员级归因失败以 case 为单位持久化：`evolution_run_candidates.attribution_failure` 保存脱敏后的原因（`timeout` / `provider_error` / `report_invalid` / `evidence_unavailable` / `unknown`）、错误类型、detail、成员或成员集合与尝试信息（形状见 [06 §5.9](06-database-design.md)）。失败 case 不写 `probe_reports`、不进入聚类；第 4 步把它投影为独立失败行，成功成员报告与对象级未归因行保持原样。部分失败不写 `run_blocked`：run 继续写 stats（`stats.failed` 为失败 case 数）、推进到第 4 步，`attribution_partial` warn 事件说明保留其他报告并继续；全部失败时同样不 blocked，本轮没有新增或复用报告时事件以 `source=empty` 标出没有可聚类来源。失败 case 可在 run 仍停在归因阶段时经归因 job retry 只补缺失报告：job 须为 `completed` 且 `failed>0`，run `progress_unit=4`，归因复审未打开/冻结/空名单；run 已离开第 4 步或复审已打开/冻结/空名单后不回填（实现见 [07 §5.13.2](07-backend-implementation.md)）。对象级报告失败继续按 `OBJECT_LEVEL_ATTRIBUTION_FAILED` 显式 skip，不升级为 case failure。
 
 ### 5.3 启动与准备
 
@@ -265,7 +267,7 @@ run card 增加 `evolutionObjectId` 与 `evolutionObjectName`；七步 `StepRang
 
 ### 6.4 run 详情
 
-标题「配置名 N 个对象」；第 1 步展示成员与子目录、共享测试工程、改动范围；工作区折叠显示改动范围；第 2/3 步显示命中成员。第 4 步按「进化对象 · 归因成员」展示：成员级报告标成员，对象级报告标「对象级」并保留分类与结论；无报告的对象级候选标「对象级 · 未归因」。运行列表卡片读取 `targets[]` 渲染全部成员 chip，旧数据回退 `target`。第 5/6 步的来源 case 沿用报告的成员/对象级归属，不把 case 自身对象当成成员。
+标题「配置名 N 个对象」；第 1 步展示成员与子目录、共享测试工程、改动范围；工作区折叠显示改动范围；第 2/3 步显示命中成员。第 4 步按「进化对象 · 归因成员」展示：成员级报告标成员，对象级报告标「对象级」并保留分类与结论；无报告的对象级候选标「对象级 · 未归因」；成员级归因失败的 case 追加独立的「归因失败 · <原因>」行与徽章，行内展开成员、错误类型、脱敏 detail、尝试次数与起止时间，同一 case 的成功成员报告保留。统计显示「归因失败 N」；部分失败用 warn 横幅说明保留其他报告，不出现 blocked 横幅，运行列表卡片也不因单 case 失败进入 blocked。第 4 步仍处归因阶段且最近 job 为 `completed`、`failed>0` 时，部分失败横幅/失败行提供 job retry 入口，只补失败 case；run 已离开第 4 步或复审已打开/冻结/空名单后不回填（交互见 [08 §10.2](08-frontend-implementation.md)）。对象级报告失败仍显示为显式 skip，不进入失败行。运行列表卡片读取 `targets[]` 渲染全部成员 chip，旧数据回退 `target`。第 5/6 步的来源 case 沿用报告的成员/对象级归属，不把 case 自身对象当成成员。
 
 ### 6.5 原型截图
 

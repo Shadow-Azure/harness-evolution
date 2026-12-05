@@ -529,7 +529,13 @@ async def test_attribution_pages_are_newest_first_and_totals_count_links(
     assert first.status_code == 200
     assert second.status_code == 200
     assert beyond.status_code == 200
-    assert beyond.json() == {"items": [], "total": 4, "page": 3, "pageSize": 2}
+    assert beyond.json() == {
+        "items": [],
+        "total": 4,
+        "page": 3,
+        "pageSize": 2,
+        "latestFailure": None,
+    }
     assert first.json()["total"] == 4
     assert first.json()["page"] == 1
     assert first.json()["pageSize"] == 2
@@ -687,7 +693,61 @@ async def test_empty_case_returns_an_empty_page(
         headers=attribution_api.admin,
     )
     assert response.status_code == 200
-    assert response.json() == {"items": [], "total": 0, "page": 1, "pageSize": 2}
+    assert response.json() == {
+        "items": [],
+        "total": 0,
+        "page": 1,
+        "pageSize": 2,
+        "latestFailure": None,
+    }
+
+
+async def test_empty_page_surfaces_the_latest_durable_case_failure(
+    attribution_api: AttributionApiEnvironment,
+) -> None:
+    """A case with no report still explains why attribution failed."""
+    async with attribution_api.database.transaction() as session:
+        await session.execute(
+            insert(evolution_run_candidates).values(
+                id="m11-candidate-failed",
+                run_id=RUN_ID,
+                workspace_id="ws-default",
+                session_id=SESSION,
+                bad_case_id=CASE_EMPTY,
+                order_state="comparable",
+                included=True,
+                included_reason="self_report",
+                probe_id=None,
+                is_cached=False,
+                created_at=NEW_AT + timedelta(hours=1),
+                attribution_failure={
+                    "badCaseId": CASE_EMPTY,
+                    "memberId": "member-deep-research",
+                    "objectName": "deep-research",
+                    "reason": "timeout",
+                    "errorType": "TimeoutError",
+                    "detail": "TimeoutError: attribution timed out after 1200 seconds",
+                    "attempt": 2,
+                    "startedAt": "2026-11-17T12:00:00+08:00",
+                    "finishedAt": "2026-11-17T12:20:00+08:00",
+                    "durationMs": 1_200_000,
+                    "jobId": "m11-attribution-job",
+                },
+            ),
+        )
+
+    response = await attribution_api.client.get(
+        f"/api/workspaces/ws-default/bad-cases/{CASE_EMPTY}/attributions",
+        headers=attribution_api.admin,
+    )
+
+    assert response.status_code == 200
+    latest = response.json()["latestFailure"]
+    assert latest["badCaseId"] == CASE_EMPTY
+    assert latest["reason"] == "timeout"
+    assert latest["attempt"] == 2
+    assert latest["durationMs"] == 1_200_000
+    assert latest["jobId"] == "m11-attribution-job"
 
 
 async def test_page_parameters_are_validated(

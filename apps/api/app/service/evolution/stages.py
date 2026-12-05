@@ -31,6 +31,11 @@ from app.db.models.evolution import (
 from app.errors import AppError, ErrorCode
 from app.service.bad_cases.feedback_schemas import AttributionReview, ReportFeedback
 from app.service.evolution.attribution_contracts import AttributionConclusion
+from app.service.evolution.attribution_failure import (
+    FAILURE_CASE_LIMIT,
+    AttributionCaseFailureView,
+    failure_view_from_mapping,
+)
 from app.service.evolution.patch_source import PatchBundle
 from app.service.evolution.potential import (
     AnchorSource,
@@ -74,7 +79,13 @@ RoundStatus = Literal[
 ]
 RoundPushStatus = Literal["pending", "pushing", "succeeded", "skipped", "failed"]
 RoundEvalStatus = Literal["pending", "evaluating", "completed", "failed", "timeout"]
-AttributionSource = Literal["cached", "fresh", "skipped"]
+AttributionSource = Literal["cached", "fresh", "skipped", "failed"]
+StepAttributionConclusion = Literal[
+    "attributed",
+    "non_target",
+    "inconclusive",
+    "failed",
+]
 _CLUSTER_TYPES: tuple[str, ...] = ("model", "prompt", "error", "flow", "context")
 SESSIONS_PAGE_SIZE = 4
 _SESSION_SHORT_TITLE_LIMIT = 120
@@ -215,6 +226,8 @@ class StepAttributionSummary(IdentityModel):
     reports: int = 0
     member_reports: int = 0
     multi_member_cases: int = 0
+    failed: int = 0
+    failed_cases: list[AttributionCaseFailureView] = Field(default_factory=list)
 
 
 class StepAttributionRow(IdentityModel):
@@ -227,9 +240,9 @@ class StepAttributionRow(IdentityModel):
 
     bad_case_id: str
     session_id: str
-    attribution_id: str
+    attribution_id: str | None
     category: ClusterType | None
-    conclusion: AttributionConclusion | None = None
+    conclusion: StepAttributionConclusion | None = None
     description: str
     source: AttributionSource
     confidence: float | None
@@ -244,6 +257,7 @@ class StepAttributionRow(IdentityModel):
     object_name: str | None = None
     object_version: str | None = None
     skill_key: str | None = None
+    failure: AttributionCaseFailureView | None = None
 
 
 class StepAttributionPayload(IdentityModel):
@@ -847,9 +861,12 @@ class EvolutionStageService:
             rows = _legacy_attribution_rows(facts)
             if self._reviews:
                 linked = await self._reviews.reports.records_for_probes(
-                    facts.run.workspace_id, [r.attribution_id for r in rows]
+                    facts.run.workspace_id,
+                    [r.attribution_id for r in rows if r.attribution_id is not None],
                 )
                 for row in rows:
+                    if row.attribution_id is None:
+                        continue
                     record = linked.get((row.bad_case_id, row.attribution_id))
                     if record:
                         row.report_revision = revision_of(asdict(record))
@@ -864,12 +881,20 @@ class EvolutionStageService:
         non_target = sum(
             row.category is None if facts.legacy else row.conclusion == "non_target" for row in rows
         )
-        report_count = len(rows)
-        member_reports = sum(1 for row in rows if row.member_id is not None)
+        success_rows = [row for row in rows if row.conclusion != "failed"]
+        report_count = len(success_rows)
+        member_reports = sum(1 for row in success_rows if row.member_id is not None)
         per_case: dict[str, int] = {}
-        for row in rows:
+        for row in success_rows:
             per_case[row.bad_case_id] = per_case.get(row.bad_case_id, 0) + 1
         multi_member_cases = sum(1 for count in per_case.values() if count > 1)
+        failed_cases: list[AttributionCaseFailureView] = []
+        failed_case_ids: set[str] = set()
+        for row in rows:
+            if row.failure is not None and row.bad_case_id not in failed_case_ids:
+                failed_case_ids.add(row.bad_case_id)
+                if len(failed_cases) < FAILURE_CASE_LIMIT:
+                    failed_cases.append(row.failure)
         return EvolutionStepAttribution(
             **self._shell(facts, "attribution", detail=f"{len(rows)} 条"),
             payload=StepAttributionPayload(
@@ -889,6 +914,8 @@ class EvolutionStageService:
                     reports=report_count,
                     member_reports=member_reports,
                     multi_member_cases=multi_member_cases,
+                    failed=len(failed_case_ids),
+                    failed_cases=failed_cases,
                 ),
                 rows=rows,
             ),
@@ -1256,15 +1283,57 @@ def _is_object_level_report(facts: _RunFacts, record: AttributionRecord) -> bool
     return _report_scope(record) == "object"
 
 
+def _failure_row(
+    facts: _RunFacts,
+    candidate: EvolutionRunCandidateRecord,
+    failure: AttributionCaseFailureView,
+    member_names: Mapping[str, str],
+) -> StepAttributionRow:
+    """Project one durable case failure as its own step-4 row.
+
+    The row never borrows a report identity: the failed attempt wrote no probe,
+    so ``attributionId`` is null and the client renders the fixed reason copy
+    from ``failure``. A case that also produced a successful member report keeps
+    that row too; the failure is an additional, explicit fact.
+    """
+    member_id = failure.member_id
+    member_name = member_names.get(member_id) if member_id else None
+    if member_name is None and failure.object_name:
+        member_name = failure.object_name
+    if member_name is None and member_id is None:
+        fallback_id, fallback_name = _single_member_fallback(facts)
+        if fallback_name is not None:
+            member_id = fallback_id
+            member_name = fallback_name
+    return StepAttributionRow(
+        bad_case_id=candidate.bad_case_id,
+        session_id=candidate.session_id,
+        attribution_id=None,
+        category=None,
+        conclusion="failed",
+        description=failure.detail or failure.object_name or candidate.bad_case_id,
+        source="failed",
+        confidence=None,
+        member_id=member_id,
+        member_name=member_name,
+        object_level=False,
+        case_object_name=candidate.object_name,
+        object_name=failure.object_name or candidate.object_name,
+        object_version=candidate.object_revision,
+        failure=failure,
+    )
+
+
 def _v2_attribution_rows(
     facts: _RunFacts,
     reports: Mapping[str, Sequence[AttributionRecord]] | None = None,
 ) -> list[StepAttributionRow]:
-    """Map every included candidate and its primary attribution to step-4 rows.
+    """Map every included candidate and its attribution to step-4 rows.
 
     A candidate without a report is projected as an object-level row instead of
-    being dropped: it keeps the evolution-object association, carries no
-    attribution identity, and never borrows a member name.
+    being dropped. A candidate carrying a durable failure annotation gets an
+    independent ``source="failed"`` row with no attribution identity; successful
+    member rows are never replaced by it.
     """
     primary = reports if reports is not None else facts.attributions_by_case
     member_names = _member_names(facts)
@@ -1272,10 +1341,14 @@ def _v2_attribution_rows(
     for candidate in facts.candidates:
         if not candidate.included:
             continue
+        failure = failure_view_from_mapping(candidate.attribution_failure)
         records = primary.get(candidate.bad_case_id, ())
         if isinstance(records, AttributionRecord):
             records = (records,)
         if not records:
+            if failure is not None:
+                rows.append(_failure_row(facts, candidate, failure, member_names))
+                continue
             member_id = candidate.member_id
             member_name = member_names.get(member_id) if member_id else None
             object_level = member_id is None
@@ -1339,6 +1412,8 @@ def _v2_attribution_rows(
                     case_object_name=candidate.object_name,
                 ),
             )
+        if failure is not None:
+            rows.append(_failure_row(facts, candidate, failure, member_names))
     return rows
 
 

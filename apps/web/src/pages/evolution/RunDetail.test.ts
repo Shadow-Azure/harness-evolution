@@ -97,6 +97,7 @@ function run(overrides: Partial<EvolutionRunCard> = {}): EvolutionRunCard {
       attributed: 16,
       reused: 9,
       clusters: 2,
+      failed: 0,
       byCategory: {
         flow: 0,
         context: 0,
@@ -173,6 +174,7 @@ const attributionStep = {
       reports: 28,
       memberReports: 16,
       multiMemberCases: 0,
+      failed: 0,
     },
     rows: attributionRows,
   },
@@ -1254,6 +1256,7 @@ describe("evolution run detail page", () => {
                 attributed: 16,
                 reused: 9,
                 clusters: 1,
+                failed: 0,
                 byCategory: {
                   flow: 0,
                   context: 0,
@@ -1339,6 +1342,7 @@ describe("evolution run detail page", () => {
             reports: count,
             memberReports: count,
             multiMemberCases: 0,
+            failed: 0,
           },
           rows: attributionRows.slice(0, count).map((row, index) => ({
             ...row, category: index < 2 ? null : "flow", source: "fresh",
@@ -1397,6 +1401,7 @@ describe("evolution run detail page", () => {
               reports: 2,
               memberReports: 2,
               multiMemberCases: 1,
+              failed: 0,
             },
             rows: [
               {
@@ -1716,6 +1721,7 @@ describe("evolution run detail page", () => {
                 attributed: 3,
                 reused: 0,
                 clusters: 0,
+                failed: 0,
                 byCategory: { model: 0, prompt: 0, error: 2, flow: 0, context: 0 },
               },
             }),
@@ -1743,6 +1749,7 @@ describe("evolution run detail page", () => {
               reports: 3,
               memberReports: 0,
               multiMemberCases: 0,
+              failed: 0,
             },
             rows: [
               {

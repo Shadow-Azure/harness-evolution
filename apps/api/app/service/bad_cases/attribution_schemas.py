@@ -12,6 +12,7 @@ from app.service.evolution.attribution_contracts import (
     AttributionExecutionManifest,
     AttributionReportV2,
 )
+from app.service.evolution.attribution_failure import AttributionCaseFailureView
 from app.service.identity.schemas import IdentityModel
 
 AttributionObjectType = Literal["skill", "agent", "knowledge"]
@@ -93,9 +94,15 @@ class AttributionDetail(AttributionItem):
 
 
 class AttributionPage(IdentityModel):
-    """One deterministic newest-first page of a case's attributions."""
+    """One deterministic newest-first page of a case's attributions.
+
+    ``latestFailure`` surfaces the newest durable case-failure annotation even
+    when that attempt wrote no report, so the case detail can explain why a run
+    stopped short of producing an attribution.
+    """
 
     items: list[AttributionItem]
     total: int = Field(ge=0)
     page: int = Field(ge=1)
     page_size: int = Field(ge=1)
+    latest_failure: AttributionCaseFailureView | None = None

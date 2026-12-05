@@ -32,6 +32,7 @@ from app.service.evolution.attribution import (
     AttributionEngine,
     AttributionEvidenceUnavailable,
     AttributionInput,
+    AttributionReportInvalid,
     AttributionResult,
     AttributionSkillSnapshot,
     EvidenceUnavailableReason,
@@ -54,6 +55,7 @@ from app.service.evolution.attribution_skills import (
     AttributionSkillService,
     EffectiveAttributionSkill,
 )
+from app.service.evolution.engine.contracts import ConfigError
 from app.service.evolution.target_content import TARGET_FILE_NAMES, TargetContentSource
 from app.third_party_api.ai_agent import AIAgentProvider, SkillRunRequest, build_agent_provider
 from app.third_party_api.attribution import writer_entrypoint
@@ -263,7 +265,7 @@ class LocalAttribution:
         snapshot = target.attribution_snapshot or {}
         if "skill" not in snapshot:
             if not target.attribution_package_id:
-                raise ValueError("target has no bound attribution package")
+                raise ConfigError("target has no bound attribution package")
             frozen = await self.resolve_package(target.workspace_id, target.attribution_package_id)
             snapshot = await self.targets.pin_binding_skill(
                 target,
@@ -284,7 +286,7 @@ class LocalAttribution:
         else:
             instructions = binding.content.get("instructions")
             if not isinstance(instructions, str) or not instructions.strip():
-                raise ValueError("bound Skill has no executable instructions or package")
+                raise ConfigError("bound Skill has no executable instructions or package")
             name = _component(binding.skill_key)
             files = {
                 "SKILL.md": (
@@ -348,7 +350,7 @@ class LocalAttribution:
             or manifest["name"] != skill_key
             or manifest["revision"] != revision
         ):
-            raise ValueError("frozen attribution Skill identity mismatch")
+            raise ConfigError("frozen attribution Skill identity mismatch")
         return AttributionSkillSnapshot("local_agent", manifest)
 
     async def _session_evidence(
@@ -564,9 +566,9 @@ class LocalAttribution:
                 and object_version.startswith("digest:")
                 and (definition_file_hash(body) != object_version.removeprefix("digest:"))
             ):
-                raise ValueError("target definition changed since launch")
+                raise ConfigError("target definition changed since launch")
             return body
-        raise ValueError("target definition unavailable for attribution")
+        raise ConfigError("target definition unavailable for attribution")
 
     async def _target_prompt(self, item: AttributionInput) -> str:
         if item.scope == "object":
@@ -575,9 +577,12 @@ class LocalAttribution:
         root = self.root(item.workspace_id) / "attribute_source"
         if item.definition is not None:
             key = _component(item.definition.key)
-            raw = await asyncio.to_thread((root / key / "definition.md").read_bytes)
+            try:
+                raw = await asyncio.to_thread((root / key / "definition.md").read_bytes)
+            except OSError as exc:
+                raise ConfigError("frozen target definition is unavailable") from exc
             if _digest(raw) != key:
-                raise ValueError("frozen target definition checksum mismatch")
+                raise ConfigError("frozen target definition checksum mismatch")
             return raw.decode("utf-8")
         dest = root / item.definition_key / "definition.md"
         if dest.is_file():
@@ -599,13 +604,13 @@ class LocalAttribution:
                 and item.object_version.startswith("digest:")
                 and (definition_file_hash(body) != item.object_version.removeprefix("digest:"))
             ):
-                raise ValueError("target definition changed since launch")
+                raise ConfigError("target definition changed since launch")
             dest.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as f:
                 f.write(body.encode())
             os.replace(f.name, dest)
             return body
-        raise ValueError("target definition unavailable for attribution")
+        raise ConfigError("target definition unavailable for attribution")
 
     @staticmethod
     def _stage_attempt(
@@ -632,11 +637,11 @@ class LocalAttribution:
         for path, digest in manifest["files"].items():
             content = (snapshot / "skill" / path).read_bytes()
             if _digest(content) != digest:
-                raise ValueError(f"frozen Skill file checksum mismatch: {path}")
+                raise ConfigError(f"frozen Skill file checksum mismatch: {path}")
             files[path] = content
         original_writer = files.pop("make_probe_report.py", None)
         if original_writer is None:
-            raise ValueError("frozen Skill does not bundle the platform writer")
+            raise ConfigError("frozen Skill does not bundle the platform writer")
         platform = work / ".platform"
         platform.mkdir()
         (platform / "make_probe_report.py").write_bytes(original_writer)
@@ -654,25 +659,32 @@ class LocalAttribution:
             or not receipt.is_file()
             or receipt.stat().st_size > 2048
         ):
-            raise ValueError("Skill did not invoke the platform report writer")
-        record = json.loads(receipt.read_bytes())
-        path = (work / record["path"]).resolve()
+            raise AttributionReportInvalid("Skill did not invoke the platform report writer")
+        try:
+            record = json.loads(receipt.read_bytes())
+            recorded_path = record["path"]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise AttributionReportInvalid("invalid platform report receipt") from exc
+        path = (work / recorded_path).resolve()
         if (
             not path.is_relative_to(work)
             or path.name != "probe_report.json"
             or not path.is_file()
             or path.stat().st_size > 2_000_000
         ):
-            raise ValueError("invalid platform report output")
+            raise AttributionReportInvalid("invalid platform report output")
         raw = path.read_bytes()
         if _digest(raw) != record["sha256"]:
-            raise ValueError("report was modified after writer completion")
-        return cast(dict[str, Any], json.loads(raw))
+            raise AttributionReportInvalid("report was modified after writer completion")
+        try:
+            return cast(dict[str, Any], json.loads(raw))
+        except ValueError as exc:
+            raise AttributionReportInvalid("invalid platform report JSON") from exc
 
     async def attribute(self, item: AttributionInput) -> AttributionResult:
         manifest = item.attribution_skill_content
         if item.attribution_skill_executor_type != "local_agent":
-            raise ValueError("real attribution requires a frozen local Skill")
+            raise ConfigError("real attribution requires a frozen local Skill")
         name = _component(str(manifest["name"]))
         root = self.root(item.workspace_id)
         snapshot = (
@@ -712,7 +724,7 @@ class LocalAttribution:
             try:
                 provider = self._skill_provider(manifest["agent"])
                 if provider.skill_model_identity(manifest["model"]) != manifest["modelIdentity"]:
-                    raise ValueError("model configuration differs from the frozen run")
+                    raise ConfigError("model configuration differs from the frozen run")
                 prefix = await asyncio.to_thread(
                     self._stage_attempt, snapshot, work, name, manifest, item, provider
                 )
@@ -854,7 +866,7 @@ def canonical_report(
         fields.update(conclusion="conclusion", root_cause="root-cause")
     if not explicit_conclusion or "probe_object" in draft:
         if draft.get("probe_type") not in {"skill", "agent", "agents", "knowledge"}:
-            raise ValueError("invalid report probe_type")
+            raise AttributionReportInvalid("invalid report probe_type")
         fields.update(
             probe_type="probe_type", probe_object="probe_object", object_version="object-version"
         )
@@ -862,16 +874,16 @@ def canonical_report(
     for field, option in fields.items():
         value = draft.get(field)
         if not isinstance(value, str) or (field != "object_version" and not value.strip()):
-            raise ValueError(f"invalid report field {field}")
+            raise AttributionReportInvalid(f"invalid report field {field}")
         args.append(f"--{option}={value}")
     if explicit_conclusion:
         references = draft.get("evidence_references")
         if not isinstance(references, list) or not all(isinstance(ref, str) for ref in references):
-            raise ValueError("invalid report evidence_references")
+            raise AttributionReportInvalid("invalid report evidence_references")
         args.extend(f"--evidence-ref={ref}" for ref in references)
     entries = draft.get("from_bad_cases")
     if not isinstance(entries, list) or len(entries) != 1 or not isinstance(entries[0], dict):
-        raise ValueError("invalid report case provenance")
+        raise AttributionReportInvalid("invalid report case provenance")
     if detail := entries[0].get("detail_description"):
         args.append(f"--detail-description={detail}")
     for field, value in draft.get("proposal", {}).items():
@@ -882,32 +894,39 @@ def canonical_report(
             "expected_behavior",
             "evaluation_plan",
         }:
-            raise ValueError("invalid proposal field")
+            raise AttributionReportInvalid("invalid proposal field")
         args.append(f"--proposal-{field.replace('_', '-')}={value}")
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         input_file = Path(tmp) / "input_badcase.json"
         report_file = Path(tmp) / "probe_report.json"
         input_file.write_text(original_input)
-        subprocess.run(  # noqa: S603 - fixed platform writer and argv
-            [
-                sys.executable,
-                "-I",
-                str(writer),
-                "--input-badcase",
-                str(input_file),
-                "--bad-case-id",
-                row["bad_case_id"],
-                *args,
-                "--output",
-                str(report_file),
-            ],
-            check=True,
-            capture_output=True,
-            timeout=15,
-        )
-        canonical = json.loads(report_file.read_bytes())
+        try:
+            subprocess.run(  # noqa: S603 - fixed platform writer and argv
+                [
+                    sys.executable,
+                    "-I",
+                    str(writer),
+                    "--input-badcase",
+                    str(input_file),
+                    "--bad-case-id",
+                    row["bad_case_id"],
+                    *args,
+                    "--output",
+                    str(report_file),
+                ],
+                check=True,
+                capture_output=True,
+                timeout=15,
+            )
+            canonical = json.loads(report_file.read_bytes())
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            raise AttributionReportInvalid(
+                "canonical report writer rejected the model output"
+            ) from exc
         if canonical != draft:
-            raise ValueError("report disagrees with canonical case provenance or schema")
+            raise AttributionReportInvalid(
+                "report disagrees with canonical case provenance or schema"
+            )
         # Frozen writers may still echo the legacy spelling. Verify the original
         # emission first; only normalize the published report's target type.
         if canonical.get("probe_type") == "agents":

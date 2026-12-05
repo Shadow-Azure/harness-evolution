@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
 from typing import Any, Literal, cast
 
@@ -20,6 +20,12 @@ from app.service.evolution.attribution import (
     AttributionRunSummary,
     AttributionSkippedCase,
     EvidenceUnavailableReason,
+)
+from app.service.evolution.attribution_failure import (
+    AttributionCaseFailureView,
+    bounded_failure_views,
+    failure_reason_counts,
+    persisted_failure_payloads,
 )
 from app.service.evolution.control import PauseAtCheckpoint, checkpoint
 from app.service.evolution.engine.contracts import RunBlocked
@@ -68,6 +74,9 @@ class AttributionJobObservation(IdentityModel):
     evidence_skips_truncated: int = 0
     object_level_attributed: int = 0
     object_level_skipped: int = 0
+    failed_cases: list[AttributionCaseFailureView] = Field(default_factory=list)
+    failure_reasons: dict[str, int] = Field(default_factory=dict)
+    failed_cases_truncated: int = 0
 
 
 class AttributionJobView(IdentityModel):
@@ -248,6 +257,7 @@ class AttributionJobService:
             raise PauseAtCheckpoint
         reasons = terminal.result.get("evidenceSkipReasons") or {}
         skip_rows = terminal.result.get("evidenceSkips") or []
+        failure_reasons = terminal.result.get("failureReasons") or {}
         return AttributionRunSummary(
             processed=int(terminal.result.get("processed", 0)),
             created=int(terminal.result.get("created", 0)),
@@ -283,6 +293,12 @@ class AttributionJobService:
             evidence_skips_truncated=int(terminal.result.get("evidenceSkipsTruncated", 0)),
             object_level_attributed=int(terminal.result.get("objectLevelAttributed", 0)),
             object_level_skipped=int(terminal.result.get("objectLevelSkipped", 0)),
+            failure_reasons=(
+                {str(reason): int(count) for reason, count in failure_reasons.items()}
+                if isinstance(failure_reasons, Mapping)
+                else {}
+            ),
+            failures_truncated=int(terminal.result.get("failedCasesTruncated", 0)),
         )
 
     async def submit_scheduled(self, run_id: str) -> JobSubmission:
@@ -321,6 +337,25 @@ class AttributionJobService:
             )
         except PauseAtCheckpoint:
             return {"runId": run.id, "yielded": True}
+
+        # Persist the durable per-case failure annotations before the job is
+        # marked complete: prepare then only needs to write stats/events, and a
+        # manual batch owns the same durable facts. Successful cases never keep
+        # a stale failure row from an earlier attempt.
+        failures = tuple(
+            replace(item, job_id=job.id, attempt=max(job.attempt, 1)) for item in summary.failures
+        )
+        case_ids = tuple(dict.fromkeys(item.bad_case_id for item in candidates))
+        await self._candidates.clear_attribution_failures(run.id, case_ids)
+        if failures:
+            await self._candidates.record_attribution_failures(
+                run.id,
+                persisted_failure_payloads(failures),
+            )
+        if job.payload.get("source") == "retry":
+            await self._refresh_attribution_stats(run)
+
+        failed_cases, failed_cases_truncated = bounded_failure_views(failures)
         # Fan-out means one case can produce several reports. Report the job in
         # report units so the running panel cannot show "completed 4/2"; skipped
         # cases count as finished work in the same unit.
@@ -369,7 +404,44 @@ class AttributionJobService:
             "evidenceSkipsTruncated": summary.evidence_skips_truncated,
             "objectLevelAttributed": summary.object_level_attributed,
             "objectLevelSkipped": summary.object_level_skipped,
+            "failedCases": [item.model_dump(mode="json", by_alias=True) for item in failed_cases],
+            "failureReasons": failure_reason_counts(failures),
+            "failedCasesTruncated": failed_cases_truncated,
         }
+
+    async def _refresh_attribution_stats(self, run: EvolutionRunRecord) -> None:
+        """Refresh the persisted attribution stats after a partial-job retry.
+
+        The run is still at the attribution step, so the step projection and run
+        card must see the newly filled reports and the cleared failures without
+        re-running prepare.
+
+        Args:
+            run: Run snapshot loaded when the retry handler started.
+        """
+        current = await self._runs.get_run(run.id) or run
+        candidates = await self._candidates.list(run.id)
+        failed = len(
+            {
+                candidate.bad_case_id
+                for candidate in candidates
+                if candidate.included and candidate.attribution_failure is not None
+            },
+        )
+        probes = await self._attributions.list_clusterable_probes(run.id)
+        counts = dict.fromkeys(("model", "prompt", "error", "flow", "context"), 0)
+        for row in probes:
+            if row.attribute_type in counts:
+                counts[row.attribute_type] += 1
+        stats = dict(current.stats)
+        stats.update(
+            {
+                "attributed": len({row.bad_case_id for row in probes}),
+                "failed": failed,
+                "byCategory": counts,
+            },
+        )
+        await self._runs.write_stats(run.id, stats)
 
     async def history(self, run_id: str) -> AttributionJobList:
         """Return the newest durable attempts for one run."""
@@ -393,14 +465,76 @@ class AttributionJobService:
         return self._view(await self._jobs.cancel(job.id))
 
     async def retry(self, run_id: str, job_id: str) -> AttributionJobView:
-        """Retry only missing cases through the shared cache and candidate pointers."""
+        """Retry only missing cases through the shared cache and candidate pointers.
+
+        A partially successful batch is ``completed`` with ``failed > 0``. The
+        generic job retry row only requeues failed/interrupted/cancelled rows, so
+        this service admits that case itself: it requires the run to still be at
+        the attribution step (``progress_unit == 4``), running, and outside an
+        open/frozen review, then submits a fresh ``source="retry"`` batch. The
+        runner's linked-report keys skip every successful (case, member) pair, so
+        only the failed tail is executed.
+        """
         job = await self._owned_job(run_id, job_id)
+        if job.status == "completed":
+            failed = int((job.result or {}).get("failed", 0))
+            if failed <= 0:
+                raise AppError(
+                    status_code=409,
+                    code=ErrorCode.RUN_BUSY,
+                    message="job completed without failed attribution cases",
+                    details={"jobId": job.id, "failed": failed},
+                )
+            run = await self._admissible_partial_retry(run_id)
+            submission = await self._jobs.submit(
+                kind=ATTRIBUTION_JOB_KIND,
+                payload={"runId": run.id, "source": "retry"},
+                ref_id=run.id,
+                created_by=job.created_by,
+            )
+            return self._view(submission.job)
         await self._admissible_run(run_id, "retry")
         retried = await self._jobs.retry(
             job.id,
             payload={**job.payload, "source": "retry"},
         )
         return self._view(retried)
+
+    async def _admissible_partial_retry(self, run_id: str) -> EvolutionRunRecord:
+        """Admit a retry of a completed partial batch without reopening review.
+
+        This is intentionally stricter than the initial batch admission: the
+        responses already advanced to step 4, and a run past that cursor (or one
+        whose attribution inputs were reviewed) must not receive late reports.
+
+        Args:
+            run_id: Evolution run whose partial batch is being retried.
+
+        Returns:
+            The run snapshot that satisfied admission.
+
+        Raises:
+            AppError: 404 when missing, 409 when paused, past step 4, or reviewed.
+        """
+        run = await self._runs.get_run(run_id)
+        if run is None:
+            raise AppError(status_code=404, code=ErrorCode.RUN_NOT_FOUND, message="run not found")
+        if run.control_state != "running":
+            raise AppError(
+                status_code=409,
+                code=ErrorCode.RUN_CONTROL_CONFLICT,
+                message="attribution retry requires a running control state",
+                details={"controlState": run.control_state},
+            )
+        phase = (run.stats.get("attributionReview") or {}).get("phase")
+        if run.progress_unit != 4 or phase in {"review", "frozen", "empty"}:
+            raise AppError(
+                status_code=409,
+                code=ErrorCode.RUN_BUSY,
+                message="run is not waiting at the attribution step",
+                details={"progressUnit": run.progress_unit, "reviewPhase": phase},
+            )
+        return run
 
     async def _owned_job(self, run_id: str, job_id: str) -> JobRunRecord:
         job = await self._jobs.get(job_id)
@@ -473,6 +607,16 @@ class AttributionJobService:
             evidence_skips_truncated=int(result.get("evidenceSkipsTruncated", 0)),
             object_level_attributed=int(result.get("objectLevelAttributed", 0)),
             object_level_skipped=int(result.get("objectLevelSkipped", 0)),
+            failed_cases=[
+                AttributionCaseFailureView.model_validate(item)
+                for item in (result.get("failedCases") or [])
+                if isinstance(item, Mapping)
+            ],
+            failure_reasons={
+                str(reason): int(count)
+                for reason, count in (result.get("failureReasons") or {}).items()
+            },
+            failed_cases_truncated=int(result.get("failedCasesTruncated", 0)),
         )
         return AttributionJobView(
             job_id=job.id,

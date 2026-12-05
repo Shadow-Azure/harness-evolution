@@ -37,7 +37,7 @@ from app.service.evolution.attribution import (
 )
 from app.service.evolution.attribution_skill_packages import AttributionSkillPackageService
 from app.service.evolution.attribution_skills import AttributionSkillService
-from app.service.evolution.engine.contracts import RunBlocked
+from app.service.evolution.engine.contracts import ConfigError
 from app.service.evolution.local_attribution import ENGINE, LocalAttribution, canonical_report
 from app.third_party_api.ai_agent import (
     FakeAIAgentProvider,
@@ -267,8 +267,10 @@ async def test_local_skill_report_to_sqlite(
 
         with monkeypatch.context() as simulated_failure:
             simulated_failure.setattr(ScriptAgent, "run_skill", timeout)
-            with pytest.raises(RunBlocked):
-                await runner.run(run, [potential_case()], True)
+            timed_out = await runner.run(run, [potential_case()], True)
+        assert timed_out.failed == 1
+        assert timed_out.failure_reasons == {"timeout": 1}
+        assert timed_out.failures[0].reason == "timeout"
         output = service.root(run.workspace_id) / "attribute_output" / run.id / CASE_ID
         failure = json.loads((output / "attribute_log.json").read_bytes())
         assert (failure["stage"], failure["status"]) == ("agent", "timeout")
@@ -686,7 +688,7 @@ async def test_historical_inline_binding_can_freeze_and_recover_its_exact_revisi
         workspace, frozen.skill_key, frozen.revision, frozen.content_hash
     )
     assert saved.content["name"] == revision.skill_key
-    with pytest.raises(ValueError, match="identity mismatch"):
+    with pytest.raises(ConfigError, match="identity mismatch"):
         await runtime.resolve_snapshot(
             workspace, frozen.skill_key, frozen.revision + 1, frozen.content_hash
         )
