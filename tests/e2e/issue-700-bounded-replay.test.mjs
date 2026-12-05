@@ -222,7 +222,7 @@ test("issue 700 marks an old-parser Session and reports waived rows", async () =
       })()`,
       "old parser version marker",
     );
-    assert.equal(marker, "派生口径 v7");
+    assert.equal(marker, `派生口径 v${parserVersion - 1}`);
 
     const popover = await waitForDocument(
       page.session,

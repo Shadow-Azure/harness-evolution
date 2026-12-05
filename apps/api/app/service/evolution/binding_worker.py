@@ -32,6 +32,25 @@ from app.utils.time import SHANGHAI, now_shanghai
 logger = logging.getLogger(__name__)
 
 
+def _resolved_blocks(resolved: object) -> tuple[TemplateBlock, ...] | None:
+    """Return the block tuple of a resolver result, tolerating legacy test doubles.
+
+    Args:
+        resolved: A :class:`ResolvedTargetVersion` or a test double.
+
+    Returns:
+        The frozen block tuple, or ``None`` when the resolver did not provide one.
+    """
+    blocks = getattr(resolved, "blocks", None)
+    return blocks if isinstance(blocks, tuple) else None
+
+
+def _resolved_has_separator(resolved: object) -> bool:
+    """Return the separator flag of a resolver result, tolerating legacy doubles."""
+    value = getattr(resolved, "has_separator", False)
+    return value if isinstance(value, bool) else False
+
+
 class BindingWorker:
     def __init__(
         self,
@@ -85,7 +104,7 @@ class BindingWorker:
             return None, False
         if frozen.target_revision != revision:
             return None, False
-        return frozen.blocks, frozen.has_separator
+        return _resolved_blocks(frozen), _resolved_has_separator(frozen)
 
     def start(self) -> None:
         self.task = asyncio.create_task(self.loop(), name="bound-skill-attribution")
@@ -205,8 +224,8 @@ class BindingWorker:
                     version=target.default_ref,
                 )
                 version, revision = resolved.target_version, resolved.target_revision
-                blocks = resolved.blocks
-                has_separator = resolved.has_separator
+                blocks = _resolved_blocks(resolved)
+                has_separator = _resolved_has_separator(resolved)
             member_snapshots.append(
                 {
                     "object_type": member.object_type,
