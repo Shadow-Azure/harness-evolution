@@ -132,6 +132,7 @@ async def candidate_snapshot(
             object_name=item.object_name or run.target_name,
             source_name=(item.source_evidence or {}).get("name"),
             source_kind=(item.source_evidence or {}).get("kind"),
+            member_id=item.member_id,
             matched_sources=tuple((item.source_evidence or {}).get("matches", [])),
             bad_case_type=(item.source_evidence or {}).get(
                 "type",

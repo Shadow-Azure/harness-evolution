@@ -57,6 +57,77 @@ function clusterHasReports(cluster: StepCluster): boolean {
   return cluster.cases.some((item) => Boolean(item.attributionId));
 }
 
+/** One member bucket of the clusters step, in payload first-appearance order. */
+interface ClusterMemberGroup {
+  key: string;
+  memberName: string | null;
+  clusters: StepCluster[];
+}
+
+const memberGroups = computed<ClusterMemberGroup[]>(() => {
+  const groups: ClusterMemberGroup[] = [];
+  const byKey = new Map<string, ClusterMemberGroup>();
+  for (const cluster of clusters.value) {
+    const key = cluster.memberId ?? cluster.memberName ?? "__object__";
+    let group = byKey.get(key);
+    if (!group) {
+      group = { key, memberName: cluster.memberName ?? null, clusters: [] };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    if (!group.memberName && cluster.memberName) {
+      group.memberName = cluster.memberName;
+    }
+    group.clusters.push(cluster);
+  }
+  return groups;
+});
+
+/** Members that own at least one cluster; the object-level bucket is not one. */
+const coveredMemberCount = computed(
+  () => memberGroups.value.filter((group) => group.key !== "__object__").length,
+);
+
+/**
+ * Audit that clustering never merged two members into one cluster. The payload
+ * is already grouped by (member × root cause), so this stays 0 unless a future
+ * writer regresses the member key.
+ */
+const crossMemberClusterCount = computed(() => {
+  let count = 0;
+  for (const group of memberGroups.value) {
+    for (const cluster of group.clusters) {
+      const members = new Set<string>();
+      const owner = cluster.memberName ?? cluster.memberId;
+      if (owner) members.add(owner);
+      for (const item of cluster.cases) {
+        const member = item.memberName ?? item.memberId;
+        if (member) members.add(member);
+      }
+      if (members.size > 1) count += 1;
+    }
+  }
+  return count;
+});
+
+/** Payload index keeps the rank stable across member grouping. */
+const clusterIndexes = computed(
+  () =>
+    new Map(
+      clusters.value.map((cluster, index) => [cluster.clusterId, index]),
+    ),
+);
+
+function clusterRank(cluster: StepCluster): number {
+  return cluster.rank ?? (clusterIndexes.value.get(cluster.clusterId) ?? 0) + 1;
+}
+
+/** Display label of a member group; null is the muted object-level bucket. */
+function groupMemberLabel(group: ClusterMemberGroup): string | null {
+  if (group.memberName) return group.memberName;
+  return group.key === "__object__" ? null : group.key;
+}
+
 const averageConfidence = computed(() => {
   const values = clusters.value
     .map((cluster) => cluster.confidence)
@@ -246,6 +317,8 @@ watch(
       class="wz-stats"
     >
       <span class="st"><b>{{ clusters.length }}</b><span>聚类问题</span></span>
+      <span class="st"><b>{{ coveredMemberCount }}</b><span>覆盖成员</span></span>
+      <span class="st"><b>{{ crossMemberClusterCount }}</b><span>跨成员簇</span></span>
       <span class="st"><b>{{ hasReports ? totalReports : totalCases }}</b><span>{{ hasReports ? "来源归因报告" : "来源 bad case" }}</span></span>
       <span class="st">
         <b>{{ averageConfidence === null ? "—" : `${(averageConfidence * 100).toFixed(0)}%` }}</b>
@@ -283,68 +356,94 @@ watch(
     >
       目标簇已不存在。
     </p>
-    <div
-      v-for="(cluster, index) in clusters"
-      :id="`cluster-${cluster.clusterId}`"
-      :key="cluster.clusterId"
-      class="cluster"
-      :class="{
-        open: expanded.has(cluster.clusterId),
-        highlighted: highlighted === cluster.clusterId,
-      }"
-    >
-      <button
-        class="cluster-head"
-        type="button"
-        :aria-expanded="expanded.has(cluster.clusterId)"
-        @click="toggle(cluster.clusterId)"
+    <div class="cluster-list">
+      <section
+        v-for="group in memberGroups"
+        :key="group.key"
+        class="member-group"
+        data-testid="cluster-member-group"
+        :data-member="group.key"
       >
-        <span class="rank">#{{ cluster.rank ?? index + 1 }}</span>
-        <span class="cid">{{ cluster.clusterId }}</span>
-        <span class="ctitle">{{ cluster.title }}</span>
-        <span
-          class="type-chip"
-          :class="`type-${cluster.category}`"
-        >{{ categoryLabel(cluster.category) }}</span>
-        <span class="meta">{{ clusterHasReports(cluster) ? "报告" : "bad case" }} ×{{ cluster.cases.length }}</span>
-        <span
-          v-if="cluster.confidence !== null"
-          class="meta"
-        >置信度 {{ (cluster.confidence * 100).toFixed(0) }}%</span>
-        <span
-          v-if="cluster.severity !== null"
-          class="meta"
-        >严重程度 {{ cluster.severity.toFixed(1) }}</span>
-        <span class="tail">
-          <span class="caret">▶</span>
-        </span>
-      </button>
-      <div
-        v-if="expanded.has(cluster.clusterId)"
-        class="cluster-body"
-      >
-        <section class="cb-sec">
-          <p class="cb-label">
-            聚类问题描述
-          </p>
-          <p class="cluster-desc">
-            {{ cluster.description || "暂无聚类问题描述" }}
-          </p>
-        </section>
-        <section class="cb-sec">
-          <p class="cb-label">
-            {{ clusterHasReports(cluster)
-              ? `来源归因报告（${cluster.cases.length} 份 · 由归因结论聚类而来）`
-              : `来源 bad case（${cluster.cases.length} 个 · 由归因结论聚类而来）` }}
-          </p>
-          <StepCaseTable
-            :cases="cluster.cases"
-            :wid="wid"
-            :case-sessions="caseSessions"
-            :source-grain="hasReports ? 'report' : 'case'"
-          />
-        </section>
-      </div>
+        <div class="member-group-head">
+          <span
+            v-if="groupMemberLabel(group)"
+            class="member-chip"
+          >{{ groupMemberLabel(group) }}</span>
+          <span
+            v-else
+            class="member-chip is-object-level"
+          >对象级</span>
+          <span>{{ group.clusters.length }} 个簇</span>
+          <span class="hint">{{ groupMemberLabel(group) ? "同成员内按根因聚类" : "对象级兜底" }}</span>
+        </div>
+        <div
+          v-for="cluster in group.clusters"
+          :id="`cluster-${cluster.clusterId}`"
+          :key="cluster.clusterId"
+          class="cluster"
+          :class="{
+            open: expanded.has(cluster.clusterId),
+            highlighted: highlighted === cluster.clusterId,
+          }"
+        >
+          <button
+            class="cluster-head"
+            type="button"
+            :aria-expanded="expanded.has(cluster.clusterId)"
+            @click="toggle(cluster.clusterId)"
+          >
+            <span class="rank">#{{ clusterRank(cluster) }}</span>
+            <span class="cid">{{ cluster.clusterId }}</span>
+            <span class="ctitle">{{ cluster.title }}</span>
+            <span
+              class="type-chip"
+              :class="`type-${cluster.category}`"
+            >{{ categoryLabel(cluster.category) }}</span>
+            <span class="meta">{{ clusterHasReports(cluster) ? "报告" : "bad case" }} ×{{ cluster.cases.length }}</span>
+            <span
+              class="member-chip"
+              :class="{ 'is-object-level': !cluster.memberName }"
+            >{{ cluster.memberName ?? "对象级" }}</span>
+            <span
+              v-if="cluster.confidence !== null"
+              class="meta"
+            >置信度 {{ (cluster.confidence * 100).toFixed(0) }}%</span>
+            <span
+              v-if="cluster.severity !== null"
+              class="meta"
+            >严重程度 {{ cluster.severity.toFixed(1) }}</span>
+            <span class="tail">
+              <span class="caret">▶</span>
+            </span>
+          </button>
+          <div
+            v-if="expanded.has(cluster.clusterId)"
+            class="cluster-body"
+          >
+            <section class="cb-sec">
+              <p class="cb-label">
+                聚类问题描述
+              </p>
+              <p class="cluster-desc">
+                {{ cluster.description || "暂无聚类问题描述" }}
+              </p>
+            </section>
+            <section class="cb-sec">
+              <p class="cb-label">
+                {{ clusterHasReports(cluster)
+                  ? `来源归因报告（${cluster.cases.length} 份 · 由归因结论聚类而来）`
+                  : `来源 bad case（${cluster.cases.length} 个 · 由归因结论聚类而来）` }}
+              </p>
+              <StepCaseTable
+                :cases="cluster.cases"
+                :wid="wid"
+                :case-sessions="caseSessions"
+                :source-grain="hasReports ? 'report' : 'case'"
+              />
+            </section>
+          </div>
+        </div>
+      </section>
     </div>
     <!-- Cluster preview keeps the historical zero-cluster layout. -->
     <p
@@ -558,6 +657,48 @@ watch(
 
 .st.accent b {
   color: var(--blue);
+}
+
+.cluster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.member-group {
+  min-width: 0;
+}
+
+.member-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.member-group-head .hint {
+  color: var(--text-faint);
+  font-size: 10.5px;
+}
+
+.member-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--cyan) 35%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--cyan) 7%, transparent);
+  color: var(--cyan);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.member-chip.is-object-level {
+  border-color: color-mix(in srgb, var(--text-faint) 30%, var(--border));
+  background: transparent;
+  color: var(--text-dim);
 }
 
 .cluster {

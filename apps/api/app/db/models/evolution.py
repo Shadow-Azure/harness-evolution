@@ -242,6 +242,45 @@ evolution_run_candidates = Table(
 )
 
 
+evolution_run_candidate_probes = Table(
+    "evolution_run_candidate_probes",
+    EVOLUTION_METADATA,
+    Column(
+        "id",
+        BigInteger().with_variant(Integer, "sqlite"),
+        primary_key=True,
+        autoincrement=True,
+    ),
+    Column(
+        "run_id",
+        String(36),
+        ForeignKey("evolution_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column(
+        "bad_case_id",
+        String(64),
+        ForeignKey("bad_cases.bad_case_id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column(
+        "probe_id",
+        String(64),
+        ForeignKey("probe_reports.probe_id"),
+        nullable=False,
+    ),
+    Column("member_id", String(36), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint(
+        "run_id",
+        "bad_case_id",
+        "probe_id",
+        name="uq_evolution_run_candidate_probes_triple",
+    ),
+    Index("ix_evolution_run_candidate_probes_run_case", "run_id", "bad_case_id"),
+    Index("ix_evolution_run_candidate_probes_probe", "probe_id"),
+)
+
 probe_clusters = Table(
     "probe_clusters",
     EVOLUTION_METADATA,
@@ -259,6 +298,7 @@ probe_clusters = Table(
     Column("impact", Float, nullable=True),
     Column("severity", Float, nullable=True),
     Column("rank", Integer, nullable=True),
+    Column("member_id", String(36), nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     UniqueConstraint("run_id", "seq", name="uq_probe_clusters_run_seq"),
     Index("ix_probe_clusters_run", "run_id"),
@@ -503,6 +543,7 @@ class ProbeClusterRecord:
     severity: float | None
     rank: int | None
     created_at: datetime
+    member_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -638,6 +679,7 @@ class ClusterWrite:
     confidence: float | None = None
     severity: float | None = None
     rank: int | None = None
+    member_id: str | None = None
 
 
 def _optional_text(value: object) -> str | None:
@@ -803,6 +845,7 @@ def record_from_probe_cluster(row: Mapping[str, Any]) -> ProbeClusterRecord:
         severity=float(row["severity"]) if row["severity"] is not None else None,
         rank=int(row["rank"]) if row["rank"] is not None else None,
         created_at=_timestamp(row["created_at"]),
+        member_id=_optional_text(row.get("member_id")),
     )
 
 

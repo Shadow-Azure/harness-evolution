@@ -58,9 +58,8 @@ def _hash_segment(value: object) -> str:
 class CaseInputArchive:
     def __init__(self, root: Path, item: AttributionInput):
         self.item = item
-        self.case_path = (
-            root / "attribute_input/batches" / disk_id(item.run_id) / disk_id(item.bad_case_id)
-        )
+        base = root / "attribute_input/batches" / disk_id(item.run_id) / disk_id(item.bad_case_id)
+        self.case_path = base / "reports" / disk_id(item.report_key) if item.report_key else base
         self.sessions = root / "attribute_input/sessions" / disk_id(item.session_id)
         self.sources = root / "attribute_source/snapshots"
 
@@ -99,6 +98,9 @@ class CaseInputArchive:
                 "subDir": item.sub_dir,
             }
         identity["definitionKey"] = item.definition_key
+        if item.report_key:
+            identity["memberId"] = item.member_id
+            identity["scope"] = item.scope
         return identity
 
     def load(self) -> dict[str, str] | None:

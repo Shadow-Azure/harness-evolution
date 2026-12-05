@@ -81,6 +81,27 @@ const reportRows = computed(
   () => props.step.payload.rows.filter((row) => row.attributionId !== ""),
 );
 const reportCount = computed(() => reportRows.value.length);
+
+/** One bad case with every member report that points at it, in row order. */
+interface AttributionCaseGroup {
+  badCaseId: string;
+  rows: StepAttributionRow[];
+}
+
+const caseGroups = computed<AttributionCaseGroup[]>(() => {
+  const groups: AttributionCaseGroup[] = [];
+  const byCase = new Map<string, AttributionCaseGroup>();
+  for (const row of props.step.payload.rows) {
+    let group = byCase.get(row.badCaseId);
+    if (!group) {
+      group = { badCaseId: row.badCaseId, rows: [] };
+      byCase.set(row.badCaseId, group);
+      groups.push(group);
+    }
+    group.rows.push(row);
+  }
+  return groups;
+});
 const objectLevelRows = computed(
   () => props.step.payload.rows.filter((row) => row.objectLevel),
 );
@@ -114,19 +135,24 @@ interface AttributionMemberBucket {
 
 const memberDistribution = computed<AttributionMemberBucket[]>(() => {
   const reportCounts = new Map<string, number>();
-  const candidateCounts = new Map<string, number>();
-  let objectLevelCandidates = 0;
+  const candidateCases = new Map<string, Set<string>>();
+  const objectLevelCases = new Set<string>();
   let objectLevelReports = 0;
   for (const row of props.step.payload.rows) {
     if (row.objectLevel) {
-      objectLevelCandidates += 1;
+      objectLevelCases.add(row.badCaseId);
       if (row.attributionId) objectLevelReports += 1;
       continue;
     }
     if (!row.memberName) continue;
-    candidateCounts.set(row.memberName, (candidateCounts.get(row.memberName) ?? 0) + 1);
+    const cases = candidateCases.get(row.memberName) ?? new Set<string>();
+    cases.add(row.badCaseId);
+    candidateCases.set(row.memberName, cases);
     if (row.attributionId) {
-      reportCounts.set(row.memberName, (reportCounts.get(row.memberName) ?? 0) + 1);
+      reportCounts.set(
+        row.memberName,
+        (reportCounts.get(row.memberName) ?? 0) + 1,
+      );
     }
   }
   const buckets: AttributionMemberBucket[] = members.value.map((member) => ({
@@ -134,25 +160,25 @@ const memberDistribution = computed<AttributionMemberBucket[]>(() => {
     label: member.name,
     objectLevel: false,
     reports: reportCounts.get(member.name) ?? 0,
-    candidates: candidateCounts.get(member.name) ?? 0,
+    candidates: candidateCases.get(member.name)?.size ?? 0,
   }));
-  for (const [name, count] of candidateCounts) {
+  for (const [name, cases] of candidateCases) {
     if (buckets.some((bucket) => bucket.label === name)) continue;
     buckets.push({
       key: `member:${name}`,
       label: name,
       objectLevel: false,
       reports: reportCounts.get(name) ?? 0,
-      candidates: count,
+      candidates: cases.size,
     });
   }
-  if (objectLevelCandidates > 0) {
+  if (objectLevelCases.size > 0) {
     buckets.push({
       key: "object-level",
       label: "对象级",
       objectLevel: true,
       reports: objectLevelReports,
-      candidates: objectLevelCandidates,
+      candidates: objectLevelCases.size,
     });
   }
   return buckets;
@@ -343,6 +369,14 @@ async function cancelJob(jobId: string): Promise<void> {
     </h3>
     <div class="wz-stats">
       <span class="st"><b>{{ summary.potential }}</b><span>潜在 bad case</span></span>
+      <span
+        class="st"
+        title="本次归因的结果行数，一个 case 可由多个成员各产出一份报告。"
+      ><b>{{ summary.reports }}</b><span>归因报告</span></span>
+      <span
+        class="st"
+        title="产出一份以上成员报告的 case 数。"
+      ><b>{{ summary.multiMemberCases }}</b><span>多成员 case</span></span>
       <span class="st accent"><b>{{ reportCount }}</b><span>已出报告</span></span>
       <span
         class="st"
@@ -550,7 +584,7 @@ async function cancelJob(jobId: string): Promise<void> {
         >{{ bucket.label }}</span>
         <b>{{ bucket.reports }}</b><span>条报告</span><span class="ms-sub">{{ bucket.candidates }} 条候选</span>
       </span>
-      <span class="ms-total">{{ reportCount }} 条报告 / {{ summary.potential }} 条潜在 case · 潜在关联在进化对象级</span>
+      <span class="ms-total">{{ summary.reports }} 条报告 / {{ summary.potential }} 条潜在 case · {{ summary.multiMemberCases }} 条 case 产出多成员报告 · 潜在关联在进化对象级</span>
     </div>
     <p
       v-if="objectLevelTotal > 0"
@@ -578,121 +612,134 @@ async function cancelJob(jobId: string): Promise<void> {
           </tr>
         </thead>
         <tbody>
-          <tr
-            v-for="row in step.payload.rows"
-            :key="row.badCaseId + row.attributionId"
+          <template
+            v-for="group in caseGroups"
+            :key="group.badCaseId"
           >
-            <td
-              class="id mono"
-              :title="row.badCaseId"
+            <tr
+              v-for="(row, rowIndex) in group.rows"
+              :key="row.badCaseId + row.attributionId"
+              :class="{ 'multi-report-row': group.rows.length > 1 }"
             >
-              <a
-                :href="badCaseDeepLink(wid, row.sessionId, row.badCaseId, 'desc')"
+              <td
+                v-if="rowIndex === 0"
+                class="id mono attr-source"
+                :rowspan="group.rows.length"
                 :title="row.badCaseId"
-                :aria-label="`来源问题 ${row.badCaseId}，在新窗口打开问题描述`"
-                rel="noopener noreferrer"
-                target="_blank"
-              >{{ row.badCaseId }}</a>
-            </td>
-            <td class="evo-member">
-              <span class="evo-object">{{ evolutionObjectLabel }}</span> ·
-              <span
-                v-if="row.objectLevel"
-                class="object-level-chip"
-              >对象级 · {{ row.attributionId ? "已归因" : "未归因" }}</span>
-              <span
-                v-else
-                class="evo-name"
-              >{{ row.memberName ?? "—" }}</span>
-              <span
-                v-if="row.caseObjectName"
-                class="case-object-note"
-              >case 对象：{{ row.caseObjectName }}</span>
-            </td>
-            <td
-              class="report-id mono"
-              :title="row.attributionId || undefined"
-            >
-              <a
-                v-if="row.attributionId"
-                :href="
-                  badCaseDeepLink(
-                    wid,
-                    row.sessionId,
-                    row.badCaseId,
-                    'attr',
-                    row.attributionId,
-                    row.reportRevision,
-                  )
-                "
-                :aria-label="`归因报告 ${row.attributionId}，在新窗口打开归因分析`"
-                rel="noopener noreferrer"
-                target="_blank"
-                title="归因报告 ID · 打开归因分析"
-              >{{ row.attributionId }}</a>
-              <span v-else>—</span>
-            </td>
-            <td>
-              <span
-                class="type-chip"
-                :class="categoryClass(row)"
-              >{{ categoryLabel(row) }}</span>
-            </td>
-            <td class="desc">
-              {{ row.description }}
-            </td>
-            <td>
-              <span
-                class="source-chip"
-                :class="row.source"
-              >{{ row.objectLevel ? "对象级" : sourceLabel(row.source) }}</span>
-            </td>
-            <td class="mono">
-              {{ confidenceLabel(row.confidence) }}
-            </td>
-            <td class="membership">
-              <template v-if="row.objectLevel && !row.attributionId">
-                未归因
-              </template>
-              <template v-else-if="row.source === 'skipped'">
-                跳过
-              </template>
-              <template v-else>
-                {{ row.excluded ? "已移出" : row.conclusion === "attributed" || (!row.conclusion && row.category) ? "参与" : "不参与" }}
-                <button
-                  v-if="row.excluded && canAdjust && row.reportRevision"
-                  type="button"
-                  class="restore"
-                  :disabled="savingReview"
-                  @click="changeInputs('restore', row.reportRevision)"
-                >
-                  恢复
-                </button>
-              </template>
-            </td>
-            <td>
-              <AttributionFeedback
-                v-if="row.attributionId && row.reportRevision"
-                :key="row.reportRevision"
-                :wid="wid"
-                :run-id="run.runId"
-                :case-id="row.badCaseId"
-                :report-id="row.attributionId"
-                :revision="row.reportRevision"
-                :target="run.evolutionObjectName || row.objectName || run.target.name"
-                :member="row.memberId ? row.memberName : null"
-                :target-version="row.objectVersion || run.target.version"
-                :title="row.description"
-                :skill="row.skillKey"
-                :mine="row.feedback"
-                :review="review"
-                :attributed="row.conclusion === 'attributed'"
-                :excluded="row.excluded"
-                :can-adjust="canAdjust"
-              />
-              <span v-else>—</span>
-            </td>
-          </tr>
+                data-testid="attribution-case-group"
+              >
+                <a
+                  :href="badCaseDeepLink(wid, row.sessionId, row.badCaseId, 'desc')"
+                  :title="row.badCaseId"
+                  :aria-label="`来源问题 ${row.badCaseId}，在新窗口打开问题描述`"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >{{ row.badCaseId }}</a>
+                <span
+                  v-if="row.caseObjectName"
+                  class="case-object-note"
+                >case 对象：{{ row.caseObjectName }}</span>
+                <span
+                  v-if="group.rows.length > 1"
+                  class="member-report-badge"
+                >{{ group.rows.length }} 份成员报告</span>
+              </td>
+              <td class="evo-member">
+                <span class="evo-object">{{ evolutionObjectLabel }}</span> ·
+                <span
+                  v-if="row.objectLevel"
+                  class="object-level-chip"
+                >对象级 · {{ row.attributionId ? "已归因" : "未归因" }}</span>
+                <span
+                  v-else
+                  class="member-chip"
+                >{{ row.memberName ?? "—" }}</span>
+              </td>
+              <td
+                class="report-id mono"
+                :title="row.attributionId || undefined"
+              >
+                <a
+                  v-if="row.attributionId"
+                  :href="
+                    badCaseDeepLink(
+                      wid,
+                      row.sessionId,
+                      row.badCaseId,
+                      'attr',
+                      row.attributionId,
+                      row.reportRevision,
+                    )
+                  "
+                  :aria-label="`归因报告 ${row.attributionId}，在新窗口打开归因分析`"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                  title="归因报告 ID · 打开归因分析"
+                >{{ row.attributionId }}</a>
+                <span v-else>—</span>
+              </td>
+              <td>
+                <span
+                  class="type-chip"
+                  :class="categoryClass(row)"
+                >{{ categoryLabel(row) }}</span>
+              </td>
+              <td class="desc">
+                {{ row.description }}
+              </td>
+              <td>
+                <span
+                  class="source-chip"
+                  :class="row.source"
+                >{{ row.objectLevel ? "对象级" : sourceLabel(row.source) }}</span>
+              </td>
+              <td class="mono">
+                {{ confidenceLabel(row.confidence) }}
+              </td>
+              <td class="membership">
+                <template v-if="row.objectLevel && !row.attributionId">
+                  未归因
+                </template>
+                <template v-else-if="row.source === 'skipped'">
+                  跳过
+                </template>
+                <template v-else>
+                  {{ row.excluded ? "已移出" : row.conclusion === "attributed" || (!row.conclusion && row.category) ? "参与" : "不参与" }}
+                  <button
+                    v-if="row.excluded && canAdjust && row.reportRevision"
+                    type="button"
+                    class="restore"
+                    :disabled="savingReview"
+                    @click="changeInputs('restore', row.reportRevision)"
+                  >
+                    恢复
+                  </button>
+                </template>
+              </td>
+              <td>
+                <AttributionFeedback
+                  v-if="row.attributionId && row.reportRevision"
+                  :key="row.reportRevision"
+                  :wid="wid"
+                  :run-id="run.runId"
+                  :case-id="row.badCaseId"
+                  :report-id="row.attributionId"
+                  :revision="row.reportRevision"
+                  :target="run.evolutionObjectName || row.objectName || run.target.name"
+                  :member="row.memberId ? row.memberName : null"
+                  :target-version="row.objectVersion || run.target.version"
+                  :title="row.description"
+                  :skill="row.skillKey"
+                  :mine="row.feedback"
+                  :review="review"
+                  :attributed="row.conclusion === 'attributed'"
+                  :excluded="row.excluded"
+                  :can-adjust="canAdjust"
+                />
+                <span v-else>—</span>
+              </td>
+            </tr>
+          </template>
         </tbody>
       </table>
     </div>
@@ -813,6 +860,27 @@ async function cancelJob(jobId: string): Promise<void> {
 
 .evo-member {
   white-space: nowrap;
+}
+
+.attr-source {
+  max-width: 240px;
+  vertical-align: top;
+  white-space: normal;
+}
+
+.member-report-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--purple) 10%, transparent);
+  color: var(--purple);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.multi-report-row > td {
+  border-top-style: dashed;
 }
 
 .evo-object {

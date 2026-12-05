@@ -467,3 +467,41 @@ async def test_oversized_attribution_review_batches_by_category(
     }
     assert [item.task for item in degraded] == [REVIEW_TASK]
     assert "category batches" in degraded[0].reason
+
+
+def test_drafts_and_lexical_groups_never_merge_different_members() -> None:
+    """The same conclusion text from two members stays two drafts and two clusters."""
+    probes = (
+        ProbeForCluster("p-member-a", "prompt", "missing regression gate", "member-a"),
+        ProbeForCluster("p-member-b", "prompt", "missing regression gate", "member-b"),
+        ProbeForCluster("p-object", "prompt", "missing regression gate", None),
+    )
+    drafts = build_attribution_drafts(probes)
+    assert [(draft.probes, draft.member_id) for draft in drafts] == [
+        (("p-object",), None),
+        (("p-member-a",), "member-a"),
+        (("p-member-b",), "member-b"),
+    ]
+
+    clustered = cluster_llm._fallback_groups(drafts, grouping="attribution")
+    assert len(clustered) == 3
+    assert {group.member_id for group in clustered} == {"member-a", "member-b", None}
+
+
+def test_review_rejects_cross_member_merge() -> None:
+    """A review item that merges two members is a hard contract violation."""
+    drafts = (
+        ClusterDraft(type="prompt", description="a", probes=("p-a",), member_id="member-a"),
+        ClusterDraft(type="prompt", description="b", probes=("p-b",), member_id="member-b"),
+    )
+    output = cluster_llm.ClusterReviewOutput(
+        clusters=[
+            cluster_llm.ClusterReviewItem(
+                from_keys=["D1", "D2"],
+                title="merged",
+                description="",
+            ),
+        ],
+    )
+    with pytest.raises(cluster_llm.ClusterContractError, match="different members"):
+        cluster_llm.validate_review_partition(output, drafts)

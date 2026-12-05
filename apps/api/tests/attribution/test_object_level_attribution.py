@@ -122,9 +122,12 @@ async def _create_run(
     run_id: str,
     *,
     targets: list[dict[str, object]],
+    session_members: list[str] | None = None,
 ) -> None:
     """Insert one run whose member snapshots are the supplied targets."""
     hit_members = [str(target["object_name"]) for target in targets]
+    if session_members is not None:
+        hit_members = session_members
     await EvolutionRepository(database).create_run(
         {
             "id": run_id,
@@ -152,7 +155,7 @@ async def _create_run(
                     {
                         "sessionId": SESSION_ID,
                         "title": "object-level session",
-                        "members": [*hit_members, hit_members[0]],
+                        "members": ([*hit_members, hit_members[0]] if hit_members else []),
                         "badCaseCount": 2,
                         "potentialCount": 2,
                     },
@@ -216,7 +219,13 @@ async def _seed_candidates(database: Database, run_id: str) -> None:
     )
 
 
-async def _seed_run(database: Database, run_id: str, *, targets: list[dict[str, object]]) -> None:
+async def _seed_run(
+    database: Database,
+    run_id: str,
+    *,
+    targets: list[dict[str, object]],
+    session_members: list[str] | None = None,
+) -> None:
     """Seed the Session, the two cases, the run, and its candidates."""
     main_agent_id = await seed_session(database)
     await seed_knowledge_event(database, main_agent_id)
@@ -236,7 +245,7 @@ async def _seed_run(database: Database, run_id: str, *, targets: list[dict[str, 
         object_type="agent",
         title="成员自身 case",
     )
-    await _create_run(database, run_id, targets=targets)
+    await _create_run(database, run_id, targets=targets, session_members=session_members)
     await _seed_candidates(database, run_id)
 
 
@@ -371,10 +380,10 @@ async def _facts_with(
     )
 
 
-async def test_two_member_run_attributes_the_object_level_case(
+async def test_two_member_run_attributes_the_discovery_case_per_member(
     two_member: ObjectLevelHarness,
 ) -> None:
-    """The discovery case gets a real object-scope report, not a first member."""
+    """A discovery case fans out to every member observed in its Session."""
     harness = two_member
     run = await _load_run(harness.database, harness.run_id)
     candidates = await _candidates(harness.database, harness.run_id)
@@ -382,53 +391,46 @@ async def test_two_member_run_attributes_the_object_level_case(
     member = candidates[MEMBER_CASE_ID]
     discovery_case = _runner_cases()[0]
 
-    # The candidate stays object-level; member resolution still refuses a fallback.
     assert discovery.member_id is None
     assert discovery.probe_id is not None
     assert _target_for(run, discovery_case) is None
-    assert await _probe_count(harness.database, DISCOVERY_CASE_ID) == 1
+    assert await _probe_count(harness.database, DISCOVERY_CASE_ID) == 2
 
-    # The member-bound case keeps its own member and cache path.
     assert member.member_id == MEMBER_ONE_ID
     assert member.probe_id is not None
-    items = {item.bad_case_id: item for item in harness.engine.items}
-    assert set(items) == {DISCOVERY_CASE_ID, MEMBER_CASE_ID}
-    object_item = items[DISCOVERY_CASE_ID]
-    assert object_item.scope == "object"
-    assert object_item.member_id is None
-    assert object_item.probe_object == TWO_MEMBER_RUN_ID
-    assert [member.object_name for member in object_item.object_members] == [
-        MEMBER_ONE_NAME,
-        MEMBER_TWO_NAME,
+    discovery_items = [
+        item for item in harness.engine.items if item.bad_case_id == DISCOVERY_CASE_ID
     ]
-    assert items[MEMBER_CASE_ID].scope == "member"
-    assert items[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
-    assert items[MEMBER_CASE_ID].probe_object == MEMBER_ONE_NAME
+    assert {item.member_id for item in discovery_items} == {MEMBER_ONE_ID, MEMBER_TWO_ID}
+    assert {item.scope for item in discovery_items} == {"member"}
+    member_item = next(item for item in harness.engine.items if item.bad_case_id == MEMBER_CASE_ID)
+    assert member_item.scope == "member"
+    assert member_item.member_id == MEMBER_ONE_ID
 
     summary = harness.summary
     assert summary.processed == 2
-    assert summary.created == 2
+    assert summary.created == 4
     assert summary.reused == 0
     assert summary.skipped == 0
-    assert summary.evidence_skipped == 0
-    assert summary.object_level_attributed == 1
-    assert summary.object_level_skipped == 0
+    assert summary.object_level_attributed == 0
+    assert summary.member_reports == 4
+    assert summary.multi_member_cases == 2
 
-    records = {
-        record.bad_case_id: record
+    records = [
+        record
         for record in await AttributionRepository(harness.database).list_run_attributions(
             harness.run_id
         )
-    }
-    object_record = records[DISCOVERY_CASE_ID]
-    assert object_record.member_id is None
-    assert object_record.evolution_object_id is None
-    assert object_record.probe_object == TWO_MEMBER_RUN_ID
-    assert object_record.execution_manifest is not None
-    assert object_record.execution_manifest["scope"] == "object"
-    assert object_record.execution_manifest["members"]
-    assert object_record.report_payload is not None
-    assert object_record.report_payload["targetScope"] == "object"
+        if record.bad_case_id == DISCOVERY_CASE_ID
+    ]
+    assert {record.member_id for record in records} == {MEMBER_ONE_ID, MEMBER_TWO_ID}
+    assert {record.probe_object for record in records} == {MEMBER_ONE_NAME, MEMBER_TWO_NAME}
+
+    facts = await _facts_with(harness.database, run, with_reports=True)
+    rows = [row for row in _v2_attribution_rows(facts) if row.bad_case_id == DISCOVERY_CASE_ID]
+    assert {row.member_id for row in rows} == {MEMBER_ONE_ID, MEMBER_TWO_ID}
+    assert len(rows) == 2
+    assert all(row.object_level is False for row in rows)
 
 
 async def test_object_level_report_failure_is_an_explicit_skip() -> None:
@@ -443,6 +445,7 @@ async def test_object_level_report_failure_is_an_explicit_skip() -> None:
                 _member_target(MEMBER_ONE_ID, MEMBER_ONE_NAME, "agents/code-generator"),
                 _member_target(MEMBER_TWO_ID, MEMBER_TWO_NAME, "skills/codespec"),
             ],
+            session_members=[],
         )
         run = await _load_run(database, "run-object-level-failure")
 
@@ -588,7 +591,7 @@ async def test_legacy_report_without_member_keeps_category(
     legacy = replace(member_record, member_id=None)
     rows = {
         row.bad_case_id: row
-        for row in _v2_attribution_rows(facts, reports={MEMBER_CASE_ID: legacy})
+        for row in _v2_attribution_rows(facts, reports={MEMBER_CASE_ID: (legacy,)})
     }
     row = rows[MEMBER_CASE_ID]
     assert row.object_level is False
@@ -599,83 +602,104 @@ async def test_legacy_report_without_member_keeps_category(
 
 
 async def test_two_member_projection_creates_object_level_rows(
-    two_member: ObjectLevelHarness,
+    tmp_path: Path,
 ) -> None:
     """Step 3/4/5 project a real object-level report without a member name."""
-    harness = two_member
-    run = await _load_run(harness.database, harness.run_id)
-    facts = await _facts_with(harness.database, run, with_reports=True)
+    database = await _open_database(tmp_path, "object-projection")
+    try:
+        await _seed_run(
+            database,
+            TWO_MEMBER_RUN_ID,
+            targets=[
+                _member_target(MEMBER_ONE_ID, MEMBER_ONE_NAME, "agents/code-generator"),
+                _member_target(MEMBER_TWO_ID, MEMBER_TWO_NAME, "skills/codespec"),
+            ],
+            session_members=[],
+        )
+        run = await _load_run(database, TWO_MEMBER_RUN_ID)
+        engine = RecordingEngine()
+        await AttributionRunner(
+            AttributionRepository(database),
+            engine_factory=lambda _: engine,
+        ).run(run, _runner_cases(), cache_enabled=True)
+        facts = await _facts_with(database, run, with_reports=True)
 
-    attribution_rows = {row.bad_case_id: row for row in _v2_attribution_rows(facts)}
-    discovery_row = attribution_rows[DISCOVERY_CASE_ID]
-    assert discovery_row.object_level is True
-    assert discovery_row.attribution_id
-    assert discovery_row.category == "prompt"
-    assert discovery_row.conclusion == "attributed"
-    assert discovery_row.confidence == 0.8
-    assert discovery_row.source == "fresh"
-    assert discovery_row.member_id is None
-    assert discovery_row.member_name is None
-    assert discovery_row.object_name is None
-    assert discovery_row.description == "归因结论"
+        attribution_rows = {row.bad_case_id: row for row in _v2_attribution_rows(facts)}
+        discovery_row = attribution_rows[DISCOVERY_CASE_ID]
+        assert discovery_row.object_level is True
+        assert discovery_row.attribution_id
+        assert discovery_row.category == "prompt"
+        assert discovery_row.conclusion == "attributed"
+        assert discovery_row.confidence == 0.8
+        assert discovery_row.source == "fresh"
+        assert discovery_row.member_id is None
+        assert discovery_row.member_name is None
+        assert discovery_row.object_name is None
+        assert discovery_row.description == "归因结论"
 
-    member_row = attribution_rows[MEMBER_CASE_ID]
-    assert member_row.object_level is False
-    assert member_row.source == "fresh"
-    assert member_row.category == "prompt"
-    assert member_row.member_id == MEMBER_ONE_ID
-    assert member_row.member_name == MEMBER_ONE_NAME
-    assert member_row.attribution_id
+        member_row = attribution_rows[MEMBER_CASE_ID]
+        assert member_row.object_level is False
+        assert member_row.source == "fresh"
+        assert member_row.category == "prompt"
+        assert member_row.member_id == MEMBER_ONE_ID
+        assert member_row.member_name == MEMBER_ONE_NAME
+        assert member_row.attribution_id
 
-    potential_rows = {row.bad_case_id: row for row in _v2_potential_rows(facts)}
-    assert potential_rows[DISCOVERY_CASE_ID].object_level is True
-    assert potential_rows[DISCOVERY_CASE_ID].member_id is None
-    assert potential_rows[DISCOVERY_CASE_ID].object_name == DISCOVERY_OBJECT
-    assert potential_rows[DISCOVERY_CASE_ID].hit_members == [MEMBER_ONE_NAME, MEMBER_TWO_NAME]
-    assert potential_rows[MEMBER_CASE_ID].object_level is False
-    assert potential_rows[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
+        potential_rows = {row.bad_case_id: row for row in _v2_potential_rows(facts)}
+        assert potential_rows[DISCOVERY_CASE_ID].object_level is True
+        assert potential_rows[DISCOVERY_CASE_ID].member_id is None
+        assert potential_rows[DISCOVERY_CASE_ID].object_name == DISCOVERY_OBJECT
+        assert potential_rows[DISCOVERY_CASE_ID].hit_members == []
+        assert potential_rows[MEMBER_CASE_ID].object_level is False
+        assert potential_rows[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
 
-    cluster_cases = {case.bad_case_id: case for case in _cluster_cases(facts, "cluster-member")}
-    assert len(cluster_cases) == len(facts.cluster_links["cluster-member"])
-    object_case = cluster_cases[DISCOVERY_CASE_ID]
-    assert object_case.object_level is True
-    assert object_case.member_id is None
-    assert object_case.member_name is None
-    assert object_case.attribution_id
-    assert len(object_case.report_revision or "") == 64
-    assert object_case.session_id
-    assert object_case.report_category == "prompt"
-    assert object_case.report_conclusion == "attributed"
-    assert object_case.report_description == "归因结论"
-    assert object_case.report_at is not None
-    member_case = cluster_cases[MEMBER_CASE_ID]
-    assert member_case.member_id == MEMBER_ONE_ID
-    assert member_case.member_name == MEMBER_ONE_NAME
-    assert member_case.object_level is False
-    assert member_case.attribution_id
+        cluster_cases = {case.bad_case_id: case for case in _cluster_cases(facts, "cluster-member")}
+        assert len(cluster_cases) == len(facts.cluster_links["cluster-member"])
+        object_case = cluster_cases[DISCOVERY_CASE_ID]
+        assert object_case.object_level is True
+        assert object_case.member_id is None
+        assert object_case.member_name is None
+        assert object_case.attribution_id
+        assert len(object_case.report_revision or "") == 64
+        assert object_case.session_id
+        assert object_case.report_category == "prompt"
+        assert object_case.report_conclusion == "attributed"
+        assert object_case.report_description == "归因结论"
+        assert object_case.report_at is not None
+        member_case = cluster_cases[MEMBER_CASE_ID]
+        assert member_case.member_id == MEMBER_ONE_ID
+        assert member_case.member_name == MEMBER_ONE_NAME
+        assert member_case.object_level is False
+        assert member_case.attribution_id
 
-    # A report-less member case keeps its candidate member instead of being
-    # silently promoted to object-level; only a member-less candidate is
-    # object-level.
-    facts_without_reports = await _facts_with(harness.database, run, with_reports=False)
-    unreported = {
-        case.bad_case_id: case for case in _cluster_cases(facts_without_reports, "cluster-member")
-    }
-    assert unreported[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
-    assert unreported[MEMBER_CASE_ID].member_name == MEMBER_ONE_NAME
-    assert unreported[MEMBER_CASE_ID].object_level is False
-    assert unreported[MEMBER_CASE_ID].attribution_id is None
-    assert unreported[MEMBER_CASE_ID].report_description is None
-    assert unreported[MEMBER_CASE_ID].report_at is None
-    assert unreported[DISCOVERY_CASE_ID].object_level is True
-    assert unreported[DISCOVERY_CASE_ID].attribution_id is None
-    unreported_attr = {row.bad_case_id: row for row in _v2_attribution_rows(facts_without_reports)}
-    assert unreported_attr[MEMBER_CASE_ID].source == "skipped"
-    assert unreported_attr[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
-    assert unreported_attr[MEMBER_CASE_ID].member_name == MEMBER_ONE_NAME
-    assert unreported_attr[MEMBER_CASE_ID].object_level is False
-    assert unreported_attr[DISCOVERY_CASE_ID].object_level is True
-    assert unreported_attr[DISCOVERY_CASE_ID].attribution_id == ""
+        # A report-less member case keeps its candidate member instead of being
+        # silently promoted to object-level; only a member-less candidate is
+        # object-level.
+        facts_without_reports = await _facts_with(database, run, with_reports=False)
+        unreported = {
+            case.bad_case_id: case
+            for case in _cluster_cases(facts_without_reports, "cluster-member")
+        }
+        assert unreported[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
+        assert unreported[MEMBER_CASE_ID].member_name == MEMBER_ONE_NAME
+        assert unreported[MEMBER_CASE_ID].object_level is False
+        assert unreported[MEMBER_CASE_ID].attribution_id is None
+        assert unreported[MEMBER_CASE_ID].report_description is None
+        assert unreported[MEMBER_CASE_ID].report_at is None
+        assert unreported[DISCOVERY_CASE_ID].object_level is True
+        assert unreported[DISCOVERY_CASE_ID].attribution_id is None
+        unreported_attr = {
+            row.bad_case_id: row for row in _v2_attribution_rows(facts_without_reports)
+        }
+        assert unreported_attr[MEMBER_CASE_ID].source == "skipped"
+        assert unreported_attr[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
+        assert unreported_attr[MEMBER_CASE_ID].member_name == MEMBER_ONE_NAME
+        assert unreported_attr[MEMBER_CASE_ID].object_level is False
+        assert unreported_attr[DISCOVERY_CASE_ID].object_level is True
+        assert unreported_attr[DISCOVERY_CASE_ID].attribution_id == ""
+
+    finally:
+        await database.dispose()
 
 
 async def test_single_member_run_still_attributes_the_discovery_case(

@@ -35,6 +35,42 @@ export function runTargetLabel(run: RunTargetsSource): string {
 }
 
 /**
+ * Resolve the change-scope directory of one cluster/round from the run member
+ * snapshot. Reports that cannot identify a single member fall back to the
+ * member union so an object-level round still shows every directory it may
+ * touch, never a borrowed first member.
+ * @param run Run card or detail shell with an optional member snapshot.
+ * @param memberId Cluster/round member id, null for an object-level round.
+ * @param memberName Cluster/round member name, null for an object-level round.
+ * @returns The matched member subDir, else every run subDir joined as the union.
+ */
+export function memberScopeDir(
+  run: RunTargetsSource,
+  memberId?: string | null,
+  memberName?: string | null,
+): string {
+  const members = runTargets(run);
+  const byId =
+    memberId != null
+      ? members.find((member) => member.memberId === memberId)
+      : undefined;
+  const matched =
+    byId ??
+    (memberName != null
+      ? members.find((member) => member.name === memberName)
+      : undefined);
+  if (matched?.subDir) return matched.subDir;
+  const dirs = [
+    ...new Set(
+      members
+        .map((member) => member.subDir)
+        .filter((dir): dir is string => Boolean(dir)),
+    ),
+  ];
+  return dirs.join("、") || run.target.subDir || "—";
+}
+
+/**
  * Select the first active step, otherwise the last completed step.
  * @param steps Seven backend-owned run steps.
  * @returns The stable key to open when no valid query selection exists.

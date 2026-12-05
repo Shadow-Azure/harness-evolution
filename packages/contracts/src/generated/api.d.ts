@@ -6048,6 +6048,16 @@ export interface components {
              */
             fresh: number;
             /**
+             * Memberreports
+             * @default 0
+             */
+            memberReports: number;
+            /**
+             * Multimembercases
+             * @default 0
+             */
+            multiMemberCases: number;
+            /**
              * Nontarget
              * @default 0
              */
@@ -6072,6 +6082,11 @@ export interface components {
              * @default 0
              */
             potential: number;
+            /**
+             * Reports
+             * @default 0
+             */
+            reports: number;
             /**
              * Reused
              * @default 0
@@ -6110,6 +6125,10 @@ export interface components {
             confidence: number | null;
             /** Description */
             description: string;
+            /** Memberid */
+            memberId?: string | null;
+            /** Membername */
+            memberName?: string | null;
             /** Rank */
             rank: number | null;
             /** Severity */
@@ -6451,6 +6470,10 @@ export interface components {
             confidence: number | null;
             eval: components["schemas"]["StepRoundEval"];
             finalCommit?: components["schemas"]["StepFinalCommit"] | null;
+            /** Memberid */
+            memberId?: string | null;
+            /** Membername */
+            memberName?: string | null;
             patch: components["schemas"]["StepRoundPatch"] | null;
             push: components["schemas"]["StepRoundPush"];
             /** Roundid */
@@ -6518,6 +6541,10 @@ export interface components {
             diff?: string[] | null;
             /** Files */
             files: components["schemas"]["StepRoundFilePatch"][];
+            /** Memberid */
+            memberId?: string | null;
+            /** Membername */
+            memberName?: string | null;
             /** Note */
             note?: string | null;
         };

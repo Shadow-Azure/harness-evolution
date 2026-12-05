@@ -77,6 +77,7 @@ class PatchBundle:
     intent: EditPlan | None = None
     report: tuple[EditStatus, ...] = ()
     unified_diff: str = ""
+    member: object | None = None
 
     def __post_init__(self) -> None:
         """Reject an empty bundle, a blank note, or a repeated file path."""
@@ -409,12 +410,16 @@ class AgentEditPatchSource:
         del round_seq
         self._last_ai_call = None
         workspace = _agent_workspace(run)
-        allowed = _run_allowed_paths(run)
+        member = getattr(trace, "member", None)
+        if member is not None:
+            allowed = _allowed_paths(str(getattr(member, "sub_dir", "")))
+        else:
+            allowed = _run_allowed_paths(run)
         try:
             result = await self._provider.edit_workspace(
                 EditRequest(
                     workspace=workspace,
-                    prompt=_edit_prompt(run, trace, allowed=allowed),
+                    prompt=_edit_prompt(run, trace, allowed=allowed, member=member),
                     allowed_paths=allowed,
                 ),
             )
@@ -437,7 +442,17 @@ class AgentEditPatchSource:
             note=plan.summary,
             intent=plan,
             report=application.report,
+            member=member,
         )
+
+
+def _source_sub_dir(run: EvolutionRunRecord, member: object | None) -> str:
+    """Return the member subdirectory when a member owns the round."""
+    if member is not None:
+        sub_dir = str(getattr(member, "sub_dir", "") or "")
+        if sub_dir:
+            return sub_dir
+    return run.sub_dir or "."
 
 
 def _agent_workspace(run: EvolutionRunRecord) -> Path:
@@ -529,6 +544,7 @@ def _edit_prompt(
     trace: object,
     *,
     allowed: tuple[str, ...],
+    member: object | None = None,
 ) -> str:
     """Build the bounded goal prompt for one edit session."""
     title = _bounded(str(getattr(trace, "cluster_title", "") or ""), 300) or "未命名问题簇"
@@ -543,6 +559,19 @@ def _edit_prompt(
     lines = [
         "你在受控工作区里为自进化候选生成编辑计划：先只读探索，再把结构化 EditPlan 写入 "
         f"{EDIT_PLAN_FILENAME}，不要直接编辑任何其他文件。",
+        *(
+            [
+                (
+                    f"本簇归因成员：{getattr(member, 'object_type', '')}:"
+                    f"{getattr(member, 'object_name', '')}（{getattr(member, 'sub_dir', '')}），"
+                    "只修改该成员目录内的定义；不要修改其他成员。"
+                    if member is not None
+                    else "本簇为对象级兜底，没有单一成员；允许在全部成员目录内做最小修复。"
+                ),
+            ]
+            if member is not None or len(run.targets) > 1
+            else []
+        ),
         (
             f"对象：{run.target_name}@{run.target_version}（{run.target_type}）"
             if not run.targets

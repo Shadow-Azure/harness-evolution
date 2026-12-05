@@ -42,6 +42,7 @@ class ProbeForCluster:
     probe_id: str
     attribute_type: ClusterType
     text: str = ""
+    member_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +52,7 @@ class ClusterDraft:
     type: ClusterType
     description: str
     probes: tuple[str, ...]
+    member_id: str | None = None
 
 
 TYPE_IMPACT: Mapping[str, int] = MappingProxyType(
@@ -108,27 +110,32 @@ def cluster_probes(probes: Sequence[ProbeForCluster]) -> tuple[ClusterDraft, ...
 
     clusters: list[ClusterDraft] = []
     for attribute_type in TYPE_ORDER:
-        group = sorted(
-            (probe for probe in unique.values() if probe.attribute_type == attribute_type),
-            key=lambda probe: probe.probe_id,
-        )
-        if not group:
-            continue
-        token_sets = [_tokens(probe.text) for probe in group]
-        for members in _connected_components(token_sets):
-            member_probes = tuple(group[index].probe_id for index in members)
-            representative = group[members[0]].text
-            clusters.append(
-                ClusterDraft(
-                    type=attribute_type,
-                    description=_description(
-                        attribute_type,
-                        representative,
-                        len(members),
-                    ),
-                    probes=member_probes,
-                ),
+        type_probes = [probe for probe in unique.values() if probe.attribute_type == attribute_type]
+        member_keys = sorted({probe.member_id or "" for probe in type_probes})
+        for member_key in member_keys:
+            member_id = member_key or None
+            group = sorted(
+                (probe for probe in type_probes if (probe.member_id or "") == member_key),
+                key=lambda probe: probe.probe_id,
             )
+            if not group:
+                continue
+            token_sets = [_tokens(probe.text) for probe in group]
+            for members in _connected_components(token_sets):
+                member_probes = tuple(group[index].probe_id for index in members)
+                representative = group[members[0]].text
+                clusters.append(
+                    ClusterDraft(
+                        type=attribute_type,
+                        description=_description(
+                            attribute_type,
+                            representative,
+                            len(members),
+                        ),
+                        probes=member_probes,
+                        member_id=member_id,
+                    ),
+                )
     return tuple(clusters)
 
 
@@ -161,18 +168,23 @@ def build_attribution_drafts(
 
     drafts: list[ClusterDraft] = []
     for attribute_type in TYPE_ORDER:
-        group = sorted(
-            (probe for probe in unique.values() if probe.attribute_type == attribute_type),
-            key=lambda probe: probe.probe_id,
-        )
-        for probe in group:
-            drafts.append(
-                ClusterDraft(
-                    type=attribute_type,
-                    description=_attribution_description(attribute_type, probe),
-                    probes=(probe.probe_id,),
-                ),
+        type_probes = [probe for probe in unique.values() if probe.attribute_type == attribute_type]
+        member_keys = sorted({probe.member_id or "" for probe in type_probes})
+        for member_key in member_keys:
+            member_id = member_key or None
+            group = sorted(
+                (probe for probe in type_probes if (probe.member_id or "") == member_key),
+                key=lambda probe: probe.probe_id,
             )
+            for probe in group:
+                drafts.append(
+                    ClusterDraft(
+                        type=attribute_type,
+                        description=_attribution_description(attribute_type, probe),
+                        probes=(probe.probe_id,),
+                        member_id=member_id,
+                    ),
+                )
     return tuple(drafts)
 
 
@@ -374,6 +386,7 @@ def cluster_hash(clusters: Sequence[ClusterDraft]) -> str:
             "type": cluster.type,
             "description": cluster.description,
             "probes": list(cluster.probes),
+            "memberId": cluster.member_id,
         }
         for cluster in clusters
     ]
