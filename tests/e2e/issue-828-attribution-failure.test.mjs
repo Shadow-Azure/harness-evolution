@@ -284,10 +284,15 @@ test("issue #828: partial attribution failure is visible and never blocks the ru
       page,
       `(() => {
         const row = document.querySelector("tr.attr-failure-row");
-        return row ? { text: row.innerText, badge: row.querySelector("[data-testid='attribution-failure-badge']")?.innerText ?? "" } : null;
+        return row ? {
+          text: row.innerText,
+          badge: row.querySelector("[data-testid='attribution-failure-badge']")?.innerText ?? "",
+          memberChips: row.querySelectorAll(".member-chip").length,
+        } : null;
       })()`,
     );
     assert.ok(failureRow, "the failed case must have its own 归因失败 row");
+    assert.equal(failureRow.memberChips, 1, "failure row must not duplicate the member chip");
     includes(failureRow.text, failedCaseId, "failure row case id");
     includes(failureRow.text, failedMember, "failure row member");
     includes(failureRow.text, "归因失败", "failure row badge label");

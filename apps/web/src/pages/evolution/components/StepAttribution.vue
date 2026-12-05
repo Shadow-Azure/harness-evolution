@@ -869,7 +869,7 @@ async function cancelJob(jobId: string): Promise<void> {
                   >归因失败</span>
                 </template>
                 <span
-                  v-if="row.joint"
+                  v-else-if="row.joint"
                   class="joint-chip"
                   data-testid="attribution-joint-chip"
                 >{{ (row.findings?.length ?? 0) ? `联合归因 · ${row.findings?.length} 个对象` : "未归因到成员" }}</span>
