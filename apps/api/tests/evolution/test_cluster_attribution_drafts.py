@@ -496,10 +496,8 @@ def test_review_rejects_cross_member_merge() -> None:
     )
     output = cluster_llm.ClusterReviewOutput(
         clusters=[
-            cluster_llm.ClusterReviewItem(
-                from_keys=["D1", "D2"],
-                title="merged",
-                description="",
+            cluster_llm.ClusterReviewItem.model_validate(
+                {"from": ["D1", "D2"], "title": "merged", "description": ""},
             ),
         ],
     )
