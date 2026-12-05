@@ -811,15 +811,15 @@ test("m11-05 v2 cross-stack smoke walks auth, workspace, ingest, overview, sessi
     assert.equal(clusterPage.hasLaunch, true, JSON.stringify(clusterPage));
     assert.doesNotMatch(clusterPage.statusText, /迭代|第 6\/7|completed/);
     assert.match(clusterPage.text, /严重程度/);
-    assert.match(clusterPage.text, /来源 bad case/);
+    assert.match(clusterPage.text, /来源归因报告/);
     const caseLink = await waitForDocument(
       page.session,
-      `document.querySelector(".case-rep a")?.getAttribute("href") ?? null`,
+      `document.querySelector("td.attr-report a")?.getAttribute("href") ?? null`,
       "cluster case deep link",
     );
     assert.match(
       caseLink,
-      /\/workspaces\/[^/]+\/sessions\/[^/]+\/errors\?case=.+&tab=attr/,
+      /\/workspaces\/[^/]+\/sessions\/[^/]+\/errors\?case=.+&tab=attr&at=/,
     );
     await screenshot(page, "09-cluster-preview.png");
     await screenshot(page, "09-cluster-preview-viewport.png", false);

@@ -803,8 +803,8 @@ RunDetail.vue
 | 2 Session 关联 | 4 条/页表格（Session 短标签 + 完整 Session ID / 对象触发点 / bad case 数 / 潜在数）；Session 单元格用 `short` 单行省略，`title` 悬停展示完整标题，固定列宽保证四列同屏；存量 run 缺 `short` 时用 `title[:120]` 兜底 + 跳过统计 |
 | 3 潜在 bad case | 5 条/页，含「命中原因」列；`unknown` 标注触发点顺序待重放 |
 | 4 对象归因 | 统计潜在 / 可归因 / 非该对象 / 复用缓存 / 缺报告 / 本次新增 + 表格（来源 bad case / 归因 ID / 分类 / 现象 / 结果来源 cached\|fresh\|skipped / 置信度）；对象·版本与本次 Skill 在 step 标题，不在表格重复「结论」；来源 bad case 与归因报告 ID 均为新窗口深链（问题描述 / 归因分析，`at` 选中该行归因） |
-| 5 聚类与严重度 | 簇卡片按 severity 降序，每簇标题 + 聚类描述 + 可折叠来源 bad case 表（ID 可深链错误详情），默认展开第一簇（或 active 簇） |
-| 6 迭代优化 | 沿用既有轮次卡（patch/candidate/push/eval/接纳），来源问题为 `cases[]` |
+| 5 聚类与严重度 | 簇卡片按 severity 降序，每簇标题 + 聚类描述 + 可折叠来源归因报告表（归因报告 / 归因问题描述 / 进化对象 · 成员 / 分类 / 来源 bad case / 报告时间；报告 ID 与来源 bad case 分别为新窗口深链，报告缺失的单元格显示「—」），默认展开第一簇（或 active 簇）；报告回退行与 legacy V1 run 保留旧 7 列 bad-case 表 |
+| 6 迭代优化 | 沿用既有轮次卡（patch/candidate/push/eval/接纳），来源问题为 `cases[]`（与第 5 步同表、同报告口径） |
 | 7 测试集终评 | 沿用 V1（verdict/metrics/changes） |
 
 ### 10.2 交互
@@ -823,6 +823,7 @@ RunDetail.vue
 | 点击 stepper | 只允许 `clickable === true` 的节点；点击 → `?step={key}` + 拉 `useRunStep` |
 | 簇深链 | `?step=clusters&cluster={clusterId}`：切到聚类步并滚动到该簇卡、加高亮（commit message 的「问题簇」链接落点）；簇不存在时忽略参数并提示“簇已不存在” |
 | 第 4 步归因深链 | 来源 bad case → 错误详情「问题描述」（`tab=desc`）；归因报告 ID → 「归因分析」并带 `at={attributionId}`；均在新窗口打开 |
+| 第 5/6 步报告深链 | 报告 ID → 错误详情「归因分析」并带 `at={attributionId}&revision={reportRevision}`；来源 bad case → 「问题描述」（`tab=desc`）；均新窗口打开，Session 直接用行内 `sessionId`，不再查第 4 步映射 |
 | Step 5 聚类展开 | 本地 `expandedClusters: Set<string>`；默认展开当前进行中的轮次 |
 | 自动推进 | 生产 UI 无「推进一轮」；后台逐轮自动执行，页面只通过 SSE/轮询更新 |
 | 评测状态 | `evalStatus`：pending/evaluating/completed/failed/timeout；`evaluating` 显示“评测中，下一次轮询 …”；failed/timeout 进入 blocked |
@@ -831,9 +832,9 @@ RunDetail.vue
 
 ### 10.3 Step6 迭代卡
 
-- 卡片头：排名、`category` chip、来源 bad case 数、状态 badge（待执行 / 生成 patch 中 / 推送中 / 评测中 / 决策中 / 已接纳 Δ / 未接纳 Δ / 阻塞）。
-- 展开内容顺序：簇内来源 bad case 列表 → patch diff → candidate ref/commit → 推送状态 → 评测对比 → 最终 commit / 拒绝说明。
-- 展开内容第一段的来源 bad case 表与第 5 步共用 `StepCaseTable`；第一列 ID 可深链错误详情（新窗口打开 `/workspaces/{wid}/sessions/{sid}/errors?case={badCaseId}&tab=attr`），Session 映射由页面读取 `steps/attribution` 的 `badCaseId → sessionId` 得到（[§11](#11-仅聚类页pagesevolutionclusterpreviewvue)）。
+- 卡片头：排名、`category` chip、来源归因报告数、状态 badge（待执行 / 生成 patch 中 / 推送中 / 评测中 / 决策中 / 已接纳 Δ / 未接纳 Δ / 阻塞）。
+- 展开内容顺序：簇内来源归因报告列表 → patch diff → candidate ref/commit → 推送状态 → 评测对比 → 最终 commit / 拒绝说明。
+- 展开内容第一段的来源归因报告表与第 5 步共用 `StepCaseTable`；首列是报告 ID，深链 `/workspaces/{wid}/sessions/{sessionId}/errors?case={badCaseId}&tab=attr&at={attributionId}&revision={reportRevision}`（新窗口打开）；报告缺失的回退行只渲染 bad case 字段，缺少 `sessionId` 时不生成链接；legacy V1 run 继续渲染旧 7 列 bad-case 表，页面不再读取 `steps/attribution` 反查 `badCaseId → sessionId`（[§11](#11-仅聚类页pagesevolutionclusterpreviewvue)）。
 - 生成 patch 中：patch 落库后立即展示「生成的 patch（current → candidate）」；不必等 candidate、push 或评测。落库前显示“正在生成/应用 patch、commit candidate”，不显示 candidate ref。
 - 轮次实时刷新：第 6 步打开时，`patch_generated`、candidate、push、eval 与接纳/拒绝事件失效 `steps/iteration`，整张轮次卡按 REST 事实更新；不新增定时轮询。
 - 展开状态：首次加载展开活动轮次或第一条；活动轮次 id 变化时自动展开新轮次；用户手动折叠的轮次不被后续刷新强制重开。
@@ -867,8 +868,8 @@ RunLogPanel.vue
 - 页面先处理 `preparing`：状态徽标与单一状态区展示 `progress.stageLabel`（准备态为真实的五步流程文案，见 [07 §5.11](07-backend-implementation.md)），轮询 `GET /runs/{rid}` 到 `status=completed`，再拉 `steps/clusters`；不再额外渲染重复的准备提示卡。
 - 顶部模式说明是紧凑的中性信息条："仅聚类分析：未执行 patch 生成与评测迭代" + 「以这批问题启动自进化 →」，不使用大面积警告卡。
 - 输入概况：关联 Session / 潜在 bad case / 聚类数。
-- 聚类列表：每簇展示分类、来源 bad case 数、严重程度，簇内来源 bad case 表（可展开，ID 可深链错误详情）。簇标题由 `steps/clusters` 的 `description` 单行截断生成，描述是对成员归因结论的根因归纳；降级时为 `{type} 类问题 · {N} 条归因（聚类降级）`，两者都不再取第一个成员 bad case 标题。
-- 来源 bad case 的深链由页面并行读取 `steps/attribution` 得到 `badCaseId → sessionId` 映射后拼出 `/workspaces/{wid}/sessions/{sid}/errors?case={badCaseId}&tab=attr`；不在 `steps/clusters` 契约里新增 session 字段。
+- 聚类列表：每簇展示分类、来源归因报告数、严重程度，簇内来源归因报告表（可展开；报告 ID 可深链归因分析，bad case 仅作来源链接）。簇标题由 `steps/clusters` 的 `description` 单行截断生成，描述是对成员归因结论的根因归纳；降级时为 `{type} 类问题 · {N} 条归因（聚类降级）`，两者都不再取第一个成员 bad case 标题。
+- 来源报告表的深链直接用行内 `sessionId`、`attributionId`、`reportRevision` 拼出 `/workspaces/{wid}/sessions/{sid}/errors?case={badCaseId}&tab=attr&at={attributionId}&revision={reportRevision}`；`steps/clusters` / `steps/iteration` 的 `cases[]` 已携带这些字段，页面不再并行读取 `steps/attribution`。
 - 数据来自 `mode=cluster_only` 的 run（`GET /runs/{rid}/steps/clusters`）；「启动自进化」用同一条件再创建 `mode=full` 的 run（同样 202）。
 - 状态口径由后端给：`cluster_only` 的可见进度是 5 步，完成态 `progress.stageLabel` 为「第 5/5 步 · 聚类完成」，不出现迭代轮次；页面用中文状态徽标，不直接渲染 `completed` 等原始枚举。失败、阻塞、中断的原因并入同一状态区，不另起重复标题。
 - 页面根节点按运行详情的约定承担页级滚动（`height` + `overflow-y: auto`），并设置 `align-content: start`：内容按自身高度从顶部排列，剩余空白留在内容下方，内容长时可以滚到最后一个簇；簇卡直接复用运行详情第 5 步的 `StepClusters`。长对象名在标题区换行，并可通过 `title` 查看完整值。

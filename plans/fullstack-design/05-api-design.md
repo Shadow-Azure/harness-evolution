@@ -317,8 +317,8 @@ erDiagram
 | 1 Session 关联 | `sessions` | `GET …/steps/sessions` | `summary`（reported/associated/skipped/pending）+ `rows[]`（sessionId/title/short/objectTriggerAt/badCaseCount/potentialCount），4 条/页 |
 | 2 潜在 bad case | `potential` | `GET …/steps/potential` | `summary`（badCases/potential/byReason）+ `rows[]`（badCaseId/objectName/badCaseType/triggerAt/sessionId/hitReason/orderState），5 条/页 |
 | 3 对象归因 | `attribution` | `GET …/steps/attribution` | `summary`（potential/reused/fresh/nonTarget）+ `rows[]`（badCaseId/sessionId/attributionId/category/description/source/confidence） |
-| 4 聚类与严重度 | `clusters` | `GET …/steps/clusters` | `clusters[]`：`clusterId/title/description/category/caseCount/confidence/severity/rank/cases[]`（按 severity 降序） |
-| 5 迭代优化 | `iteration` | `GET …/steps/iteration` | `rounds[]`：roundId/clusterId/title/category/caseCount/severity/cases[]/status/candidate/patch/push/eval/accepted/finalCommit |
+| 4 聚类与严重度 | `clusters` | `GET …/steps/clusters` | `clusters[]`：`clusterId/title/description/category/caseCount/confidence/severity/rank/cases[]`（按 severity 降序；`cases[]` 一行 = 一份归因报告） |
+| 5 迭代优化 | `iteration` | `GET …/steps/iteration` | `rounds[]`：roundId/clusterId/title/category/caseCount/severity/cases[]（一行 = 一份归因报告）/status/candidate/patch/push/eval/accepted/finalCommit |
 | 6 测试集终评 | `final` | `GET …/steps/final` | `verdict/bestVersion/bestScore/initScore/metrics[]/changes[]` |
 
 统一外壳：
@@ -336,7 +336,10 @@ erDiagram
 - 端点未到达时返回 `404 STEP_NOT_READY`；`range` 在 `preparing` 时返回准备态（不 404）。
 - `final` 在 `active` 且终评尚未写入时 `verdict/bestVersion/bestScore/initScore` 为 `null`、`metrics` 为 `[]`，`changes` 仍按已接纳轮次给出。
 - `attribution.rows[].source` ∈ `cached | fresh`：本次复用缓存还是新计算；`summary.nonTarget` 是本 run 判定为非该对象的候选数。
-- `clusters[].cases[]` 字段：`badCaseId/title/objectName/badCaseType/triggerAt/createdAt`；簇标题取簇内最高频 bad case `title`，描述 = 「N 个 bad case 共同表现」+ 归因 reason 摘要。
+- `clusters[].cases[]` 与 `rounds[].cases[]` 共用 `StepClusterCase`，**一行是一份归因报告**，不再是一行一个 bad case。报告字段：`attributionId`（= `probe_reports.probe_id`，报告稳定 ID）、`reportRevision`（报告快照 revision，与错误详情 `revision` 参数同一算法）、`sessionId`（报告所属根会话，随报告行返回，不再从 `steps/attribution` 反查）、`reportCategory`（= `probe_reports.attribute_type`，仅 `error|prompt|model|flow|context`，不在该集合内为 `null`）、`reportConclusion`（`attributed|non_target|inconclusive`）、`reportDescription`（= `probe_description`，报告归因出的问题现象）、`reportConfidence`（单条结论置信度）、`reportAt`（= `record.analyzed_at or record.created_at`，报告产出时间）。以上字段可空，只在回退行与 legacy 行为 `null`。
+- 来源 bad case 字段继续保留：`badCaseId/title/objectName/badCaseType/triggerAt/createdAt`，只用于「来源 bad case」链接与 legacy 兼容；成员字段 `memberId/memberName/objectLevel` 来自该报告（对象级结论时 member 为空且 `objectLevel=true`）。簇标题由 `description` 的根因段截断生成，描述 = 「N 份归因报告共同表现」+ 归因 reason 摘要。
+- 行数口径：`cases[]` 按 `probe_cluster_probes.probe_id` 逐条投影，`caseCount = len(cases[])`，即来源归因报告数；同一 bad case 关联多份 attributed 报告时输出多行。`reportCount`（distinct `bad_case_id`）仍按 §3.6 的严重度公式单独统计，不随展示行数变化。
+- 回退边界：`probe_id` 在 `probe_reports` 无对应行但存在候选行时，输出一行 bad-case 行（来源字段有值、报告字段为 `null`），不丢行；报告与候选都缺时跳过该 `probe_id`。V2 历史 run 读取时按同一投影回放，不重新 prepare。legacy（V1 schema）run 的 `cases[]` 仍按 `bad_case_id` 去重、一行一个 bad case，报告字段全部为 `null`。
 - 七个端点共享同一 run 的权限与 readiness；服务端只复用同一个 `build_step_payload`，不复制业务逻辑。
 
 #### 3.6.1 返回示例
@@ -394,25 +397,49 @@ erDiagram
 
 ```json
 {
-  "key": "clusters", "index": 4, "title": "聚类与严重度", "status": "done", "detail": "3 簇",
+  "key": "clusters", "index": 4, "title": "聚类与严重度", "status": "done", "detail": "2 簇",
   "payload": {
     "clusters": [
-      { "clusterId": "C1", "title": "检索索引读取失败",
-        "description": "索引读取前未校验快照字段（3 个 bad case 共同表现）",
-        "category": "error", "caseCount": 3, "confidence": 0.82, "severity": 7.4, "rank": 1,
-        "cases": [ { "badCaseId": "BC-HC-0007", "title": "检索索引读取失败",
-          "objectName": "deep-research", "badCaseType": "self",
-          "triggerAt": "2026-09-06T09:12:00+08:00", "createdAt": "2026-09-06T09:20:00+08:00" } ] } ] } }
+      { "clusterId": "C1", "title": "错误类问题 · 检索索引读取失败",
+        "description": "错误类问题 · 检索索引读取失败 · 索引读取前未校验快照字段（2 份归因报告共同表现）",
+        "category": "error", "caseCount": 2, "confidence": 0.82, "severity": 7.4, "rank": 1,
+        "cases": [
+          { "attributionId": "AT-01J9A7…", "reportRevision": "9f2c…", "sessionId": "cb819c5b-…",
+            "badCaseId": "BC-HC-0007", "reportCategory": "error", "reportConclusion": "attributed",
+            "reportDescription": "检索索引读取失败", "reportConfidence": 0.8,
+            "reportAt": "2026-09-06T09:20:00+08:00", "title": "检索索引读取失败",
+            "objectName": "deep-research", "badCaseType": "self",
+            "triggerAt": "2026-09-06T09:12:00+08:00", "createdAt": "2026-09-06T09:20:00+08:00",
+            "memberId": "m-search", "memberName": "search-tool", "objectLevel": false },
+          { "attributionId": "AT-01J9B2…", "reportRevision": "4a7e…", "sessionId": "7d0f2a…",
+            "badCaseId": "BC-HC-0012", "reportCategory": "error", "reportConclusion": "attributed",
+            "reportDescription": "快照字段为空时直接索引，读取越界", "reportConfidence": 0.75,
+            "reportAt": "2026-09-07T14:05:00+08:00", "title": "索引越界读取",
+            "objectName": "deep-research", "badCaseType": "discovery",
+            "triggerAt": "2026-09-07T13:58:00+08:00", "createdAt": "2026-09-07T14:05:00+08:00",
+            "memberId": null, "memberName": null, "objectLevel": true } ] } ] } }
 ```
 
 `steps/iteration` 的 `rounds[]` 结构：
 
 ```json
-{ "roundId": "r-01", "clusterId": "C1", "title": "检索索引读取失败", "category": "error",
-  "caseCount": 3, "severity": 7.4, "status": "accepted",
-  "cases": [ { "badCaseId": "BC-HC-0007", "title": "检索索引读取失败",
-    "objectName": "deep-research", "badCaseType": "self",
-    "triggerAt": "2026-09-06T09:12:00+08:00", "createdAt": "2026-09-06T09:20:00+08:00" } ],
+{ "roundId": "r-01", "clusterId": "C1", "title": "错误类问题 · 检索索引读取失败", "category": "error",
+  "caseCount": 2, "severity": 7.4, "status": "accepted",
+  "cases": [
+    { "attributionId": "AT-01J9A7…", "reportRevision": "9f2c…", "sessionId": "cb819c5b-…",
+      "badCaseId": "BC-HC-0007", "reportCategory": "error", "reportConclusion": "attributed",
+      "reportDescription": "检索索引读取失败", "reportConfidence": 0.8,
+      "reportAt": "2026-09-06T09:20:00+08:00", "title": "检索索引读取失败",
+      "objectName": "deep-research", "badCaseType": "self",
+      "triggerAt": "2026-09-06T09:12:00+08:00", "createdAt": "2026-09-06T09:20:00+08:00",
+      "memberId": "m-search", "memberName": "search-tool", "objectLevel": false },
+    { "attributionId": "AT-01J9B2…", "reportRevision": "4a7e…", "sessionId": "7d0f2a…",
+      "badCaseId": "BC-HC-0012", "reportCategory": "error", "reportConclusion": "attributed",
+      "reportDescription": "快照字段为空时直接索引，读取越界", "reportConfidence": 0.75,
+      "reportAt": "2026-09-07T14:05:00+08:00", "title": "索引越界读取",
+      "objectName": "deep-research", "badCaseType": "discovery",
+      "triggerAt": "2026-09-07T13:58:00+08:00", "createdAt": "2026-09-07T14:05:00+08:00",
+      "memberId": null, "memberName": null, "objectLevel": true } ],
   "patch": { "files": [ { "file": "SKILL.md", "lines": ["整文件新内容"], "overwrite": false } ],
     "note": "启用快照字段校验",
     "diff": ["diff --git a/SKILL.md b/SKILL.md", "--- a/SKILL.md", "+++ b/SKILL.md",
@@ -437,8 +464,8 @@ erDiagram
   "payload": {
     "verdict": true, "bestVersion": "v2.0.0-best", "bestScore": 88.9, "initScore": 84.3,
     "metrics": [ { "name": "任务完成率", "init": 78.0, "best": 84.0, "delta": 6.0, "unit": "%" } ],
-    "changes": [ { "commit": "cd34…", "clusterId": "C1", "title": "检索索引读取失败",
-      "category": "error", "caseCount": 3 } ] } }
+    "changes": [ { "commit": "cd34…", "clusterId": "C1", "title": "错误类问题 · 检索索引读取失败",
+      "category": "error", "caseCount": 2 } ] } }
 ```
 
 ### 3.7 身份、工作空间与成员

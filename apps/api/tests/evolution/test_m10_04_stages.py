@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import cast
 
 import pytest
@@ -12,7 +13,8 @@ from app.db.crud.attributions import AttributionRepository, EvolutionRunCandidat
 from app.db.crud.bad_cases import BadCaseRepository
 from app.db.crud.evolution import EvolutionRepository
 from app.db.crud.probe_query import ProbeQueryRepository
-from app.db.models.domain import bad_cases, probe_reports
+from app.db.crud.report_snapshots import revision_of
+from app.db.models.domain import bad_case_analysis, bad_cases, probe_reports
 from app.db.models.evolution import evolution_runs
 from app.errors import AppError
 from app.service.evolution.attribution import AttributionRunner, RuleBasedEngine
@@ -316,6 +318,113 @@ async def test_v2_cluster_cases_use_bad_case_short_title(harness: Harness) -> No
     assert len(fallback_cases[0].title) < 600
 
 
+_REPORT_FIELDS = (
+    "attribution_id",
+    "report_revision",
+    "session_id",
+    "report_category",
+    "report_conclusion",
+    "report_description",
+    "report_confidence",
+    "report_at",
+)
+
+
+async def test_v2_cluster_cases_project_attribution_report_rows(harness: Harness) -> None:
+    """Steps 5/6 expose one row per attribution report with the full report projection."""
+    await _seed_self_case(harness)
+    await _create_run(harness.database)
+    await _prepare_service(harness.database, harness).handle(_job())
+    service = _stage_service(harness.database)
+
+    attribution = cast(
+        StepAttributionPayload,
+        (await service.step("run-m10-04", "attribution")).payload,
+    ).rows[0]
+    (record,) = await AttributionRepository(harness.database).list_run_attributions("run-m10-04")
+    expected_revision = revision_of(asdict(record))
+
+    clusters = await service.step("run-m10-04", "clusters")
+    cluster = cast(StepClustersPayload, clusters.payload).clusters[0]
+    assert cluster.case_count == 1
+    (case,) = cluster.cases
+    assert case.bad_case_id == "case-m10-04"
+    assert case.title == "case case-m10-04"
+    assert case.attribution_id == record.probe_id
+    assert case.attribution_id == attribution.attribution_id
+    assert case.report_revision == expected_revision
+    assert case.report_revision == attribution.report_revision
+    assert case.session_id == "session-m10-04"
+    assert case.report_category == "prompt"
+    assert case.report_conclusion == "attributed"
+    assert case.report_description == record.probe_description
+    assert case.report_description == attribution.description
+    assert case.report_confidence == record.confidence
+    assert case.report_confidence == attribution.confidence
+    assert case.report_at == (record.analyzed_at or record.created_at)
+
+    round_ = cast(
+        StepIterationPayload,
+        (await service.step("run-m10-04", "iteration")).payload,
+    ).rounds[0]
+    assert round_.case_count == 1
+    (round_case,) = round_.cases
+    for field in _REPORT_FIELDS:
+        assert getattr(round_case, field) == getattr(case, field)
+
+    # The revision is derived from the persisted report, so reads stay stable.
+    repeated = (
+        cast(
+            StepClustersPayload,
+            (await service.step("run-m10-04", "clusters")).payload,
+        )
+        .clusters[0]
+        .cases[0]
+    )
+    assert repeated.report_revision == expected_revision
+
+
+async def test_v2_cluster_case_falls_back_when_attribution_report_is_missing(
+    harness: Harness,
+) -> None:
+    """A linked candidate without its report keeps the bad-case fallback row."""
+    await _seed_self_case(harness)
+    await _create_run(harness.database)
+    await _prepare_service(harness.database, harness).handle(_job())
+    (candidate,) = await EvolutionRunCandidateRepository(harness.database).list("run-m10-04")
+    assert candidate.probe_id is not None
+
+    # Neutralize the report link while keeping the cluster link and candidate, so
+    # the cluster still references the probe that has no readable report row.
+    async with harness.database.transaction() as session:
+        await session.execute(
+            update(bad_case_analysis)
+            .where(bad_case_analysis.c.probe_id == candidate.probe_id)
+            .values(probe_id=None),
+        )
+
+    service = _stage_service(harness.database)
+    cluster = cast(
+        StepClustersPayload,
+        (await service.step("run-m10-04", "clusters")).payload,
+    ).clusters[0]
+    assert cluster.case_count == 1
+    (case,) = cluster.cases
+    assert case.bad_case_id == "case-m10-04"
+    assert case.title == "case case-m10-04"
+    for field in _REPORT_FIELDS:
+        assert getattr(case, field) is None
+
+    round_ = cast(
+        StepIterationPayload,
+        (await service.step("run-m10-04", "iteration")).payload,
+    ).rounds[0]
+    assert round_.case_count == 1
+    assert round_.cases[0].bad_case_id == "case-m10-04"
+    for field in _REPORT_FIELDS:
+        assert getattr(round_.cases[0], field) is None
+
+
 async def test_legacy_cluster_cases_use_bad_case_short_title(harness: Harness) -> None:
     """The legacy probe projection also titles source cases from bad_cases.title."""
     await seed_external_corpus(harness.database)
@@ -340,6 +449,9 @@ async def test_legacy_cluster_cases_use_bad_case_short_title(harness: Harness) -
     clusters = await service.step(run_id, "clusters")
     cluster_cases = cast(StepClustersPayload, clusters.payload).clusters[0].cases
     assert cluster_cases[0].title == "短标题：七步投影"  # noqa: RUF001
+    # Legacy V1 runs keep the bad-case row shape and never invent report fields.
+    for field in _REPORT_FIELDS:
+        assert getattr(cluster_cases[0], field) is None
 
     iteration = await service.step(run_id, "iteration")
     round_cases = cast(StepIterationPayload, iteration.payload).rounds[0].cases

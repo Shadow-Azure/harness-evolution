@@ -43,6 +43,20 @@ const totalCases = computed(
     ).size,
 );
 
+const hasReports = computed(() =>
+  clusters.value.some((cluster) =>
+    cluster.cases.some((item) => Boolean(item.attributionId)),
+  ),
+);
+
+const totalReports = computed(() =>
+  clusters.value.reduce((total, cluster) => total + cluster.cases.length, 0),
+);
+
+function clusterHasReports(cluster: StepCluster): boolean {
+  return cluster.cases.some((item) => Boolean(item.attributionId));
+}
+
 const averageConfidence = computed(() => {
   const values = clusters.value
     .map((cluster) => cluster.confidence)
@@ -232,7 +246,7 @@ watch(
       class="wz-stats"
     >
       <span class="st"><b>{{ clusters.length }}</b><span>聚类问题</span></span>
-      <span class="st"><b>{{ totalCases }}</b><span>来源 bad case</span></span>
+      <span class="st"><b>{{ hasReports ? totalReports : totalCases }}</b><span>{{ hasReports ? "来源归因报告" : "来源 bad case" }}</span></span>
       <span class="st">
         <b>{{ averageConfidence === null ? "—" : `${(averageConfidence * 100).toFixed(0)}%` }}</b>
         <span>平均置信度</span>
@@ -292,7 +306,7 @@ watch(
           class="type-chip"
           :class="`type-${cluster.category}`"
         >{{ categoryLabel(cluster.category) }}</span>
-        <span class="meta">bad case ×{{ cluster.caseCount }}</span>
+        <span class="meta">{{ clusterHasReports(cluster) ? "报告" : "bad case" }} ×{{ cluster.cases.length }}</span>
         <span
           v-if="cluster.confidence !== null"
           class="meta"
@@ -319,12 +333,15 @@ watch(
         </section>
         <section class="cb-sec">
           <p class="cb-label">
-            来源 bad case（{{ cluster.cases.length }} 个 · 由归因结论聚类而来）
+            {{ clusterHasReports(cluster)
+              ? `来源归因报告（${cluster.cases.length} 份 · 由归因结论聚类而来）`
+              : `来源 bad case（${cluster.cases.length} 个 · 由归因结论聚类而来）` }}
           </p>
           <StepCaseTable
             :cases="cluster.cases"
             :wid="wid"
             :case-sessions="caseSessions"
+            :source-grain="hasReports ? 'report' : 'case'"
           />
         </section>
       </div>

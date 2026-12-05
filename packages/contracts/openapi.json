@@ -10001,8 +10001,19 @@
       },
       "StepClusterCase": {
         "additionalProperties": false,
-        "description": "One source bad case inside a cluster.\n\nThe member fields come from the case's attribution report, not from the\ncandidate object. A case without a member-located report stays object-level.",
+        "description": "One source row inside a cluster.\n\nV2 clusters store attribution reports as their members, so each row is one\nreport and carries the report identity next to the bad-case link fields.\nHistorical V1 runs and rows whose report cannot be read keep the bad-case\nfallback shape with the report fields left ``None``.",
         "properties": {
+          "attributionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attributionid"
+          },
           "badCaseId": {
             "title": "Badcaseid",
             "type": "string"
@@ -10053,6 +10064,96 @@
           "objectName": {
             "title": "Objectname",
             "type": "string"
+          },
+          "reportAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportat"
+          },
+          "reportCategory": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model",
+                  "prompt",
+                  "error",
+                  "flow",
+                  "context"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportcategory"
+          },
+          "reportConclusion": {
+            "anyOf": [
+              {
+                "enum": [
+                  "attributed",
+                  "non_target",
+                  "inconclusive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportconclusion"
+          },
+          "reportConfidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportconfidence"
+          },
+          "reportDescription": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportdescription"
+          },
+          "reportRevision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportrevision"
+          },
+          "sessionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sessionid"
           },
           "title": {
             "title": "Title",

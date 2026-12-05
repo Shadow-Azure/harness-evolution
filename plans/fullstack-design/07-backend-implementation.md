@@ -1206,13 +1206,13 @@ Harness-Decision-Rule: external-verdict
 | 2 `potential` | potential + 命中原因 | `evolution_run_candidates`（含 excluded）+ `bad_cases` |
 | 3 `attribution` | 潜在/复用/新增/非该对象 + 行 | `evolution_run_candidates` join `probe_reports`，经 `bad_case_analysis` 取 case 关联 |
 | 4 `clusters` | 簇 + 成员 + 严重度 | `probe_clusters` + `probe_cluster_probes` + `probe_reports` |
-| 5 `iteration` | 逐轮 candidate → push → eval → accept/reject | `evolution_rounds` + 簇 + 成员（`cases[]`） |
+| 5 `iteration` | 逐轮 candidate → push → eval → accept/reject | `evolution_rounds` + 簇 + 成员（`cases[]`，一行一份归因报告） |
 | 6 `final` | 终评 verdict + metrics + changes | `evolution_finals` |
 
 - 七个端点：`GET /runs/{rid}/steps/{range|sessions|potential|attribution|clusters|iteration|final}`；共享 `build_step_payload(run, key)`，只按 key 组装对应 DTO。
 - 读路径只读已落库事实（候选/归因/簇），不重跑筛选或匹配——可审计、与预览数字一致。
 - `confidence` 簇级占位由聚类步写入；`severity = round(min(10, confidence × impact × reportWeight), 1)`，`reportWeight` 按成员 join 归因行统计的 distinct `bad_case_id` 计。
-- 迭代轮与终评结构沿用 V1（`cases[]` 取代 `probes[]`）；patch/评测仍为占位、git 流程真实。
+- 迭代轮与终评结构沿用 V1（`cases[]` 取代 `probes[]`，簇/迭代 `cases[]` 每行一份归因报告）；patch/评测仍为占位、git 流程真实。
 
 ### 5.11 V2 流程重排：七步与 prepare 管线
 
