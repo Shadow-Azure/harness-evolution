@@ -8,7 +8,7 @@ id: bugfix-119
 milestone: bugfix
 depends: []
 priority: P2
-status: in-progress
+status: done
 scope:
   - plans/ui-prototype-v2/**
   - plans/fullstack-design/08-frontend-implementation.md
