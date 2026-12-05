@@ -11,12 +11,14 @@ depends:
   - bugfix-73
   - bugfix-84
 priority: P2
-status: ready
+status: in-progress
 scope:
   - .agents/**
   - apps/api/alembic/**
+  - apps/api/app/api/**
   - apps/api/app/config.py
   - apps/api/app/db/**
+  - apps/api/app/main.py
   - apps/api/app/service/acquisition/**
   - apps/api/app/service/evolution/**
   - apps/api/app/service/overview/**

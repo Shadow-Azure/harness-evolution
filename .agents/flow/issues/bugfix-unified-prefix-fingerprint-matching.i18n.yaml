@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-unified-prefix-fingerprint-matching.md
-bugfix-unified-prefix-fingerprint-matching.md: bf39023d1df4251aa491b38465e56a7f16dc5dec
-bugfix-unified-prefix-fingerprint-matching.en.md: 12520e7940cf4ebec9f37ddc3e817db3dda22511
+bugfix-unified-prefix-fingerprint-matching.md: 4849146b1d9fb351d3d475d738d4df4bfb29ecad
+bugfix-unified-prefix-fingerprint-matching.en.md: 5a66b8f9973c3ac797a9c0cea81f3d698805a227
