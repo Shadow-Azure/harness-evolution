@@ -7,10 +7,9 @@ kind: issue
 id: bugfix-115
 milestone: bugfix
 depends:
-  - bugfix-102
   - bugfix-106
 priority: P2
-status: ready
+status: done
 scope:
   - apps/api/app/**
   - apps/api/alembic/**
