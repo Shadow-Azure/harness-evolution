@@ -970,16 +970,20 @@ def _candidate_targets(
     member path; a multi-member run with no hits stays object-level.
     """
     targets = _batch_targets(run)
-    selected: list[AttributionTarget] = []
     owner = _target_for(run, candidate)
     if owner is not None:
-        selected.append(owner)
-    for target in _session_hit_targets(run, candidate):
-        if not any(
-            item.member_id == target.member_id and item.object_name == target.object_name
-            for item in selected
-        ):
-            selected.append(target)
+        # A self report belongs to the member that filed it. Session hits from
+        # other members are evidence, not ownership; only discovery cases fan
+        # out across the Session's members.
+        return (owner,)
+    selected: list[AttributionTarget] = []
+    if candidate.bad_case_type == "discovery":
+        for target in _session_hit_targets(run, candidate):
+            if not any(
+                item.member_id == target.member_id and item.object_name == target.object_name
+                for item in selected
+            ):
+                selected.append(target)
     if not selected and len(targets) == 1:
         selected.append(targets[0])
     return tuple(selected)
@@ -1187,7 +1191,13 @@ class AttributionRunner:
         def missing(candidate: PotentialCase) -> tuple[tuple[str, str | None], ...]:
             keys = required_keys(candidate)
             if linked_reports:
-                return tuple(key for key in keys if key not in linked_reports)
+                present = tuple(key for key in keys if key in linked_reports)
+                if present:
+                    return tuple(key for key in keys if key not in linked_reports)
+                # A mixed run may have a pre-0044 candidate pointer without any
+                # junction row. Treat that case as historical/complete instead
+                # of re-running the executor over the whole run.
+                return () if candidate.bad_case_id in linked else keys
             # Historical runs only have the single candidate pointer.
             return () if candidate.bad_case_id in linked else keys
 

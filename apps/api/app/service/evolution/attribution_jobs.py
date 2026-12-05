@@ -321,11 +321,23 @@ class AttributionJobService:
             )
         except PauseAtCheckpoint:
             return {"runId": run.id, "yielded": True}
+        # Fan-out means one case can produce several reports. Report the job in
+        # report units so the running panel cannot show "completed 4/2"; skipped
+        # cases count as finished work in the same unit.
+        total = max(
+            summary.reports + summary.skipped + summary.failed + summary.evidence_skipped,
+            summary.processed,
+        )
+        completed = (
+            summary.created
+            + summary.reused
+            + summary.skipped
+            + summary.failed
+            + summary.evidence_skipped
+        )
         return {
-            "total": summary.processed,
-            "completed": (
-                summary.created + summary.reused + summary.failed + summary.evidence_skipped
-            ),
+            "total": total,
+            "completed": completed,
             "processed": summary.processed,
             "created": summary.created,
             "reused": summary.reused,

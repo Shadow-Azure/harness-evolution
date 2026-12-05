@@ -56,6 +56,34 @@ def upgrade() -> None:
             batch_op.add_column(sa.Column("member_id", sa.String(36), nullable=True))
     if _has_table(bind, RUN_PROBES):
         return
+    constraints: list[object] = [
+        sa.ForeignKeyConstraint(
+            ["run_id"],
+            ["evolution_runs.id"],
+            name="fk_evolution_run_candidate_probes_run",
+            ondelete="CASCADE",
+        ),
+    ]
+    # External tables may be created later by their owner; the runtime upgrade
+    # runs with bootstrap_external_tables=False, so only reference tables that
+    # actually exist (same convention as migration 0006/0020).
+    if _has_table(bind, "bad_cases"):
+        constraints.append(
+            sa.ForeignKeyConstraint(
+                ["bad_case_id"],
+                ["bad_cases.bad_case_id"],
+                name="fk_evolution_run_candidate_probes_case",
+                ondelete="CASCADE",
+            ),
+        )
+    if _has_table(bind, "probe_reports"):
+        constraints.append(
+            sa.ForeignKeyConstraint(
+                ["probe_id"],
+                ["probe_reports.probe_id"],
+                name="fk_evolution_run_candidate_probes_probe",
+            ),
+        )
     op.create_table(
         RUN_PROBES,
         sa.Column(
@@ -69,28 +97,18 @@ def upgrade() -> None:
         sa.Column("probe_id", sa.String(64), nullable=False),
         sa.Column("member_id", sa.String(36), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["run_id"],
-            ["evolution_runs.id"],
-            name="fk_evolution_run_candidate_probes_run",
-            ondelete="CASCADE",
-        ),
-        sa.ForeignKeyConstraint(
-            ["bad_case_id"],
-            ["bad_cases.bad_case_id"],
-            name="fk_evolution_run_candidate_probes_case",
-            ondelete="CASCADE",
-        ),
-        sa.ForeignKeyConstraint(
-            ["probe_id"],
-            ["probe_reports.probe_id"],
-            name="fk_evolution_run_candidate_probes_probe",
-        ),
+        *constraints,
         sa.UniqueConstraint(
             "run_id",
             "bad_case_id",
             "probe_id",
             name="uq_evolution_run_candidate_probes_triple",
+        ),
+        sa.UniqueConstraint(
+            "run_id",
+            "bad_case_id",
+            "member_id",
+            name="uq_evolution_run_candidate_probes_case_member",
         ),
     )
     op.create_index(

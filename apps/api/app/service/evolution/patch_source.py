@@ -446,15 +446,6 @@ class AgentEditPatchSource:
         )
 
 
-def _source_sub_dir(run: EvolutionRunRecord, member: object | None) -> str:
-    """Return the member subdirectory when a member owns the round."""
-    if member is not None:
-        sub_dir = str(getattr(member, "sub_dir", "") or "")
-        if sub_dir:
-            return sub_dir
-    return run.sub_dir or "."
-
-
 def _agent_workspace(run: EvolutionRunRecord) -> Path:
     """Return the prepared workspace or fail before any provider call."""
     if run.workspace_path is None:

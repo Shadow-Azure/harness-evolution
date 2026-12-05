@@ -277,6 +277,12 @@ evolution_run_candidate_probes = Table(
         "probe_id",
         name="uq_evolution_run_candidate_probes_triple",
     ),
+    UniqueConstraint(
+        "run_id",
+        "bad_case_id",
+        "member_id",
+        name="uq_evolution_run_candidate_probes_case_member",
+    ),
     Index("ix_evolution_run_candidate_probes_run_case", "run_id", "bad_case_id"),
     Index("ix_evolution_run_candidate_probes_probe", "probe_id"),
 )

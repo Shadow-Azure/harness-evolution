@@ -409,12 +409,12 @@ async def test_two_member_run_attributes_the_discovery_case_per_member(
 
     summary = harness.summary
     assert summary.processed == 2
-    assert summary.created == 4
+    assert summary.created == 3
     assert summary.reused == 0
     assert summary.skipped == 0
     assert summary.object_level_attributed == 0
-    assert summary.member_reports == 4
-    assert summary.multi_member_cases == 2
+    assert summary.member_reports == 3
+    assert summary.multi_member_cases == 1
 
     records = [
         record

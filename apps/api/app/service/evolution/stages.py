@@ -1502,6 +1502,10 @@ def _cluster_item(facts: _RunFacts, cluster: ProbeClusterRecord) -> StepCluster:
     """Render one persisted cluster with its cases and stored scores."""
     cases = _cluster_cases(facts, cluster.probe_cluster_id)
     names = _member_names(facts)
+    fallback_id, fallback_name = (
+        _single_member_fallback(facts) if cluster.member_id is None else (None, None)
+    )
+    member_id = cluster.member_id or fallback_id
     return StepCluster(
         cluster_id=cluster.probe_cluster_id,
         title=_cluster_title(cluster.probe_cluster_description),
@@ -1512,8 +1516,8 @@ def _cluster_item(facts: _RunFacts, cluster: ProbeClusterRecord) -> StepCluster:
         severity=cluster.severity,
         rank=cluster.rank,
         cases=cases,
-        member_id=cluster.member_id,
-        member_name=names.get(cluster.member_id) if cluster.member_id else None,
+        member_id=member_id,
+        member_name=names.get(member_id) if member_id else fallback_name,
     )
 
 
@@ -1634,6 +1638,12 @@ def _round_item(
     """Render one persisted round with its cluster facts and outcomes."""
     cases = _cluster_cases(facts, round_.probe_cluster_id)
     names = _member_names(facts)
+    fallback_id, fallback_name = (
+        _single_member_fallback(facts)
+        if cluster is not None and cluster.member_id is None
+        else (None, None)
+    )
+    member_id = (cluster.member_id if cluster is not None else None) or fallback_id
     return StepRound(
         round_id=round_.id,
         cluster_id=round_.probe_cluster_id,

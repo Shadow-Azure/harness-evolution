@@ -102,6 +102,26 @@ const caseGroups = computed<AttributionCaseGroup[]>(() => {
   }
   return groups;
 });
+/** The frozen review revision is the first row of each case group. */
+const frozenRevisionByCase = computed(() => {
+  const revisions = new Map<string, string>();
+  for (const group of caseGroups.value) {
+    const revision = group.rows[0]?.reportRevision;
+    if (revision) revisions.set(group.badCaseId, revision);
+  }
+  return revisions;
+});
+
+/** Only the frozen row can restore a case; secondary reports follow the case. */
+function canRestoreRow(row: StepAttributionRow): boolean {
+  return Boolean(
+    row.excluded &&
+      canAdjust.value &&
+      row.reportRevision &&
+      row.reportRevision === frozenRevisionByCase.value.get(row.badCaseId),
+  );
+}
+
 const objectLevelRows = computed(
   () => props.step.payload.rows.filter((row) => row.objectLevel),
 );
@@ -706,7 +726,7 @@ async function cancelJob(jobId: string): Promise<void> {
                 <template v-else>
                   {{ row.excluded ? "已移出" : row.conclusion === "attributed" || (!row.conclusion && row.category) ? "参与" : "不参与" }}
                   <button
-                    v-if="row.excluded && canAdjust && row.reportRevision"
+                    v-if="canRestoreRow(row)"
                     type="button"
                     class="restore"
                     :disabled="savingReview"

@@ -3,8 +3,10 @@
 The pre-object-scope executor silently attributed object-level cases to
 ``run.targets[0]``. The repair keeps every probe row readable, detaches only the
 candidate pointer that makes the wrong member report look like the case's own
-conclusion, and immediately re-runs attribution so the new object-scope report
-fills the gap. A repeated run finds no fallback pointers and is a no-op.
+conclusion, and immediately re-runs attribution. Since #814 a discovery case
+fans out to the Session's members, so the repair normally fills member reports;
+``object_level_attributed`` is non-zero only when no member can own the case. A
+repeated run finds no fallback pointers and is a no-op.
 """
 
 from __future__ import annotations

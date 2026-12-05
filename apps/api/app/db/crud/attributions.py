@@ -1092,16 +1092,16 @@ class AttributionRepository:
                     index_elements=[
                         evolution_run_candidate_probes.c.run_id,
                         evolution_run_candidate_probes.c.bad_case_id,
-                        evolution_run_candidate_probes.c.probe_id,
+                        evolution_run_candidate_probes.c.member_id,
                     ],
-                    set_={"member_id": member_id},
+                    set_={"probe_id": probe_id},
                 )
             )
         if dialect == "mysql":
             return (
                 mysql_insert(evolution_run_candidate_probes)
                 .values(**values)
-                .on_duplicate_key_update(member_id=member_id)
+                .on_duplicate_key_update(probe_id=probe_id)
             )
         raise ValueError(f"unsupported database dialect for run-report link: {dialect}")
 
