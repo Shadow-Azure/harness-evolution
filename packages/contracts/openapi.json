@@ -741,8 +741,11 @@
             "type": "string"
           },
           "outputSchemaVersion": {
-            "const": "probe-report/v2",
             "default": "probe-report/v2",
+            "enum": [
+              "probe-report/v2",
+              "probe-report/v3"
+            ],
             "title": "Outputschemaversion",
             "type": "string"
           },
@@ -756,7 +759,8 @@
             "default": "member",
             "enum": [
               "member",
-              "object"
+              "object",
+              "joint"
             ],
             "title": "Scope",
             "type": "string"
@@ -832,6 +836,137 @@
           }
         },
         "title": "AttributionFailureMember",
+        "type": "object"
+      },
+      "AttributionFinding": {
+        "additionalProperties": false,
+        "description": "One object-level member conclusion inside a joint case attribution.\n\nA joint analysis may name zero, one, or several members. Each finding is the\nper-object slice the runner persists as its own clusterable report row; the\ncase-level joint report keeps the whole list.",
+        "properties": {
+          "analysis": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Analysis",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model",
+                  "prompt",
+                  "error",
+                  "flow",
+                  "context"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "conclusion": {
+            "enum": [
+              "attributed",
+              "non_target",
+              "inconclusive"
+            ],
+            "title": "Conclusion",
+            "type": "string"
+          },
+          "confidence": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/AttributionEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
+          "objectName": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Objectname",
+            "type": "string"
+          },
+          "objectType": {
+            "enum": [
+              "skill",
+              "agent",
+              "knowledge"
+            ],
+            "title": "Objecttype",
+            "type": "string"
+          },
+          "objectVersion": {
+            "anyOf": [
+              {
+                "maxLength": 96,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objectversion"
+          },
+          "problem": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Problem",
+            "type": "string"
+          },
+          "role": {
+            "default": "primary",
+            "enum": [
+              "primary",
+              "contributing",
+              "non_target"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "suggestionClues": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suggestionclues",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "objectType",
+          "objectName",
+          "conclusion",
+          "problem",
+          "analysis"
+        ],
+        "title": "AttributionFinding",
         "type": "object"
       },
       "AttributionItem": {
@@ -1120,6 +1255,21 @@
             "title": "Failurereasons",
             "type": "object"
           },
+          "jointCases": {
+            "default": 0,
+            "title": "Jointcases",
+            "type": "integer"
+          },
+          "memberReports": {
+            "default": 0,
+            "title": "Memberreports",
+            "type": "integer"
+          },
+          "multiObjectCases": {
+            "default": 0,
+            "title": "Multiobjectcases",
+            "type": "integer"
+          },
           "nonTarget": {
             "default": 0,
             "title": "Nontarget",
@@ -1139,6 +1289,11 @@
             "default": 0.0,
             "title": "P95Latencyms",
             "type": "number"
+          },
+          "reports": {
+            "default": 0,
+            "title": "Reports",
+            "type": "integer"
           },
           "reused": {
             "default": 0,
@@ -1171,6 +1326,11 @@
           "total": {
             "default": 0,
             "title": "Total",
+            "type": "integer"
+          },
+          "unattributedCases": {
+            "default": 0,
+            "title": "Unattributedcases",
             "type": "integer"
           },
           "warningCount": {
@@ -1807,10 +1967,21 @@
       },
       "AttributionReportV2": {
         "additionalProperties": false,
-        "description": "Structured V2 payload stored beside legacy report text columns.",
+        "description": "Structured V2/V3 payload stored beside legacy report text columns.",
         "properties": {
           "analysis": {
             "$ref": "#/components/schemas/AttributionAnalysis"
+          },
+          "caseSummary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Casesummary"
           },
           "category": {
             "anyOf": [
@@ -1856,6 +2027,13 @@
             "title": "Evidence",
             "type": "array"
           },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/AttributionFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
           "introductionPoint": {
             "anyOf": [
               {
@@ -1865,6 +2043,34 @@
                 "type": "null"
               }
             ]
+          },
+          "jointProbeId": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jointprobeid"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "attributed",
+                  "unattributed",
+                  "partial"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
           },
           "outputId": {
             "anyOf": [
@@ -1878,8 +2084,11 @@
             "title": "Outputid"
           },
           "schemaVersion": {
-            "const": "probe-report/v2",
             "default": "probe-report/v2",
+            "enum": [
+              "probe-report/v2",
+              "probe-report/v3"
+            ],
             "title": "Schemaversion",
             "type": "string"
           },
@@ -1909,7 +2118,8 @@
             "default": "member",
             "enum": [
               "member",
-              "object"
+              "object",
+              "joint"
             ],
             "title": "Targetscope",
             "type": "string"
@@ -9810,6 +10020,128 @@
         "title": "SourceRule",
         "type": "object"
       },
+      "StepAttributionFinding": {
+        "additionalProperties": false,
+        "description": "One per-object conclusion expanded from a joint attribution report.",
+        "properties": {
+          "analysis": {
+            "title": "Analysis",
+            "type": "string"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model",
+                  "prompt",
+                  "error",
+                  "flow",
+                  "context"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "conclusion": {
+            "enum": [
+              "attributed",
+              "non_target",
+              "inconclusive"
+            ],
+            "title": "Conclusion",
+            "type": "string"
+          },
+          "confidence": {
+            "default": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "memberId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memberid"
+          },
+          "memberName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Membername"
+          },
+          "objectName": {
+            "title": "Objectname",
+            "type": "string"
+          },
+          "objectType": {
+            "title": "Objecttype",
+            "type": "string"
+          },
+          "objectVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objectversion"
+          },
+          "problem": {
+            "title": "Problem",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "suggestionClues": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suggestionclues",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "objectType",
+          "objectName",
+          "role",
+          "conclusion",
+          "problem",
+          "analysis"
+        ],
+        "title": "StepAttributionFinding",
+        "type": "object"
+      },
       "StepAttributionPayload": {
         "additionalProperties": false,
         "description": "Attribution summary plus one row per included case.",
@@ -9871,6 +10203,17 @@
               }
             ],
             "title": "Caseobjectname"
+          },
+          "caseSummary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Casesummary"
           },
           "category": {
             "anyOf": [
@@ -9947,6 +10290,18 @@
               }
             ]
           },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/StepAttributionFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "joint": {
+            "default": false,
+            "title": "Joint",
+            "type": "boolean"
+          },
           "memberId": {
             "anyOf": [
               {
@@ -9996,6 +10351,22 @@
             ],
             "title": "Objectversion"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "attributed",
+                  "unattributed",
+                  "partial"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
           "reportRevision": {
             "anyOf": [
               {
@@ -10031,6 +10402,22 @@
             ],
             "title": "Source",
             "type": "string"
+          },
+          "targetScope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "member",
+                  "object",
+                  "joint"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targetscope"
           }
         },
         "required": [
@@ -10066,6 +10453,11 @@
             "title": "Fresh",
             "type": "integer"
           },
+          "jointCases": {
+            "default": 0,
+            "title": "Jointcases",
+            "type": "integer"
+          },
           "memberReports": {
             "default": 0,
             "title": "Memberreports",
@@ -10074,6 +10466,11 @@
           "multiMemberCases": {
             "default": 0,
             "title": "Multimembercases",
+            "type": "integer"
+          },
+          "multiObjectCases": {
+            "default": 0,
+            "title": "Multiobjectcases",
             "type": "integer"
           },
           "nonTarget": {
@@ -10109,6 +10506,11 @@
           "reused": {
             "default": 0,
             "title": "Reused",
+            "type": "integer"
+          },
+          "unattributedCases": {
+            "default": 0,
+            "title": "Unattributedcases",
             "type": "integer"
           }
         },

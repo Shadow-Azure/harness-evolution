@@ -132,6 +132,37 @@ function failureTimeRange(failure: AttributionCaseFailure | null | undefined): s
   )}（${attributionFailureDuration(failure?.durationMs ?? 0)}）`;
 }
 
+const jointRows = computed(() => props.step.payload.rows.filter((row) => row.joint));
+const jointCaseCount = computed(
+  () => summary.value.jointCases || jointRows.value.length,
+);
+const multiObjectCaseCount = computed(
+  () =>
+    summary.value.multiObjectCases ||
+    jointRows.value.filter((row) => (row.findings?.length ?? 0) > 1).length,
+);
+const unattributedCaseCount = computed(
+  () =>
+    summary.value.unattributedCases ||
+    jointRows.value.filter((row) => row.outcome === "unattributed").length,
+);
+
+function findingLabel(finding: NonNullable<StepAttributionRow["findings"]>[number]): string {
+  return finding.memberName || finding.objectName;
+}
+
+function findingRoleLabel(finding: NonNullable<StepAttributionRow["findings"]>[number]): string {
+  if (finding.role === "primary") return "主因";
+  if (finding.role === "contributing") return "次因";
+  return "非目标";
+}
+
+function jointClusteredCount(row: StepAttributionRow): number {
+  return (row.findings ?? []).filter(
+    (finding) => finding.memberId && finding.conclusion === "attributed",
+  ).length;
+}
+
 /** One bad case with every member report that points at it, in row order. */
 interface AttributionCaseGroup {
   badCaseId: string;
@@ -210,6 +241,7 @@ interface AttributionMemberBucket {
   key: string;
   label: string;
   objectLevel: boolean;
+  unattributed?: boolean;
   reports: number;
   candidates: number;
 }
@@ -218,8 +250,26 @@ const memberDistribution = computed<AttributionMemberBucket[]>(() => {
   const reportCounts = new Map<string, number>();
   const candidateCases = new Map<string, Set<string>>();
   const objectLevelCases = new Set<string>();
+  const unattributedCases = new Set<string>();
   let objectLevelReports = 0;
   for (const row of props.step.payload.rows) {
+    if (row.joint) {
+      const findings = row.findings ?? [];
+      if (!findings.length) {
+        unattributedCases.add(row.badCaseId);
+        continue;
+      }
+      for (const finding of findings) {
+        const name = finding.memberName || finding.objectName;
+        const cases = candidateCases.get(name) ?? new Set<string>();
+        cases.add(row.badCaseId);
+        candidateCases.set(name, cases);
+        if (finding.memberId && finding.conclusion === "attributed") {
+          reportCounts.set(name, (reportCounts.get(name) ?? 0) + 1);
+        }
+      }
+      continue;
+    }
     if (row.objectLevel) {
       objectLevelCases.add(row.badCaseId);
       if (row.attributionId) objectLevelReports += 1;
@@ -260,6 +310,16 @@ const memberDistribution = computed<AttributionMemberBucket[]>(() => {
       objectLevel: true,
       reports: objectLevelReports,
       candidates: objectLevelCases.size,
+    });
+  }
+  if (unattributedCases.size > 0) {
+    buckets.push({
+      key: "unattributed",
+      label: "未归因到成员",
+      objectLevel: false,
+      unattributed: true,
+      reports: 0,
+      candidates: unattributedCases.size,
     });
   }
   return buckets;
@@ -450,7 +510,7 @@ async function cancelJob(jobId: string): Promise<void> {
             :key="member.name"
             class="member-chip"
           >{{ member.name }}</span>
-          · {{ run.target.version }} · Skill {{ skillLabel }}
+          · {{ run.target.version }} · 联合归因 {{ jointCaseCount }} 条 · Skill {{ skillLabel }}
         </template>
         <template v-else>
           每条结论只作用于 {{ targetLabel }}
@@ -467,6 +527,18 @@ async function cancelJob(jobId: string): Promise<void> {
         class="st"
         title="产出一份以上成员报告的 case 数。"
       ><b>{{ summary.multiMemberCases }}</b><span>多成员 case</span></span>
+      <span
+        class="st"
+        title="按 case 做整对象联合归因的条数。"
+      ><b>{{ jointCaseCount }}</b><span>联合归因</span></span>
+      <span
+        class="st"
+        title="联合归因中落到两个及以上成员的 case 数。"
+      ><b>{{ multiObjectCaseCount }}</b><span>多对象 case</span></span>
+      <span
+        class="st"
+        title="联合分析后证据无法归因到任何成员的 case 数；不进入聚类。"
+      ><b>{{ unattributedCaseCount }}</b><span>未归因到成员</span></span>
       <span class="st accent"><b>{{ reportCount }}</b><span>已出报告</span></span>
       <span
         class="st"
@@ -797,6 +869,11 @@ async function cancelJob(jobId: string): Promise<void> {
                   >归因失败</span>
                 </template>
                 <span
+                  v-if="row.joint"
+                  class="joint-chip"
+                  data-testid="attribution-joint-chip"
+                >{{ (row.findings?.length ?? 0) ? `联合归因 · ${row.findings?.length} 个对象` : "未归因到成员" }}</span>
+                <span
                   v-else-if="row.objectLevel"
                   class="object-level-chip"
                 >对象级 · {{ row.attributionId ? "已归因" : "未归因" }}</span>
@@ -877,6 +954,48 @@ async function cancelJob(jobId: string): Promise<void> {
                     </div>
                   </div>
                 </details>
+                <template v-else-if="row.joint">
+                  <div>{{ row.caseSummary || row.description }}</div>
+                  <details
+                    v-if="row.findings?.length"
+                    class="joint-findings"
+                    data-testid="attribution-joint-findings"
+                  >
+                    <summary>逐对象结论（{{ row.findings.length }}）</summary>
+                    <ul>
+                      <li
+                        v-for="finding in row.findings"
+                        :key="finding.memberId || finding.objectName"
+                        class="joint-finding"
+                      >
+                        <span
+                          class="finding-role"
+                          :class="`is-${finding.role}`"
+                        >{{ findingRoleLabel(finding) }}</span>
+                        <b>{{ findingLabel(finding) }}</b>
+                        <span class="finding-category">{{ finding.category ?? finding.conclusion }}</span>
+                        <p class="finding-problem">
+                          {{ finding.problem }}
+                        </p>
+                        <p class="finding-analysis">
+                          {{ finding.analysis }}
+                        </p>
+                        <p
+                          v-if="finding.evidence?.length"
+                          class="finding-evidence"
+                        >
+                          证据：{{ finding.evidence?.join("；") }}
+                        </p>
+                      </li>
+                    </ul>
+                  </details>
+                  <p
+                    v-else
+                    class="joint-unattributed"
+                  >
+                    未归因到成员：{{ row.caseSummary || "证据不足以定位成员" }}
+                  </p>
+                </template>
                 <template v-else>
                   {{ row.description }}
                 </template>
@@ -899,6 +1018,9 @@ async function cancelJob(jobId: string): Promise<void> {
                 </template>
                 <template v-else-if="row.source === 'skipped'">
                   跳过
+                </template>
+                <template v-else-if="row.joint">
+                  {{ jointClusteredCount(row) ? `成员簇 ${jointClusteredCount(row)} 个` : "不参与" }}
                 </template>
                 <template v-else>
                   {{ row.excluded ? "已移出" : row.conclusion === "attributed" || (!row.conclusion && row.category) ? "参与" : "不参与" }}
@@ -993,6 +1115,75 @@ async function cancelJob(jobId: string): Promise<void> {
   background: color-mix(in srgb, var(--cyan) 7%, transparent);
   color: var(--cyan);
   font-size: 10.5px;
+}
+
+.joint-chip {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--purple) 40%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--purple) 8%, transparent);
+  color: var(--purple);
+  font-size: 10.5px;
+}
+
+.joint-findings {
+  margin-top: 6px;
+  font-size: 11px;
+}
+
+.joint-findings summary {
+  cursor: pointer;
+  color: var(--purple);
+}
+
+.joint-findings ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+}
+
+.joint-finding {
+  margin-bottom: 8px;
+  line-height: 1.55;
+}
+
+.finding-role {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  background: var(--bg-inset);
+  color: var(--text-dim);
+}
+
+.finding-role.is-primary {
+  color: var(--red);
+}
+
+.finding-role.is-contributing {
+  color: var(--orange);
+}
+
+.finding-category {
+  margin-left: 6px;
+  color: var(--text-faint);
+}
+
+.finding-problem {
+  margin: 2px 0 0;
+  color: var(--text);
+}
+
+.finding-analysis,
+.finding-evidence {
+  margin: 2px 0 0;
+  color: var(--text-faint);
+}
+
+.joint-unattributed {
+  margin: 4px 0 0;
+  color: var(--text-faint);
 }
 
 .member-chip.is-object-level {

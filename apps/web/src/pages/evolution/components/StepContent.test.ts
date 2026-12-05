@@ -193,6 +193,9 @@ const attributionStep = {
       memberReports: 2,
       multiMemberCases: 0,
       failed: 0,
+      jointCases: 0,
+      multiObjectCases: 0,
+      unattributedCases: 0,
     },
     rows: [
       {
@@ -204,6 +207,7 @@ const attributionStep = {
         memberId: "member-deep-research",
         memberName: "deep-research",
         objectLevel: false,
+        joint: false,
         description: "读取越界",
         source: "cached",
         confidence: 0.82,
@@ -217,6 +221,7 @@ const attributionStep = {
         memberId: "member-code-review",
         memberName: "code-review",
         objectLevel: false,
+        joint: false,
         description: "与所选对象无关",
         source: "fresh",
         confidence: null,
@@ -1105,6 +1110,7 @@ describe("evolution step content", () => {
       memberId: "member-code-review",
       memberName: "code-review",
       objectLevel: false,
+      joint: false,
       description: "",
       source: "failed" as const,
       confidence: null,
@@ -1202,6 +1208,9 @@ describe("evolution step content", () => {
           memberReports: 2,
           multiMemberCases: 0,
           failed: 0,
+          jointCases: 0,
+          multiObjectCases: 0,
+          unattributedCases: 0,
         },
         rows: [
           {
@@ -1222,6 +1231,7 @@ describe("evolution step content", () => {
             memberId: null,
             memberName: null,
             objectLevel: true,
+            joint: false,
             description: "外部对象发现型",
             source: "skipped" as const,
             confidence: null,
@@ -1308,6 +1318,9 @@ describe("evolution step content", () => {
           memberReports: 0,
           multiMemberCases: 0,
           failed: 0,
+          jointCases: 0,
+          multiObjectCases: 0,
+          unattributedCases: 0,
         },
         rows: [
           {
@@ -1321,6 +1334,7 @@ describe("evolution step content", () => {
             memberId: null,
             memberName: null,
             objectLevel: true,
+            joint: false,
             description: "对象级归因结论",
             source: "fresh" as const,
             confidence: 0.8,
@@ -1363,6 +1377,9 @@ describe("evolution step content", () => {
           memberReports: 3,
           multiMemberCases: 1,
           failed: 0,
+          jointCases: 0,
+          multiObjectCases: 0,
+          unattributedCases: 0,
         },
         rows: [
           { ...baseRow, attributionId: "attr-a" },
@@ -1634,5 +1651,249 @@ describe("evolution step content", () => {
     expect(wrapper.text()).toContain("任务完成率");
     expect(wrapper.text()).toContain("cd34ab12ef56");
     expect(wrapper.text()).toContain("错误");
+  });
+
+  it("renders one joint attribution row with per-object findings", () => {
+    const jointRun = {
+      ...run,
+      targets: [
+        { ...run.target },
+        { ...run.target, name: "code-review", subDir: "skills/code-review" },
+      ],
+    };
+    const jointStep: EvolutionStepAttribution = {
+      key: "attribution",
+      index: 3,
+      title: "对象归因",
+      status: "done",
+      clickable: true,
+      payload: {
+        summary: {
+          potential: 1,
+          reused: 0,
+          fresh: 1,
+          nonTarget: 0,
+          objectLevel: 0,
+          objectLevelAttributed: 0,
+          objectLevelSkipped: 0,
+          reports: 3,
+          memberReports: 2,
+          multiMemberCases: 1,
+          jointCases: 1,
+          multiObjectCases: 1,
+          unattributedCases: 0,
+          failed: 0,
+        },
+        rows: [
+          {
+            badCaseId: "case-joint",
+            sessionId: "session-joint",
+            attributionId: "attr-joint",
+            excluded: false,
+            category: null,
+            conclusion: "attributed",
+            memberId: null,
+            memberName: null,
+            objectLevel: false,
+            joint: true,
+            targetScope: "joint",
+            outcome: "attributed",
+            caseSummary: "两个成员共同导致该 case",
+            description: "联合归因结论",
+            source: "fresh",
+            confidence: 0.8,
+            findings: [
+              {
+                memberId: "member-deep-research",
+                memberName: "deep-research",
+                objectType: "agent",
+                objectName: "deep-research",
+                objectVersion: "v1",
+                role: "primary",
+                conclusion: "attributed",
+                category: "prompt",
+                problem: "检索越界",
+                analysis: "索引未校验",
+                evidence: ["event:1"],
+                confidence: 0.8,
+                suggestionClues: [],
+                warnings: [],
+              },
+              {
+                memberId: "member-code-review",
+                memberName: "code-review",
+                objectType: "skill",
+                objectName: "code-review",
+                objectVersion: "v1",
+                role: "contributing",
+                conclusion: "attributed",
+                category: "error",
+                problem: "未拦截越界",
+                analysis: "缺少校验",
+                evidence: [],
+                confidence: 0.7,
+                suggestionClues: [],
+                warnings: [],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { initialData: { items: [] }, staleTime: Infinity } },
+    });
+    const wrapper = mount(StepAttribution, {
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+      props: { wid: "ws-test", step: jointStep, run: jointRun },
+    });
+
+    expect(wrapper.find("[data-testid='attribution-joint-chip']").text()).toContain(
+      "联合归因",
+    );
+    expect(wrapper.text()).toContain("联合归因");
+    expect(wrapper.text()).toContain("两个成员共同导致该 case");
+    expect(wrapper.find("[data-testid='attribution-joint-findings']").exists()).toBe(
+      true,
+    );
+    expect(wrapper.text()).toContain("主因");
+    expect(wrapper.text()).toContain("次因");
+    expect(wrapper.text()).toContain("deep-research");
+    expect(wrapper.text()).toContain("code-review");
+  });
+
+  it("renders a joint finding row and a failed row in the same step", () => {
+    const failure = {
+      badCaseId: "case-failed",
+      memberId: "member-code-review",
+      objectName: "code-review",
+      reason: "timeout" as const,
+      errorType: "TimeoutError",
+      detail: "归因 Skill 运行超过 1200 秒上限后被中止。",
+      attempt: 1,
+      durationMs: 1_200_000,
+      startedAt: "2026-12-05T23:03:20+08:00",
+      finishedAt: "2026-12-05T23:23:20+08:00",
+      jobId: "job-mixed",
+    };
+    const mixedRun = {
+      ...run,
+      targets: [
+        { ...run.target },
+        { ...run.target, name: "code-review", subDir: "skills/code-review" },
+      ],
+    };
+    const mixedStep: EvolutionStepAttribution = {
+      key: "attribution",
+      index: 3,
+      title: "对象归因",
+      status: "active",
+      clickable: true,
+      payload: {
+        summary: {
+          potential: 2,
+          reused: 0,
+          fresh: 2,
+          nonTarget: 0,
+          objectLevel: 0,
+          objectLevelAttributed: 0,
+          objectLevelSkipped: 0,
+          reports: 2,
+          memberReports: 1,
+          multiMemberCases: 1,
+          jointCases: 1,
+          multiObjectCases: 1,
+          unattributedCases: 0,
+          failed: 1,
+          failedCases: [failure],
+        },
+        rows: [
+          {
+            badCaseId: "case-joint",
+            sessionId: "session-joint",
+            attributionId: "attr-joint",
+            excluded: false,
+            category: null,
+            conclusion: "attributed",
+            memberId: null,
+            memberName: null,
+            objectLevel: false,
+            joint: true,
+            targetScope: "joint",
+            outcome: "attributed",
+            caseSummary: "两个成员共同导致该 case",
+            description: "联合归因结论",
+            source: "fresh",
+            confidence: 0.8,
+            findings: [
+              {
+                memberId: "member-code-review",
+                memberName: "code-review",
+                objectType: "skill",
+                objectName: "code-review",
+                objectVersion: "v1",
+                role: "contributing",
+                conclusion: "attributed",
+                category: "error",
+                problem: "未拦截越界",
+                analysis: "缺少校验",
+                evidence: [],
+                confidence: 0.7,
+                suggestionClues: [],
+                warnings: [],
+              },
+            ],
+          },
+          {
+            badCaseId: "case-failed",
+            sessionId: "session-failed",
+            attributionId: null,
+            excluded: false,
+            category: null,
+            conclusion: "failed",
+            memberId: "member-code-review",
+            memberName: "code-review",
+            objectLevel: false,
+            joint: false,
+            description: "",
+            source: "failed",
+            confidence: null,
+            failure,
+          },
+        ],
+      },
+    };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { initialData: { items: [] }, staleTime: Infinity } },
+    });
+    const wrapper = mount(StepAttribution, {
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+      props: { wid: "ws-test", step: mixedStep, run: mixedRun },
+    });
+
+    const stats = wrapper.get(".wz-stats").text();
+    expect(stats).toContain("1联合归因");
+    expect(stats).toContain("1多对象 case");
+    expect(stats).toContain("1归因失败");
+
+    expect(wrapper.get("[data-testid='attribution-joint-chip']").text()).toContain(
+      "联合归因 · 1 个对象",
+    );
+    expect(wrapper.find("[data-testid='attribution-joint-findings']").exists()).toBe(
+      true,
+    );
+    expect(wrapper.get("td.membership").text()).toContain("成员簇 1 个");
+    expect(wrapper.text()).toContain("两个成员共同导致该 case");
+
+    const failed = wrapper.get("tr.attr-failure-row");
+    expect(failed.get(".source-chip").text()).toBe("失败");
+    expect(failed.get("td.membership").text()).toBe("不进入聚类");
+    expect(
+      failed.get("[data-testid='attribution-failure-details']").text(),
+    ).toContain("归因执行超时（上限 1200 秒）");
+    expect(
+      wrapper.get("[data-testid='attribution-failure-banner']").text(),
+    ).toContain("本次有 1 个 bad case 归因失败");
+    expect(wrapper.findAll("tbody tr")).toHaveLength(2);
   });
 });

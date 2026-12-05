@@ -30,7 +30,11 @@ from app.db.models.evolution import (
 )
 from app.errors import AppError, ErrorCode
 from app.service.bad_cases.feedback_schemas import AttributionReview, ReportFeedback
-from app.service.evolution.attribution_contracts import AttributionConclusion
+from app.service.evolution.attribution_contracts import (
+    AttributionConclusion,
+    AttributionOutcome,
+    AttributionTargetScope,
+)
 from app.service.evolution.attribution_failure import (
     FAILURE_CASE_LIMIT,
     AttributionCaseFailureView,
@@ -226,8 +230,30 @@ class StepAttributionSummary(IdentityModel):
     reports: int = 0
     member_reports: int = 0
     multi_member_cases: int = 0
+    joint_cases: int = 0
+    multi_object_cases: int = 0
+    unattributed_cases: int = 0
     failed: int = 0
     failed_cases: list[AttributionCaseFailureView] = Field(default_factory=list)
+
+
+class StepAttributionFinding(IdentityModel):
+    """One per-object conclusion expanded from a joint attribution report."""
+
+    member_id: str | None = None
+    member_name: str | None = None
+    object_type: str
+    object_name: str
+    object_version: str | None = None
+    role: str
+    conclusion: AttributionConclusion
+    category: ClusterType | None = None
+    problem: str
+    analysis: str
+    evidence: list[str] = Field(default_factory=list)
+    confidence: float = 0.0
+    suggestion_clues: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 
 class StepAttributionRow(IdentityModel):
@@ -250,6 +276,11 @@ class StepAttributionRow(IdentityModel):
     member_name: str | None = None
     object_level: bool = False
     case_object_name: str | None = None
+    target_scope: AttributionTargetScope | None = None
+    joint: bool = False
+    outcome: AttributionOutcome | None = None
+    case_summary: str | None = None
+    findings: list[StepAttributionFinding] = Field(default_factory=list)
 
     report_revision: str | None = None
     feedback: ReportFeedback | None = None
@@ -882,12 +913,22 @@ class EvolutionStageService:
             row.category is None if facts.legacy else row.conclusion == "non_target" for row in rows
         )
         success_rows = [row for row in rows if row.conclusion != "failed"]
-        report_count = len(success_rows)
-        member_reports = sum(1 for row in success_rows if row.member_id is not None)
+        joint_rows = [row for row in rows if row.joint]
+        report_count = len(facts.attributions) if facts.attributions else len(success_rows)
+        member_reports = (
+            sum(1 for record in facts.attributions if record.member_id is not None)
+            if facts.attributions
+            else sum(1 for row in success_rows if row.member_id is not None)
+        )
         per_case: dict[str, int] = {}
         for row in success_rows:
             per_case[row.bad_case_id] = per_case.get(row.bad_case_id, 0) + 1
-        multi_member_cases = sum(1 for count in per_case.values() if count > 1)
+        multi_member_cases = sum(1 for count in per_case.values() if count > 1) + sum(
+            1 for row in joint_rows if len(row.findings) > 1
+        )
+        joint_cases = len(joint_rows)
+        multi_object_cases = sum(1 for row in joint_rows if len(row.findings) > 1)
+        unattributed_cases = sum(1 for row in joint_rows if row.outcome == "unattributed")
         failed_cases: list[AttributionCaseFailureView] = []
         failed_case_ids: set[str] = set()
         for row in rows:
@@ -914,6 +955,9 @@ class EvolutionStageService:
                     reports=report_count,
                     member_reports=member_reports,
                     multi_member_cases=multi_member_cases,
+                    joint_cases=joint_cases,
+                    multi_object_cases=multi_object_cases,
+                    unattributed_cases=unattributed_cases,
                     failed=len(failed_case_ids),
                     failed_cases=failed_cases,
                 ),
@@ -1264,15 +1308,15 @@ def _candidate_description(facts: _RunFacts, candidate: EvolutionRunCandidateRec
 
 def _report_scope(record: AttributionRecord) -> str | None:
     """Return the explicit scope marker a report was written with, if any."""
-    manifest = record.execution_manifest or {}
-    scope = manifest.get("scope")
-    if scope in {"member", "object"}:
-        return str(scope)
     payload = record.report_payload or {}
     for key in ("targetScope", "target_scope"):
         value = payload.get(key)
-        if value in {"member", "object"}:
+        if value in {"member", "object", "joint"}:
             return str(value)
+    manifest = record.execution_manifest or {}
+    scope = manifest.get("scope")
+    if scope in {"member", "object", "joint"}:
+        return str(scope)
     return None
 
 
@@ -1322,6 +1366,78 @@ def _failure_row(
         object_version=candidate.object_revision,
         failure=failure,
     )
+
+
+def _payload_value(payload: Mapping[str, object], *keys: str) -> object:
+    """Read a report payload field in either accepted spelling."""
+    for key in keys:
+        if key in payload:
+            return payload[key]
+    return None
+
+
+def _finding_rows(
+    payload: Mapping[str, object],
+    member_names: Mapping[str, str],
+) -> list[StepAttributionFinding]:
+    """Project persisted v3 findings into the step-4 read model."""
+    raw = payload.get("findings")
+    if not isinstance(raw, list):
+        return []
+    rows: list[StepAttributionFinding] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        object_type = _payload_value(item, "objectType", "object_type")
+        object_name = _payload_value(item, "objectName", "object_name")
+        role = _payload_value(item, "role")
+        conclusion = _payload_value(item, "conclusion")
+        problem = _payload_value(item, "problem")
+        analysis = _payload_value(item, "analysis")
+        if not all(
+            isinstance(value, str) and value
+            for value in (object_type, object_name, role, conclusion, problem, analysis)
+        ):
+            continue
+        member_id = _payload_value(item, "memberId", "member_id")
+        category = _payload_value(item, "category")
+        version = _payload_value(item, "objectVersion", "object_version")
+        confidence = _payload_value(item, "confidence")
+        evidence: list[str] = []
+        raw_evidence = item.get("evidence")
+        if isinstance(raw_evidence, list):
+            for entry in raw_evidence:
+                if isinstance(entry, Mapping):
+                    reference = _payload_value(entry, "reference")
+                    summary = _payload_value(entry, "summary")
+                    evidence.append(str(reference or summary or ""))
+                elif isinstance(entry, str):
+                    evidence.append(entry)
+        clues = item.get("suggestion_clues") or item.get("suggestionClues")
+        warnings = item.get("warnings")
+        rows.append(
+            StepAttributionFinding(
+                member_id=member_id if isinstance(member_id, str) else None,
+                member_name=member_names.get(member_id) if isinstance(member_id, str) else None,
+                object_type=str(object_type),
+                object_name=str(object_name),
+                object_version=version if isinstance(version, str) else None,
+                role=str(role),
+                conclusion=cast(AttributionConclusion, conclusion),
+                category=cast(ClusterType, category) if category in _CLUSTER_TYPES else None,
+                problem=str(problem),
+                analysis=str(analysis),
+                evidence=[value for value in evidence if value],
+                confidence=float(confidence) if isinstance(confidence, (int, float)) else 0.0,
+                suggestion_clues=[str(value) for value in clues if isinstance(value, str)]
+                if isinstance(clues, list)
+                else [],
+                warnings=[str(value) for value in warnings if isinstance(value, str)]
+                if isinstance(warnings, list)
+                else [],
+            ),
+        )
+    return rows
 
 
 def _v2_attribution_rows(
@@ -1376,6 +1492,80 @@ def _v2_attribution_rows(
                     object_version=candidate.object_revision,
                 ),
             )
+            continue
+        joint_record = next(
+            (record for record in records if _report_scope(record) == "joint"),
+            None,
+        )
+        if joint_record is not None:
+            payload = joint_record.report_payload or {}
+            findings = _finding_rows(payload, member_names)
+            outcome = _payload_value(payload, "outcome")
+            if len(findings) == 1:
+                finding = findings[0]
+                member_record = next(
+                    (
+                        record
+                        for record in records
+                        if record.member_id is not None and record.member_id == finding.member_id
+                    ),
+                    None,
+                )
+                if member_record is not None:
+                    rows.append(
+                        StepAttributionRow(
+                            bad_case_id=candidate.bad_case_id,
+                            session_id=candidate.session_id,
+                            attribution_id=member_record.probe_id,
+                            report_revision=revision_of(asdict(member_record)),
+                            object_name=finding.object_name,
+                            object_version=finding.object_version,
+                            skill_key=member_record.attribution_skill_name,
+                            category=finding.category,
+                            conclusion=finding.conclusion,
+                            description=finding.problem or member_record.probe_description,
+                            source="cached" if candidate.is_cached else "fresh",
+                            confidence=finding.confidence or member_record.confidence,
+                            member_id=finding.member_id,
+                            member_name=finding.member_name,
+                            object_level=False,
+                            case_object_name=candidate.object_name,
+                            target_scope="member",
+                        ),
+                    )
+                    if failure is not None:
+                        rows.append(_failure_row(facts, candidate, failure, member_names))
+                    continue
+            case_summary = _payload_value(payload, "case_summary", "caseSummary")
+            rows.append(
+                StepAttributionRow(
+                    bad_case_id=candidate.bad_case_id,
+                    session_id=candidate.session_id,
+                    attribution_id=joint_record.probe_id,
+                    report_revision=revision_of(asdict(joint_record)),
+                    object_name=None,
+                    object_version=joint_record.object_version,
+                    skill_key=joint_record.attribution_skill_name,
+                    category=None,
+                    conclusion=cast(AttributionConclusion, joint_record.conclusion),
+                    description=joint_record.probe_description,
+                    source="cached" if candidate.is_cached else "fresh",
+                    confidence=joint_record.confidence,
+                    member_id=None,
+                    member_name=None,
+                    object_level=False,
+                    case_object_name=candidate.object_name,
+                    target_scope="joint",
+                    joint=True,
+                    outcome=cast(AttributionOutcome, outcome)
+                    if outcome in {"attributed", "unattributed", "partial"}
+                    else None,
+                    case_summary=str(case_summary) if isinstance(case_summary, str) else None,
+                    findings=findings,
+                ),
+            )
+            if failure is not None:
+                rows.append(_failure_row(facts, candidate, failure, member_names))
             continue
         for record in records:
             category = (

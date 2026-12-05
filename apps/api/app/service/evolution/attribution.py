@@ -13,7 +13,7 @@ import asyncio
 import logging
 import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from time import perf_counter
 from typing import Any, Literal, Protocol
@@ -36,12 +36,15 @@ from app.service.evolution.attribution_context import (
     AttributionContextProvider,
 )
 from app.service.evolution.attribution_contracts import (
+    JOINT_REPORT_SCHEMA_VERSION,
     REPORT_SCHEMA_VERSION,
     AttributionAnalysis,
     AttributionConclusion,
     AttributionEvidence,
     AttributionExecutionManifest,
+    AttributionFinding,
     AttributionMemberRef,
+    AttributionOutcome,
     AttributionPoint,
     AttributionReportV2,
     AttributionTargetRef,
@@ -163,6 +166,11 @@ class _CaseOutcome:
     source: Literal["created", "reused", "evidence_skipped", "failed"]
     non_target: bool = False
     object_level: bool = False
+    joint: bool = False
+    reports: int = 1
+    member_reports: int = 0
+    multi_object: bool = False
+    unattributed: bool = False
     latency_ms: float = 0.0
     warnings: int = 0
     evidence_covered: bool = False
@@ -306,6 +314,9 @@ class AttributionInput:
             member_id=self.member_id,
             scope=self.scope,
             members=self.object_members,
+            output_schema_version=(
+                JOINT_REPORT_SCHEMA_VERSION if self.scope == "joint" else REPORT_SCHEMA_VERSION
+            ),
             skill_key=self.attribution_skill_key,
             skill_revision=self.attribution_skill_revision,
             skill_content_hash=self.attribution_skill_content_hash,
@@ -343,6 +354,9 @@ class AttributionResult:
     object_version: str | None = None
     member_id: str | None = None
     scope: AttributionTargetScope | None = None
+    findings: tuple[AttributionFinding, ...] = ()
+    case_summary: str | None = None
+    outcome: AttributionOutcome | None = None
 
     def __post_init__(self) -> None:
         """Reject conclusions that cannot satisfy the table's closed sets."""
@@ -675,8 +689,12 @@ def build_attribution_report(
     probe_object: str | None = None,
     object_version: str | None = None,
     scope: AttributionTargetScope | None = None,
+    findings: Sequence[AttributionFinding] | None = None,
+    case_summary: str | None = None,
+    outcome: AttributionOutcome | None = None,
+    joint_probe_id: str | None = None,
 ) -> AttributionReportV2:
-    """Project one engine result into the stable V2 report payload."""
+    """Project one engine result into the stable V2/V3 report payload."""
     evidence = [
         AttributionEvidence(
             kind="bad_case",
@@ -704,7 +722,12 @@ def build_attribution_report(
     if result.conclusion == "inconclusive" and "ATTRIBUTION_EVIDENCE_INSUFFICIENT" not in warnings:
         warnings.append("ATTRIBUTION_EVIDENCE_INSUFFICIENT")
     resolved_scope = scope or result.scope or item.scope
+    resolved_findings = list(
+        findings if findings is not None else result.findings,
+    )
+    joint = resolved_scope == "joint" or bool(resolved_findings)
     return AttributionReportV2(
+        schema_version=JOINT_REPORT_SCHEMA_VERSION if joint else REPORT_SCHEMA_VERSION,
         source_report=result.canonical_report,
         target=AttributionTargetRef(
             object_type=(probe_type or result.probe_type or item.probe_type),  # type: ignore[arg-type]
@@ -732,6 +755,12 @@ def build_attribution_report(
         analysis=AttributionAnalysis(summary=result.reason, reasoning=result.reasoning),
         suggestion_clues=list(result.suggestion_clues),
         warnings=warnings,
+        findings=resolved_findings,
+        case_summary=case_summary or result.case_summary,
+        outcome=(
+            outcome or result.outcome or (_joint_outcome(resolved_findings) if joint else None)
+        ),
+        joint_probe_id=joint_probe_id,
     )
 
 
@@ -779,6 +808,9 @@ class AttributionRunSummary:
     reports: int = 0
     member_reports: int = 0
     multi_member_cases: int = 0
+    joint_cases: int = 0
+    multi_object_cases: int = 0
+    unattributed_cases: int = 0
     failures: tuple[AttributionCaseFailure, ...] = ()
     failure_reasons: Mapping[str, int] = field(default_factory=dict)
     failures_truncated: int = 0
@@ -983,35 +1015,56 @@ def _session_hit_targets(
     )
 
 
+def _candidate_scope(
+    run: EvolutionRunRecord | BindingBatch,
+    candidate: PotentialCase,
+) -> AttributionTargetScope:
+    """Return how one candidate is attributed: member, joint, or object.
+
+    A case whose own object is a member belongs to that member. A discovery case
+    of a multi-member evolution run with Session member hits is analyzed jointly
+    across every frozen member; the hit list selects joint analysis but never
+    shrinks the member input. A discovery case without any hit keeps the
+    historical object-level fallback, a single-member run keeps the sole-member
+    path, and a binding batch keeps the object fallback because it has no run
+    Session snapshot.
+    """
+    if _target_for(run, candidate) is not None:
+        return "member"
+    if len(_batch_targets(run)) <= 1:
+        return "member"
+    if (
+        isinstance(run, EvolutionRunRecord)
+        and candidate.bad_case_type == "discovery"
+        and _session_hit_targets(run, candidate)
+    ):
+        return "joint"
+    return "object"
+
+
 def _candidate_targets(
     run: EvolutionRunRecord | BindingBatch,
     candidate: PotentialCase,
 ) -> tuple[AttributionTarget, ...]:
-    """Return every member a candidate may attribute to, in frozen order.
+    """Return the frozen members one candidate may attribute to.
 
-    The case's exact owning member is always included. A discovery case also
-    includes the members observed in its Session row, so one case can produce
-    one report per related member. Single-member runs keep the historical sole
-    member path; a multi-member run with no hits stays object-level.
+    A member-bound case resolves to exactly its owning member. A joint case
+    receives every frozen member so the Skill can judge 0/1/N from evidence
+    instead of a Session-hit whitelist. An object-level case has no member.
     """
     targets = _batch_targets(run)
     owner = _target_for(run, candidate)
     if owner is not None:
-        # A self report belongs to the member that filed it. Session hits from
-        # other members are evidence, not ownership; only discovery cases fan
-        # out across the Session's members.
         return (owner,)
-    selected: list[AttributionTarget] = []
-    if candidate.bad_case_type == "discovery":
-        for target in _session_hit_targets(run, candidate):
-            if not any(
-                item.member_id == target.member_id and item.object_name == target.object_name
-                for item in selected
-            ):
-                selected.append(target)
-    if not selected and len(targets) == 1:
-        selected.append(targets[0])
-    return tuple(selected)
+    if len(targets) == 1:
+        return targets
+    if (
+        isinstance(run, EvolutionRunRecord)
+        and candidate.bad_case_type == "discovery"
+        and _session_hit_targets(run, candidate)
+    ):
+        return targets
+    return ()
 
 
 def _object_scope_id(run: EvolutionRunRecord | BindingBatch) -> str:
@@ -1059,6 +1112,56 @@ def _object_scope_members(
         )
         for target in targets
     )
+
+
+def joint_member_cache_key(joint_cache_key: str, member_key: str) -> str:
+    """Derive the unique cache key of one split report row inside a joint case."""
+    return canonical_json_hash({"joint": joint_cache_key, "member": member_key})
+
+
+def _finding_target(
+    targets: Sequence[AttributionTarget],
+    finding: AttributionFinding,
+) -> AttributionTarget:
+    """Resolve one finding to a frozen member, rejecting anything outside the set."""
+    if finding.member_id is not None:
+        for target in targets:
+            if target.member_id == finding.member_id:
+                return target
+    for target in targets:
+        if target.object_type == finding.object_type and target.object_name == finding.object_name:
+            return target
+    raise ValueError(
+        f"joint finding targets a member outside the frozen set: {finding.object_name}",
+    )
+
+
+def _joint_outcome(findings: Sequence[AttributionFinding]) -> AttributionOutcome:
+    """Map the finding list to the durable case-level outcome."""
+    if not findings:
+        return "unattributed"
+    attributed = sum(finding.conclusion == "attributed" for finding in findings)
+    if attributed == 0:
+        return "unattributed"
+    return "attributed" if attributed == len(findings) else "partial"
+
+
+def _joint_conclusion(findings: Sequence[AttributionFinding]) -> AttributionConclusion:
+    """Return the closed conclusion stored on the case-level joint row."""
+    if not findings:
+        return "inconclusive"
+    if any(finding.conclusion == "attributed" for finding in findings):
+        return "attributed"
+    return "non_target"
+
+
+def _cached_findings(cached: ProbeCacheRecord) -> tuple[AttributionFinding, ...]:
+    """Read the finding list back from a cached joint report payload."""
+    payload = cached.report_payload or {}
+    raw = payload.get("findings")
+    if not isinstance(raw, list):
+        return ()
+    return tuple(AttributionFinding.model_validate(item) for item in raw if isinstance(item, dict))
 
 
 class AttributionStore(Protocol):
@@ -1208,10 +1311,11 @@ class AttributionRunner:
 
         def required_keys(candidate: PotentialCase) -> tuple[tuple[str, str | None], ...]:
             """Return every run-report key this candidate needs."""
-            targets = _candidate_targets(run, candidate)
-            if not targets:
+            scope = _candidate_scope(run, candidate)
+            if scope != "member":
                 return ((candidate.bad_case_id, None),)
-            return tuple((candidate.bad_case_id, target.member_id) for target in targets)
+            target = _member_target(run, candidate)
+            return () if target is None else ((candidate.bad_case_id, target.member_id),)
 
         def missing(candidate: PotentialCase) -> tuple[tuple[str, str | None], ...]:
             keys = required_keys(candidate)
@@ -1237,20 +1341,20 @@ class AttributionRunner:
                 skipped=skipped,
             )
 
-        # Every pending candidate is attributed once per related member. A
-        # multi-member case with no owner or Session hit stays object-level.
+        # One work item per pending case: member-bound cases execute once for
+        # their owner, while a discovery case of a multi-member run executes once
+        # jointly across every frozen member.
         pending = list(pending_all)
-        work: list[tuple[PotentialCase, AttributionTarget | None]] = []
+        work: list[tuple[PotentialCase, AttributionTargetScope, AttributionTarget | None]] = []
         for candidate in pending:
-            targets = _candidate_targets(run, candidate)
-            if not targets:
-                work.append((candidate, None))
+            scope = _candidate_scope(run, candidate)
+            target = _member_target(run, candidate) if scope == "member" else None
+            if scope == "member" and target is None:
                 continue
-            for target in targets:
-                key = (candidate.bad_case_id, target.member_id)
-                if linked_reports and key in linked_reports:
-                    continue
-                work.append((candidate, target))
+            key = (candidate.bad_case_id, target.member_id if target is not None else None)
+            if linked_reports and key in linked_reports:
+                continue
+            work.append((candidate, scope, target))
         if not work:
             return AttributionRunSummary(
                 processed=0,
@@ -1259,22 +1363,12 @@ class AttributionRunner:
                 non_target=0,
                 skipped=skipped,
             )
-        pending_case_ids: set[str] = set()
-        pending_cases_list: list[PotentialCase] = []
-        for candidate, _owner in work:
-            if candidate.bad_case_id in pending_case_ids:
-                continue
-            pending_case_ids.add(candidate.bad_case_id)
-            pending_cases_list.append(candidate)
-        pending_cases = tuple(pending_cases_list)
-        object_cases = tuple(candidate for candidate, owner in work if owner is None)
-        object_case_ids = {candidate.bad_case_id for candidate in object_cases}
-        multi_member_case_ids = {
-            candidate.bad_case_id
-            for candidate in pending
-            if len(_candidate_targets(run, candidate)) > 1
-        }
-        fanout = any(len(_candidate_targets(run, candidate)) > 1 for candidate in pending)
+        pending_cases = tuple(candidate for candidate, _scope, _target in work)
+        object_cases = tuple(candidate for candidate, scope, _target in work if scope == "object")
+        joint_cases = tuple(candidate for candidate, scope, _target in work if scope == "joint")
+        joint_case_ids = {candidate.bad_case_id for candidate in joint_cases}
+        multi_member_case_ids = set(joint_case_ids)
+        non_member = any(scope != "member" for _candidate, scope, _target in work)
         evidence_skipped = 0
         object_level_attributed = 0
         object_level_skipped = 0
@@ -1286,7 +1380,7 @@ class AttributionRunner:
         case_ids = tuple(candidate.bad_case_id for candidate in pending)
         if (
             cache_enabled
-            and not fanout
+            and not non_member
             and isinstance(run, EvolutionRunRecord)
             and (run.potential_policy or {}).get("latestReportsOnly")
         ):
@@ -1294,8 +1388,8 @@ class AttributionRunner:
             for batch_target in _batch_targets(run):
                 target_cases = tuple(
                     candidate.bad_case_id
-                    for candidate in pending
-                    if _member_target(run, candidate) == batch_target
+                    for candidate, _scope, owner in work
+                    if owner == batch_target
                 )
                 if not target_cases:
                     continue
@@ -1312,24 +1406,9 @@ class AttributionRunner:
                         member_id=batch_target.member_id,
                     ),
                 )
-            if object_cases:
-                reports.update(
-                    await self._store.latest_reports(
-                        run.workspace_id,
-                        run.target_type,
-                        _object_scope_id(run),
-                        _object_scope_version(_batch_targets(run)),
-                        tuple(object_case_ids),
-                        evolution_object_id=run.evolution_object_id,
-                    ),
-                )
             member_by_case = {
-                candidate.bad_case_id: (
-                    owner_target.member_id
-                    if (owner_target := _member_target(run, candidate)) is not None
-                    else None
-                )
-                for candidate in pending
+                candidate.bad_case_id: owner.member_id if owner is not None else None
+                for candidate, _scope, owner in work
             }
             for case_id, (probe_id, _, _) in reports.items():
                 await self._store.reuse_probe_and_link(
@@ -1339,7 +1418,6 @@ class AttributionRunner:
                     self._now(),
                     member_id=member_by_case.get(case_id),
                 )
-            object_level_attributed = len(object_case_ids & set(reports))
             return AttributionRunSummary(
                 processed=len(pending_all),
                 created=0,
@@ -1347,7 +1425,6 @@ class AttributionRunner:
                 non_target=sum(row[2] == "non_target" for row in reports.values()),
                 skipped=skipped + len(pending) - len(reports),
                 evidence_skipped=0,
-                object_level_attributed=object_level_attributed,
             )
         session_ids = tuple(dict.fromkeys(candidate.session_id for candidate in pending_cases))
         try:
@@ -1360,11 +1437,14 @@ class AttributionRunner:
             )
             contexts: dict[str, AttributionCaseContext] = {}
             if self._context_provider is not None:
+                member_work = [
+                    (candidate, owner)
+                    for candidate, scope, owner in work
+                    if scope == "member" and owner is not None
+                ]
                 for batch_target in _batch_targets(run):
                     group = tuple(
-                        candidate
-                        for candidate in pending_cases
-                        if batch_target in _candidate_targets(run, candidate)
+                        candidate for candidate, owner in member_work if owner == batch_target
                     )
                     if not group:
                         continue
@@ -1380,14 +1460,15 @@ class AttributionRunner:
                             historical_probe_ids=historical_probe_ids,
                         ),
                     )
-                if object_cases:
+                object_level_cases = (*object_cases, *joint_cases)
+                if object_level_cases:
                     contexts.update(
                         await self._context_provider.prepare(
                             target_type=run.target_type,  # type: ignore[arg-type]
                             target_name=_object_scope_id(run),
                             target_version=_object_scope_version(_batch_targets(run)),
                             target_revision=target_revision,
-                            candidates=object_cases,
+                            candidates=tuple(object_level_cases),
                             bad_cases=bad_cases,
                             knowledge=knowledge,
                             historical_probe_ids=historical_probe_ids,
@@ -1402,6 +1483,7 @@ class AttributionRunner:
         prepared = tuple(
             (
                 candidate,
+                scope,
                 owner,
                 self._build_input(
                     run,
@@ -1412,18 +1494,20 @@ class AttributionRunner:
                     contexts,
                     skill_snapshot,
                     owner=owner,
+                    scope=scope,
                 ),
             )
-            for candidate, owner in work
+            for candidate, scope, owner in work
         )
         batch_context_hash = canonical_json_hash(
             [
                 {
                     "badCaseId": candidate.bad_case_id,
+                    "scope": scope,
                     "memberId": item.member_id,
                     "contextSnapshotHash": item.execution_manifest.context_snapshot_hash,
                 }
-                for candidate, _owner, item in prepared
+                for candidate, scope, _owner, item in prepared
             ],
         )
 
@@ -1442,7 +1526,13 @@ class AttributionRunner:
             started: float,
             started_at: datetime,
         ) -> _CaseOutcome:
-            """Record one member-level failure or keep the object-level skip."""
+            """Record one case-level failure, or the legacy object-level skip.
+
+            A run-level error never reaches this helper: ``ConfigError``,
+            ``RunBlocked``, pause/cancel, and database writes stay fatal. A joint
+            case records one failure whose member set is the frozen member input,
+            never a set of fabricated findings.
+            """
             finished_at = self._now()
             latency_ms = (perf_counter() - started) * 1000
             detail = sanitize_message(f"{type(exc).__name__}: {exc}", limit=200)
@@ -1464,6 +1554,43 @@ class AttributionRunner:
                         candidate.bad_case_id,
                         OBJECT_LEVEL_ATTRIBUTION_FAILED,
                         detail,
+                    ),
+                )
+            if item.scope == "joint":
+                member_ids = tuple(
+                    member.member_id for member in item.object_members if member.member_id
+                )
+                if not member_ids:
+                    member_ids = tuple(
+                        target.member_id
+                        for target in _batch_targets(run)
+                        if target.member_id is not None
+                    )
+                logger.warning(
+                    "joint attribution failed; recording a durable case failure",
+                    extra={
+                        "event": "attribution.case_failed",
+                        "run_id": run.id,
+                        "bad_case_id": candidate.bad_case_id,
+                        "reason": reason,
+                        "member_ids": list(member_ids),
+                    },
+                )
+                return _CaseOutcome(
+                    source="failed",
+                    joint=True,
+                    latency_ms=latency_ms,
+                    failure=replace(
+                        failure_from_exception(
+                            bad_case_id=candidate.bad_case_id,
+                            exc=exc,
+                            reason=reason,
+                            started_at=started_at,
+                            finished_at=finished_at,
+                            duration_ms=int(latency_ms),
+                            object_name=item.probe_object or None,
+                        ),
+                        member_ids=member_ids,
                     ),
                 )
             logger.warning(
@@ -1491,12 +1618,263 @@ class AttributionRunner:
                 ),
             )
 
+        def provenance(item: AttributionInput) -> dict[str, object]:
+            """Return the bounded provenance shared by every report row."""
+            return {
+                "trigger": item.batch_trigger,
+                "batchId": item.run_id,
+                "inputHash": item.local_input_hash,
+                "inputArchive": (
+                    f"attribute_input/batches/{disk_id(item.run_id)}/"
+                    f"{disk_id(item.bad_case_id)}"
+                    + (f"/reports/{disk_id(item.report_key)}" if item.report_key else "")
+                    + "/manifest.json"
+                )
+                if item.local_input_hash
+                else None,
+                "promptHash": (item.attribution_skill_content.get("files") or {}).get("SKILL.md"),
+                "skillArchive": (
+                    "attribute_skill/snapshots/"
+                    f"{item.attribution_skill_content_hash}/skill/SKILL.md"
+                )
+                if item.attribution_skill_executor_type == "local_agent"
+                else None,
+                "objectTriggerAt": item.object_trigger_at.isoformat()
+                if item.object_trigger_at
+                else None,
+                "caseTriggerAt": item.case_trigger_at.isoformat() if item.case_trigger_at else None,
+                "orderState": item.order_state,
+            }
+
+        def candidate_session(item: AttributionInput) -> str:
+            """Return the source Session id for one candidate input."""
+            return next(
+                candidate.session_id
+                for candidate in pending_cases
+                if candidate.bad_case_id == item.bad_case_id
+            )
+
+        def make_write(
+            *,
+            item: AttributionInput,
+            probe_id: str,
+            probe_type: str,
+            probe_object: str,
+            object_version: str | None,
+            attribute_type: AttributionCategory | None,
+            conclusion: AttributionConclusion,
+            confidence: float,
+            probe_description: str,
+            probe_analysis: str,
+            report_schema_version: str,
+            report_payload: Mapping[str, object],
+            execution_manifest_hash: str,
+            member_id: str | None,
+            now: datetime,
+        ) -> ProbeWrite:
+            """Build one persisted report row with the shared run identity."""
+            manifest = item.execution_manifest
+            return ProbeWrite(
+                probe_id=probe_id,
+                feedback_provenance=provenance(item),
+                workspace_id=run.workspace_id,
+                session_id=candidate_session(item),
+                bad_case_id=item.bad_case_id,
+                probe_type=probe_type,
+                probe_object=probe_object,
+                object_version=object_version,
+                attribute_type=attribute_type,
+                conclusion=conclusion,
+                confidence=confidence,
+                probe_description=probe_description,
+                probe_analysis=probe_analysis,
+                policy_version=item.policy_version,
+                attribution_engine=engine.key,
+                report_schema_version=report_schema_version,
+                report_payload=report_payload,
+                execution_manifest=manifest.snapshot(),
+                execution_manifest_hash=execution_manifest_hash,
+                legacy_rule=item.legacy_rule,
+                attribution_skill_name=manifest.skill.key,
+                binding_generation=run.id if isinstance(run, BindingBatch) else None,
+                binding_owner=run.owner if isinstance(run, BindingBatch) else None,
+                analysis_id=run.id
+                if isinstance(run, BindingBatch)
+                or (not cache_enabled and item.attribution_skill_executor_type == "local_agent")
+                else None,
+                created_run_id=None if isinstance(run, BindingBatch) else run.id,
+                created_at=now,
+                updated_at=now,
+                evolution_object_id=item.evolution_object_id,
+                member_id=member_id,
+            )
+
+        def resolve_joint(
+            item: AttributionInput,
+            result: AttributionResult,
+        ) -> tuple[list[tuple[AttributionFinding, AttributionTarget]], AttributionOutcome]:
+            """Validate every finding against the frozen member set.
+
+            This is report validation, not storage: a finding outside the frozen
+            members or a duplicate member target raises ``ValueError`` so the
+            caller can annotate the case as ``report_invalid`` without writing a
+            single report row.
+            """
+            findings = list(result.findings)
+            targets = _batch_targets(run)
+            resolved: list[tuple[AttributionFinding, AttributionTarget]] = []
+            seen_members: set[str] = set()
+            for finding in findings:
+                target = _finding_target(targets, finding)
+                member_key = target.member_id or f"{target.object_type}:{target.object_name}"
+                if member_key in seen_members:
+                    raise ValueError(f"duplicate joint finding for member: {member_key}")
+                seen_members.add(member_key)
+                resolved.append((finding, target))
+            return resolved, _joint_outcome(findings)
+
+        async def persist_joint(
+            candidate: PotentialCase,
+            item: AttributionInput,
+            result: AttributionResult,
+            resolved: Sequence[tuple[AttributionFinding, AttributionTarget]],
+            outcome: AttributionOutcome,
+            now: datetime,
+        ) -> _CaseOutcome:
+            """Persist one joint row plus one clusterable row per resolved finding.
+
+            Findings are already validated against the frozen member set. Only
+            database reads/writes happen here, so a storage failure stays a
+            run-level infrastructure error instead of becoming a case failure.
+            """
+            findings = list(result.findings)
+            joint_probe_id = new_id()
+            manifest = item.execution_manifest
+            for finding, target in resolved:
+                member_key = finding.member_id or f"{target.object_type}:{target.object_name}"
+                member_cache_key = joint_member_cache_key(item.cache_key, member_key)
+                member_now = self._now()
+                if cache_enabled:
+                    existing = await self._store.get_probe_by_cache_key(member_cache_key)
+                    if existing is not None:
+                        await self._store.reuse_probe_and_link(
+                            existing.probe_id,
+                            run.id,
+                            candidate.bad_case_id,
+                            member_now,
+                            member_id=target.member_id,
+                        )
+                        continue
+                member_probe_id = new_id()
+                member_report = build_attribution_report(
+                    item,
+                    replace(
+                        result,
+                        category=finding.category,
+                        reason=finding.problem,
+                        reasoning=finding.analysis,
+                    ),
+                    probe_type=target.object_type,
+                    probe_object=target.object_name,
+                    object_version=(
+                        target.target_revision or finding.object_version or target.target_version
+                    ),
+                    scope="member",
+                    findings=(finding,),
+                    case_summary=result.case_summary,
+                    outcome=outcome,
+                    joint_probe_id=joint_probe_id,
+                ).model_copy(update={"output_id": member_probe_id})
+                await self._store.write_probe_and_link(
+                    make_write(
+                        item=item,
+                        probe_id=member_probe_id,
+                        probe_type=target.object_type,
+                        probe_object=target.object_name,
+                        object_version=(
+                            target.target_revision
+                            or finding.object_version
+                            or target.target_version
+                        ),
+                        attribute_type=finding.category,
+                        conclusion=finding.conclusion,
+                        confidence=finding.confidence,
+                        probe_description=finding.problem,
+                        probe_analysis=finding.analysis,
+                        report_schema_version=JOINT_REPORT_SCHEMA_VERSION,
+                        report_payload=member_report.model_dump(
+                            mode="json",
+                            by_alias=True,
+                            exclude_none=False,
+                            exclude={"source_report"} if result.canonical_report is None else set(),
+                        ),
+                        execution_manifest_hash=member_cache_key,
+                        member_id=target.member_id,
+                        now=member_now,
+                    ),
+                    None if isinstance(run, BindingBatch) else run.id,
+                    member_now,
+                )
+            joint_result = result if findings else replace(result, category=None)
+            joint_report = build_attribution_report(
+                item,
+                joint_result,
+                probe_type=run.target_type,
+                probe_object=_object_scope_id(run),
+                object_version=_object_scope_version(_batch_targets(run)),
+                scope="joint",
+                findings=findings,
+                case_summary=result.case_summary,
+                outcome=outcome,
+            ).model_copy(update={"output_id": joint_probe_id})
+            await self._store.write_probe_and_link(
+                make_write(
+                    item=item,
+                    probe_id=joint_probe_id,
+                    probe_type=run.target_type,
+                    probe_object=_object_scope_id(run),
+                    object_version=_object_scope_version(_batch_targets(run)),
+                    attribute_type=None,
+                    conclusion=_joint_conclusion(findings),
+                    confidence=result.confidence,
+                    probe_description=result.reason,
+                    probe_analysis=result.reasoning,
+                    report_schema_version=JOINT_REPORT_SCHEMA_VERSION,
+                    report_payload=joint_report.model_dump(
+                        mode="json",
+                        by_alias=True,
+                        exclude_none=False,
+                        exclude={"source_report"} if result.canonical_report is None else set(),
+                    ),
+                    execution_manifest_hash=manifest.content_hash,
+                    member_id=None,
+                    now=now,
+                ),
+                None if isinstance(run, BindingBatch) else run.id,
+                now,
+            )
+            return _CaseOutcome(
+                source="created",
+                joint=True,
+                reports=1 + len(resolved),
+                member_reports=len(resolved),
+                multi_object=len(resolved) > 1,
+                unattributed=not resolved,
+                non_target=_joint_conclusion(findings) == "non_target",
+                latency_ms=0.0,
+                warnings=len(result.warnings) + sum(len(finding.warnings) for finding in findings),
+                evidence_covered=bool(result.evidence_references)
+                or any(finding.evidence for finding in findings),
+                token_count=result.token_count,
+            )
+
         async def attribute_one(
             candidate: PotentialCase,
-            owner: AttributionTarget | None,
+            scope: AttributionTargetScope,
             item: AttributionInput,
         ) -> _CaseOutcome:
             object_level = item.scope == "object"
+            joint = item.scope == "joint"
             async with semaphore:
                 if before_case is not None:
                     await before_case()
@@ -1521,7 +1899,8 @@ class AttributionRunner:
                         )
                         return _CaseOutcome(
                             source="evidence_skipped",
-                            object_level=object_level,
+                            object_level=joint or object_level,
+                            joint=joint,
                             latency_ms=(perf_counter() - started) * 1000,
                             skipped=AttributionSkippedCase(
                                 candidate.bad_case_id,
@@ -1550,7 +1929,7 @@ class AttributionRunner:
                 # failure there propagates to the batch loop and blocks the run.
                 if cache_enabled:
                     cached = await self._store.get_probe_by_cache_key(item.cache_key)
-                    if cached is not None:
+                    if cached is not None and not joint:
                         await self._store.reuse_probe_and_link(
                             cached.probe_id,
                             run.id,
@@ -1565,20 +1944,64 @@ class AttributionRunner:
                             latency_ms=(perf_counter() - started) * 1000,
                             evidence_covered=True,
                         )
+                    if cached is not None and joint:
+                        findings = _cached_findings(cached)
+                        reused_members = 0
+                        for finding in findings:
+                            member_key = finding.member_id or (
+                                f"{finding.object_type}:{finding.object_name}"
+                            )
+                            member_cache_key = joint_member_cache_key(item.cache_key, member_key)
+                            member_cached = await self._store.get_probe_by_cache_key(
+                                member_cache_key
+                            )
+                            if member_cached is None:
+                                reused_members = -1
+                                break
+                            await self._store.reuse_probe_and_link(
+                                member_cached.probe_id,
+                                run.id,
+                                candidate.bad_case_id,
+                                now,
+                                member_id=finding.member_id,
+                            )
+                            reused_members += 1
+                        if reused_members >= 0:
+                            await self._store.reuse_probe_and_link(
+                                cached.probe_id,
+                                run.id,
+                                candidate.bad_case_id,
+                                now,
+                                member_id=None,
+                            )
+                            return _CaseOutcome(
+                                source="reused",
+                                joint=True,
+                                reports=1 + reused_members,
+                                member_reports=reused_members,
+                                multi_object=len(findings) > 1,
+                                unattributed=not findings,
+                                non_target=cached.conclusion == "non_target",
+                                latency_ms=(perf_counter() - started) * 1000,
+                                evidence_covered=True,
+                            )
                 try:
                     result = await engine.attribute(item)
                     now = self._now()
-                    manifest = item.execution_manifest
-                    output_id = new_id()
-                    probe = _probe_identity(run, item, result)
-                    report = build_attribution_report(
-                        item,
-                        result,
-                        probe_type=probe.probe_type,
-                        probe_object=probe.probe_object,
-                        object_version=probe.object_version,
-                        scope=probe.scope,
-                    ).model_copy(update={"output_id": output_id})
+                    if joint:
+                        resolved, outcome = resolve_joint(item, result)
+                    else:
+                        manifest = item.execution_manifest
+                        output_id = new_id()
+                        probe = _probe_identity(run, item, result)
+                        report = build_attribution_report(
+                            item,
+                            result,
+                            probe_type=probe.probe_type,
+                            probe_object=probe.probe_object,
+                            object_version=probe.object_version,
+                            scope=probe.scope,
+                        ).model_copy(update={"output_id": output_id})
                 except PauseAtCheckpoint:
                     raise
                 except (ConfigError, RunBlocked):
@@ -1630,42 +2053,23 @@ class AttributionRunner:
                         started=started,
                         started_at=started_at,
                     )
+                if joint:
+                    persisted = await persist_joint(
+                        candidate,
+                        item,
+                        result,
+                        resolved,
+                        outcome,
+                        now,
+                    )
+                    return replace(
+                        persisted,
+                        latency_ms=(perf_counter() - started) * 1000,
+                    )
                 await self._store.write_probe_and_link(
                     ProbeWrite(
                         probe_id=output_id,
-                        feedback_provenance={
-                            "trigger": item.batch_trigger,
-                            "batchId": item.run_id,
-                            "inputHash": item.local_input_hash,
-                            "inputArchive": (
-                                f"attribute_input/batches/{disk_id(item.run_id)}/"
-                                f"{disk_id(item.bad_case_id)}"
-                                + (
-                                    f"/reports/{disk_id(item.report_key)}"
-                                    if item.report_key
-                                    else ""
-                                )
-                                + "/manifest.json"
-                            )
-                            if item.local_input_hash
-                            else None,
-                            "promptHash": (item.attribution_skill_content.get("files") or {}).get(
-                                "SKILL.md"
-                            ),
-                            "skillArchive": (
-                                "attribute_skill/snapshots/"
-                                f"{item.attribution_skill_content_hash}/skill/SKILL.md"
-                            )
-                            if item.attribution_skill_executor_type == "local_agent"
-                            else None,
-                            "objectTriggerAt": item.object_trigger_at.isoformat()
-                            if item.object_trigger_at
-                            else None,
-                            "caseTriggerAt": item.case_trigger_at.isoformat()
-                            if item.case_trigger_at
-                            else None,
-                            "orderState": item.order_state,
-                        },
+                        feedback_provenance=provenance(item),
                         workspace_id=run.workspace_id,
                         session_id=candidate.session_id,
                         bad_case_id=candidate.bad_case_id,
@@ -1711,6 +2115,8 @@ class AttributionRunner:
                 return _CaseOutcome(
                     source="created",
                     object_level=object_level,
+                    reports=1,
+                    member_reports=0 if object_level else 1,
                     non_target=result.conclusion == "non_target",
                     latency_ms=(perf_counter() - started) * 1000,
                     warnings=len(result.warnings),
@@ -1719,8 +2125,8 @@ class AttributionRunner:
                 )
 
         tasks = [
-            asyncio.create_task(attribute_one(candidate, owner, item))
-            for candidate, owner, item in prepared
+            asyncio.create_task(attribute_one(candidate, scope, item))
+            for candidate, scope, _owner, item in prepared
         ]
         created = 0
         reused = 0
@@ -1729,6 +2135,9 @@ class AttributionRunner:
         object_level_attributed = 0
         object_level_skipped = 0
         member_reports = 0
+        joint_case_count = 0
+        multi_object_cases = 0
+        unattributed_cases = 0
         warning_count = 0
         evidence_covered = 0
         token_count = 0
@@ -1761,11 +2170,12 @@ class AttributionRunner:
                             if len(evidence_skips) < EVIDENCE_SKIP_LIMIT:
                                 evidence_skips.append(outcome.skipped)
                     else:
-                        created += int(outcome.source == "created")
-                        reused += int(outcome.source == "reused")
-                        member_reports += int(
-                            not outcome.object_level and outcome.source in {"created", "reused"}
-                        )
+                        created += outcome.reports if outcome.source == "created" else 0
+                        reused += outcome.reports if outcome.source == "reused" else 0
+                        member_reports += outcome.member_reports
+                        joint_case_count += int(outcome.joint)
+                        multi_object_cases += int(outcome.multi_object)
+                        unattributed_cases += int(outcome.unattributed)
                         object_level_attributed += int(outcome.object_level)
                         non_target += int(outcome.non_target)
                         warning_count += outcome.warnings
@@ -1863,6 +2273,9 @@ class AttributionRunner:
             reports=created + reused,
             member_reports=member_reports,
             multi_member_cases=len(multi_member_case_ids),
+            joint_cases=joint_case_count,
+            multi_object_cases=multi_object_cases,
+            unattributed_cases=unattributed_cases,
             failures=ordered_failures,
             failure_reasons=dict(failure_reasons),
             failures_truncated=progress.failed_cases_truncated,
@@ -1878,23 +2291,25 @@ class AttributionRunner:
         contexts: Mapping[str, AttributionCaseContext],
         skill_snapshot: AttributionSkillSnapshot | None,
         owner: AttributionTarget | None = None,
+        scope: AttributionTargetScope | None = None,
     ) -> AttributionInput:
         """Join one matcher row with its persisted bad-case and knowledge evidence.
 
-        A multi-member case with no exact member is object-level: it still gets a
-        real input whose target is the evolution object, whose member manifest
-        carries every frozen definition, and whose member id is null. A
-        single-member run keeps its historical member path and cache identity.
+        A joint case receives every frozen member and the evolution-object
+        identity; a multi-member case with no exact member that cannot be joint
+        stays object-level; a single-member run keeps its historical member path
+        and cache identity.
         """
         evidence = bad_cases.get(candidate.bad_case_id)
         if evidence is None:
             raise LookupError(f"bad case evidence not found: {candidate.bad_case_id}")
         targets = _batch_targets(run)
+        resolved_scope = scope or _candidate_scope(run, candidate)
         target = owner
-        if target is None:
+        if resolved_scope in {"object", "joint"}:
             if len(targets) <= 1:
                 raise LookupError(f"no attribution member for case: {candidate.bad_case_id}")
-            scope: AttributionTargetScope = "object"
+            scope = resolved_scope
             probe_type = run.target_type
             probe_object = _object_scope_id(run)
             object_version = _object_scope_version(targets)
@@ -1904,6 +2319,8 @@ class AttributionRunner:
             object_label = _object_scope_label(run)
             member_id = None
         else:
+            if target is None:
+                raise LookupError(f"no attribution member for case: {candidate.bad_case_id}")
             scope = "member"
             probe_type = target.object_type
             probe_object = target.object_name
