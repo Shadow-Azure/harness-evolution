@@ -5423,7 +5423,7 @@ const EV_TARGETS = {
       repoUrl: 'https://github.com/acme/skills.git', defaultRef: 'main',
       tags: ['main'], separator: '$ARGUMENTS',
       versions: [
-        { ref: 'digest:6d40e21a', commit: 'c9f7a1b', date: '2026-11-26', occ: 14, template: true },
+        { ref: 'main', tag: 'main', commit: 'c9f7a1b', date: '2026-11-26', occ: 14, template: true },
         { ref: 'digest:3ab17c04', commit: 'd2b8e90', date: '2026-11-25', occ: 2 },
         { ref: 'digest:77c009d2', commit: 'e4f8a3c', date: '2026-11-24', occ: 1 },
         { ref: 'digest:e0d941bb', commit: 'a5c2f08', date: '2026-11-23', occ: 1 },
@@ -7857,7 +7857,7 @@ function v2TargetDetailCard() {
   const renderVerRow = (b) => {
     const c = v2TargetStatusCounts(b.rows), total = b.rows.length || 1;
     const occ = b.v.occ || 0;
-    const label = `<span class="ov-obj-name"><span class="mono">${v2Esc(b.v.ref)}</span> <span class="mono faint">${v2Esc(b.v.commit)}</span>${occ > 1 ? ` <span class="td-occ">×${occ}</span>` : ''}${b.v.template ? ' <span class="td-sep-badge" title="前缀指纹对齐成功的事件归一于此模板指纹">模板</span>' : ''}</span>`;
+    const label = `<span class="ov-obj-name"><span class="mono">${v2Esc(b.v.ref)}</span>${occ > 1 ? ` <span class="td-occ">×${occ}</span>` : ''}${b.v.template ? ' <span class="td-sep-badge" title="前缀指纹对齐成功的事件归一于此版本（指纹仅内部比对，不展示）">模板</span>' : ''}</span>`;
     const num = `<span class="ov-obj-num"><b>${b.rows.length}</b> · 是 ${c.isTarget} / 非 ${c.notTarget} / 未 ${c.unanalyzed}</span>`;
     return `<div class="ov-obj-row tg-source-obj td-ver-row" title="${v2Esc(b.v.ref)} · 出现 ${occ || 1} 次 · 潜在 bad case ${b.rows.length}">
       <span class="ov-obj-name">${label}</span>
@@ -7866,6 +7866,13 @@ function v2TargetDetailCard() {
     </div>`;
   };
   const verRows = matchedBlocks.map(renderVerRow).join('')
+    + (flaggedSep && unmatchedVersions
+      ? `<div class="ov-obj-row tg-source-obj td-ver-row td-unmatched" title="${unmatchedVersions} 个实例指纹未通过指纹对齐">
+      <span class="ov-obj-name">未匹配 ${unmatchedVersions} 个版本</span>
+      <span class="ov-obj-bar"></span>
+      <span class="ov-obj-num"><span class="faint">实例指纹 · 未对齐</span></span>
+    </div>`
+      : '');
   const srcMap = new Map();
   d.scopeRows.forEach(r => {
     if (!srcMap.has(r.source)) srcMap.set(r.source, { name: r.source, total: 0, uniq: new Set() });

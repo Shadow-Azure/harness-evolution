@@ -80,7 +80,7 @@ const injectDemoGroup = `(() => {
       repoUrl: 'https://github.com/acme/skills.git', defaultRef: 'main', tags: ['main'],
       separator: '$ARGUMENTS',
       versions: [
-        { ref: 'digest:6d40e21a', commit: 'c9f7a1b', date: '2026-11-26', occ: 14, template: true },
+        { ref: 'main', tag: 'main', commit: 'c9f7a1b', date: '2026-11-26', occ: 14, template: true },
         { ref: 'digest:3ab17c04', commit: 'd2b8e90', date: '2026-11-25', occ: 2 },
         { ref: 'digest:77c009d2', commit: 'e4f8a3c', date: '2026-11-24', occ: 1 },
         { ref: 'digest:e0d941bb', commit: 'a5c2f08', date: '2026-11-23', occ: 1 },
@@ -120,8 +120,8 @@ try {
   console.log(`  inject: tab=${injectedTab}`);
   await waitUntil(
     page.session,
-    "(() => { const card = [...document.querySelectorAll('.card.td-card')].at(-1); return !!card && card.innerText.includes('digest:6d40e21a'); })()",
-    "report-writer card with digest versions",
+    "(() => { const card = [...document.querySelectorAll('.card.td-card')].at(-1); return !!card && card.innerText.includes('report-writer'); })()",
+    "report-writer card",
   );
   await sleep(500);
   await shoot(page.session, "[...document.querySelectorAll('.card.td-card')].at(-1) || null", "card");
@@ -143,7 +143,7 @@ try {
   );
   await sleep(400);
   if (phase === "after") {
-    await waitUntil(page.session, "!!document.querySelector('.wz-hint-sep')", "wizard separator hint");
+    await waitUntil(page.session, "!!document.querySelector('.wz-callout')", "wizard separator callout");
   }
   await shoot(page.session, "[...document.querySelectorAll('.modal')].at(-1) || null", "wizard");
 } finally {

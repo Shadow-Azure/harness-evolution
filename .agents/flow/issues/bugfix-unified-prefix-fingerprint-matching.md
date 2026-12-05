@@ -368,7 +368,7 @@ github:
 
 同一原型（`plans/ui-prototype-v2/harness-evolution.html`）、同一演示身份与工作空间（`?u=admin&ws=ws-harness`）、1440×900 视口、浅色主题。演示数据为打桩样例：单分隔符成员 report-writer 的 5 个版本（模板指纹桶出现 14 次、实例指纹出现 2 次以及 3 个出现 1 次的单次版本）。
 
-| 修改前（当前原型：5 个版本行逐条罗列，无 ×count、无未匹配计数） | 修改后（本 issue：只列已匹配版本（×occ）+ 覆盖版本格显示未匹配计数 + 分隔符徽标） |
+| 修改前（当前原型：版本行逐条罗列指纹，无未匹配统计） | 修改后（本 issue：行标签显示分支名/tag + ×occ，分布区末尾「未匹配 N 个版本」计数行，覆盖版本格附未匹配小字） |
 | --- | --- |
 | [![修改前：5 个版本行逐条罗列](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-card.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-card.png) | [![修改后：已匹配版本逐条展示，未匹配并入单一计数](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-card.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-card.png) |
 
@@ -378,7 +378,7 @@ github:
 | --- | --- |
 | [![修改前：向导无分隔符提示](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-wizard.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-wizard.png) | [![修改后：向导显示分隔符提示](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-wizard.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-wizard.png) |
 
-原型对应改动：目标分析卡的版本分布只渲染已匹配版本（对齐成功 → 模板 digest，标签带 `×occ`）；未匹配实例指纹不单独成行，并入单一未匹配计数（「覆盖版本」统计格显示已匹配数并附「未匹配 N」小字，脚注注明未通过指纹对齐）；启动向导第 1 步对含分隔符成员渲染 info callout 提示（图标 + 标题 + 一行描述）。截图由 `plans/ui-prototype-v2/evidence/unified-fingerprint/capture.mjs` 捕获（实现 PR 一并提交该脚本与截图）。
+原型对应改动：目标分析卡的版本分布只渲染已匹配版本——行标签显示匹配的分支名/tag 并带 `×occ`（指纹哈希不展示，仅内部比对）；未匹配实例指纹不单独成行，在分布区末尾以「未匹配 N 个版本」计数行呈现（「覆盖版本」统计格显示已匹配数并附「未匹配 N」小字，脚注注明未通过指纹对齐）；启动向导第 1 步对含分隔符成员渲染 info callout 提示（图标 + 标题 + 一行描述）。截图由 `plans/ui-prototype-v2/evidence/unified-fingerprint/capture.mjs` 捕获（实现 PR 一并提交该脚本与截图）。
 
 ## 实现内容
 
@@ -411,7 +411,7 @@ github:
 
 ### 前端：版本统计只计已匹配版本
 
-- `TargetDetailCard.vue` 的版本分布只渲染已匹配版本（对齐成功 → 模板 digest，标签带 `×occ`）；未匹配的实例指纹不单独成行，并入单一未匹配计数——「覆盖版本」统计格显示已匹配版本数并附「未匹配 N」小字，脚注注明「未匹配 N 个实例指纹（未通过指纹对齐）」；版本筛选下拉保持全量。向导提示按契约字段渲染 info callout（图标 + 标题 + 一行描述）。
+- `TargetDetailCard.vue` 的版本分布只渲染已匹配版本（对齐成功 → 模板 digest 桶），行标签显示匹配的分支名/tag 并带 `×occ`（指纹哈希不在界面展示，仅用于内部比对）；未匹配的实例指纹不单独成行，在分布区末尾以「未匹配 N 个版本」计数行呈现——「覆盖版本」统计格显示已匹配版本数并附「未匹配 N」小字，脚注注明「未匹配 N 个实例指纹（未通过指纹对齐）」；版本筛选下拉保持全量。向导提示按契约字段渲染 info callout（图标 + 标题 + 一行描述）。
 
 ### 契约与文档
 

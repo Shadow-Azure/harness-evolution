@@ -368,7 +368,7 @@ The event's prefix fingerprint list (15 valid values):
 
 Same prototype (`plans/ui-prototype-v2/harness-evolution.html`), same demo identity and workspace (`?u=admin&ws=ws-harness`), 1440×900 viewport, light theme. Demo data is stubbed: a single-separator member report-writer with 5 versions (the template fingerprint seen 14 times, an instance fingerprint seen twice, and three single-occurrence versions).
 
-| Before (current prototype: 5 version rows listed individually, no ×count, no unmatched count) | After (this issue: matched versions only (×occ) + covered-version cell showing the unmatched count + separator badge) |
+| Before (current prototype: version rows list fingerprints one by one, no unmatched stats) | After (this issue: row labels show the matched branch/tag with `×occ`, an "unmatched N versions" count row at the end of the distribution, and an unmatched sub-line in the covered-version cell) |
 | --- | --- |
 | [![Before: 5 version rows listed individually](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-card.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-card.png) | [![After: matched versions listed one by one, unmatched folded into a single count](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-card.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-card.png) |
 
@@ -378,7 +378,7 @@ Launch wizard step 1 gains a separator hint (separator detected → prefix-finge
 | --- | --- |
 | [![Before: wizard without separator hint](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-wizard.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/before-wizard.png) | [![After: wizard with separator hint](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-wizard.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/unified-fingerprint-evidence-20261205/after-wizard.png) |
 
-Prototype changes: the target analysis card's version distribution renders matched versions only (aligned → template digest, labels carry `×occ`); unmatched instance fingerprints are not separate rows — they fold into a single unmatched count (the covered-version stat cell shows the matched count with an "unmatched N" sub-line, and the footnote notes the failed fingerprint alignment); launch wizard step 1 renders an info callout for separator-bearing members (icon + title + one-line description). Screenshots were captured by `plans/ui-prototype-v2/evidence/unified-fingerprint/capture.mjs` (the script and screenshots ship with the implementation PR).
+Prototype changes: the target analysis card's version distribution renders matched versions only — row labels show the matched branch/tag with `×occ` (the fingerprint hash is not displayed, compared internally only); unmatched instance fingerprints are not separate rows — they appear as an "unmatched N versions" count row at the end of the distribution (the covered-version stat cell shows the matched count with an "unmatched N" sub-line, and the footnote notes the failed fingerprint alignment); launch wizard step 1 renders an info callout for separator-bearing members (icon + title + one-line description). Screenshots were captured by `plans/ui-prototype-v2/evidence/unified-fingerprint/capture.mjs` (the script and screenshots ship with the implementation PR).
 
 ## Implementation
 
@@ -411,7 +411,7 @@ Prototype changes: the target analysis card's version distribution renders match
 
 ### Frontend: version stats count matched versions only
 
-- `TargetDetailCard.vue` renders matched versions only in the version distribution (aligned → template digest, labels carry `×occ`); unmatched instance fingerprints are not separate rows — they fold into a single unmatched count (the covered-version stat cell shows the matched count with an "unmatched N" sub-line, and the footnote notes the failed fingerprint alignment); the version filter dropdown stays complete. The wizard renders flagged-member info callouts (icon + title + one-line description) from the contract fields.
+- `TargetDetailCard.vue` renders matched versions only in the version distribution (aligned → template digest bucket); row labels show the matched branch/tag with `×occ` (the fingerprint hash is not displayed in the UI, compared internally only); unmatched instance fingerprints are not separate rows — they appear as an "unmatched N versions" count row at the end of the distribution (the covered-version stat cell shows the matched count with an "unmatched N" sub-line, and the footnote notes the failed fingerprint alignment); the version filter dropdown stays complete. The wizard renders flagged-member info callouts (icon + title + one-line description) from the contract fields.
 
 ### Contracts and documentation
 
