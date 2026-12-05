@@ -179,9 +179,9 @@ function categoryClass(item: StepClusterCase): string {
               :aria-label="`来源问题 ${item.badCaseId}，在新窗口打开问题描述`"
               target="_blank"
               rel="noopener noreferrer"
-            >{{ shortBadCaseId(item.badCaseId) }}</a>
+            >{{ item.badCaseId }}</a>
             <template v-else>
-              {{ shortBadCaseId(item.badCaseId) }}
+              {{ item.badCaseId }}
             </template>
           </td>
           <td class="mono report-time">
