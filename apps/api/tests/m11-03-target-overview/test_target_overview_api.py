@@ -994,6 +994,7 @@ async def test_detail_versions_stats_and_sources(
         "potential": 5,
         "distinctCases": 5,
         "versions": 3,
+        "unmatchedVersions": 0,
     }
     assert [row["version"] for row in body["byVersion"]] == [
         "v2.0.0",
@@ -1008,6 +1009,8 @@ async def test_detail_versions_stats_and_sources(
         "attributed": 1,
         "nonTarget": 1,
         "unanalyzed": 1,
+        "occurrences": 3,
+        "template": False,
     }
     assert body["byVersion"][1]["unanalyzed"] == 1
     assert [row["source"] for row in body["bySource"]] == ["workflow", "deep-research"]
@@ -1179,14 +1182,27 @@ async def test_ref_and_digest_merge_with_run_commit(
     body = response.json()
     assert body["target"]["versions"] == [main_digest, old_digest]
     assert body["target"]["versionOptions"] == [
-        {"version": main_digest, "ref": "main", "commit": "580c97c"},
-        {"version": old_digest, "ref": None, "commit": None},
+        {
+            "version": main_digest,
+            "ref": "main",
+            "commit": "580c97c",
+            "occurrences": 1,
+            "template": False,
+        },
+        {
+            "version": old_digest,
+            "ref": None,
+            "commit": None,
+            "occurrences": 1,
+            "template": False,
+        },
     ]
     assert body["stats"] == {
         "sessions": 2,
         "potential": 2,
         "distinctCases": 2,
         "versions": 2,
+        "unmatchedVersions": 0,
     }
     assert body["byVersion"] == [
         {
@@ -1197,6 +1213,8 @@ async def test_ref_and_digest_merge_with_run_commit(
             "attributed": 0,
             "nonTarget": 0,
             "unanalyzed": 1,
+            "occurrences": 1,
+            "template": False,
         },
         {
             "version": old_digest,
@@ -1206,6 +1224,8 @@ async def test_ref_and_digest_merge_with_run_commit(
             "attributed": 0,
             "nonTarget": 0,
             "unanalyzed": 1,
+            "occurrences": 1,
+            "template": False,
         },
     ]
 
@@ -1230,6 +1250,8 @@ async def test_ref_and_digest_merge_with_run_commit(
         "version": main_digest,
         "ref": "main",
         "commit": "580c97c",
+        "occurrences": 1,
+        "template": False,
     }
 
 
@@ -1319,14 +1341,27 @@ async def test_digest_only_versions_merge_with_default_ref_via_runs(
     body = response.json()
     assert body["target"]["versions"] == [old_digest, main_digest]
     assert body["target"]["versionOptions"] == [
-        {"version": old_digest, "ref": "v6.4.1", "commit": "10e97a3"},
-        {"version": main_digest, "ref": "main", "commit": "10e97a3"},
+        {
+            "version": old_digest,
+            "ref": "v6.4.1",
+            "commit": "10e97a3",
+            "occurrences": 2,
+            "template": False,
+        },
+        {
+            "version": main_digest,
+            "ref": "main",
+            "commit": "10e97a3",
+            "occurrences": 2,
+            "template": False,
+        },
     ]
     assert body["stats"] == {
         "sessions": 4,
         "potential": 4,
         "distinctCases": 4,
         "versions": 2,
+        "unmatchedVersions": 0,
     }
     assert body["byVersion"] == [
         {
@@ -1337,6 +1372,8 @@ async def test_digest_only_versions_merge_with_default_ref_via_runs(
             "attributed": 0,
             "nonTarget": 0,
             "unanalyzed": 2,
+            "occurrences": 2,
+            "template": False,
         },
         {
             "version": main_digest,
@@ -1346,6 +1383,8 @@ async def test_digest_only_versions_merge_with_default_ref_via_runs(
             "attributed": 0,
             "nonTarget": 0,
             "unanalyzed": 2,
+            "occurrences": 2,
+            "template": False,
         },
     ]
     assert body["bySource"] == [
@@ -1385,6 +1424,7 @@ async def test_knowledge_target_uses_revision_coordinates(
         "potential": 1,
         "distinctCases": 1,
         "versions": 1,
+        "unmatchedVersions": 0,
     }
     assert body["byVersion"] == [
         {
@@ -1395,6 +1435,8 @@ async def test_knowledge_target_uses_revision_coordinates(
             "attributed": 1,
             "nonTarget": 0,
             "unanalyzed": 0,
+            "occurrences": 1,
+            "template": False,
         },
     ]
 
@@ -1709,7 +1751,15 @@ async def test_agent_name_match_collapses_versions_and_keeps_history(
     items = {item["targetId"]: item for item in response.json()["items"]}
     agent = items[TARGET_AGENT]
     assert agent["versions"] == ["v1.0.0"]
-    assert agent["versionOptions"] == [{"version": "v1.0.0", "ref": "v1.0.0", "commit": "580c97c"}]
+    assert agent["versionOptions"] == [
+        {
+            "version": "v1.0.0",
+            "ref": "v1.0.0",
+            "commit": "580c97c",
+            "occurrences": 0,
+            "template": False,
+        },
+    ]
     assert agent["sessions"] == 2
     assert agent["potential"] == 2
     assert agent["attributed"] == 1
@@ -1738,6 +1788,7 @@ async def test_agent_name_match_collapses_versions_and_keeps_history(
         "potential": 2,
         "distinctCases": 2,
         "versions": 1,
+        "unmatchedVersions": 0,
     }
     assert body["byVersion"] == [
         {
@@ -1748,6 +1799,8 @@ async def test_agent_name_match_collapses_versions_and_keeps_history(
             "attributed": 1,
             "nonTarget": 0,
             "unanalyzed": 1,
+            "occurrences": 0,
+            "template": False,
         }
     ]
 
@@ -1810,7 +1863,13 @@ async def test_agent_name_match_associates_when_content_is_unresolved(
     body = response.json()
     assert body["target"]["versions"] == ["v1.0.0"]
     assert body["target"]["versionOptions"] == [
-        {"version": "v1.0.0", "ref": "v1.0.0", "commit": "580c97c"}
+        {
+            "version": "v1.0.0",
+            "ref": "v1.0.0",
+            "commit": "580c97c",
+            "occurrences": 0,
+            "template": False,
+        }
     ]
     assert body["stats"]["sessions"] == 2
     assert body["stats"]["potential"] == 2

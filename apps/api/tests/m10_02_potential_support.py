@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -313,8 +313,10 @@ async def seed_event(
     object_revision: str | None = None,
     triggered_at: datetime | None = NOW,
     tool_use_id: str | None = None,
+    definition_hash: str | None = None,
+    body_fingerprints: Sequence[str] | None = None,
 ) -> None:
-    """Insert one trigger event with explicit coordinates."""
+    """Insert one trigger event with explicit coordinates and identity."""
     async with database.transaction() as session:
         await session.execute(
             insert(agent_events).values(
@@ -326,6 +328,10 @@ async def seed_event(
                 name=name,
                 object_version=object_version,
                 object_revision=object_revision,
+                definition_hash=definition_hash,
+                body_fingerprints=(
+                    list(body_fingerprints) if body_fingerprints is not None else None
+                ),
                 triggered_at=triggered_at,
                 tool_use_id=tool_use_id,
             ),

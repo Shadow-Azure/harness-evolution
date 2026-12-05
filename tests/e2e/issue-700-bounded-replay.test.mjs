@@ -22,7 +22,7 @@ const initialPassword = "issue-700-initial-password";
 const replacementPassword = "issue-700-replacement-password";
 const secret = "issue-700-bounded-replay-signing-secret";
 const workspaceBase = "/workspaces/ws-default";
-const parserVersion = 8;
+const parserVersion = 9;
 let api;
 let web;
 let dataDir;

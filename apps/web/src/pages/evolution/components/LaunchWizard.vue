@@ -8,6 +8,7 @@ import type {
   PotentialPreviewSummary,
   SessionPreviewResult,
   SessionPreviewSummary,
+  TargetHintResult,
 } from "@harness/contracts";
 import { useQuery } from "@tanstack/vue-query";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
@@ -21,6 +22,7 @@ import {
   previewAttribution,
   previewPotential,
   previewSessions,
+  previewTargetHint,
   startClusterPreview,
   startEvolutionRun,
 } from "../../../api/evolutionRuns";
@@ -265,6 +267,11 @@ onBeforeUnmount(() => {
   document.removeEventListener("click", handleDocumentClick);
   stopElapsedTimer();
   previewGeneration += 1;
+  separatorHintGeneration += 1;
+  if (separatorHintTimer !== null) {
+    clearTimeout(separatorHintTimer);
+    separatorHintTimer = null;
+  }
   if (triggerElement?.isConnected) {
     triggerElement.focus();
   }
@@ -853,6 +860,53 @@ function condition() {
     to: windowTo.value || undefined,
   };
 }
+
+const separatorHint = ref<TargetHintResult | null>(null);
+const separatorCallout = computed(() => {
+  const hint = separatorHint.value;
+  if (!hint) return null;
+  const flagged = hint.members.find((member) => member.hasSeparator);
+  if (!flagged) return null;
+  return { separator: hint.separator, member: flagged.objectName };
+});
+let separatorHintTimer: ReturnType<typeof setTimeout> | null = null;
+let separatorHintGeneration = 0;
+
+/** Fetch the separator hint and drop stale responses. */
+async function loadSeparatorHint(): Promise<void> {
+  const generation = ++separatorHintGeneration;
+  try {
+    const hint = await previewTargetHint(props.wid, condition());
+    if (generation === separatorHintGeneration) {
+      separatorHint.value = hint;
+    }
+  } catch {
+    if (generation === separatorHintGeneration) {
+      separatorHint.value = null;
+    }
+  }
+}
+
+/** Debounce the hint request while the target or version changes. */
+function scheduleSeparatorHint(): void {
+  if (separatorHintTimer !== null) {
+    clearTimeout(separatorHintTimer);
+  }
+  separatorHint.value = null;
+  if (!targetId.value || !targetVersion.value.trim()) {
+    separatorHintTimer = null;
+    separatorHintGeneration += 1;
+    return;
+  }
+  separatorHintTimer = setTimeout(() => {
+    separatorHintTimer = null;
+    void loadSeparatorHint();
+  }, 400);
+}
+
+watch([targetId, targetVersion], () => {
+  scheduleSeparatorHint();
+}, { immediate: true });
 
 /** Build the raw policy payload sent to preview and launch endpoints. */
 function currentPolicy(): PotentialPolicy {
@@ -1667,6 +1721,17 @@ const reasonEntries = computed(() => {
                     @click="goTargetConfig"
                   >配置页</button><!-- eslint-enable vue/multiline-html-element-content-newline -->调整。
                 </p>
+                <div
+                  v-if="separatorCallout"
+                  class="wz-callout"
+                  data-testid="wizard-separator-callout"
+                >
+                  <span class="wz-callout-icon">i</span>
+                  <div class="wz-callout-main">
+                    <b>检测到分隔符 {{ separatorCallout.separator }}</b>
+                    <span>关联将启用前缀指纹（未知跨不限长，按块指纹匹配）。分隔符贴边（首/末行）时建议开启成员的名称匹配。</span>
+                  </div>
+                </div>
               </div>
 
               <div
@@ -3202,6 +3267,43 @@ const reasonEntries = computed(() => {
 
 .f-inline .f-note {
   margin: 6px 0 0;
+}
+
+.wz-callout {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  margin-top: 8px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--blue) 26%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--blue) 7%, transparent);
+}
+
+.wz-callout-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--blue);
+  color: var(--bg-card);
+  font-family: Georgia, serif;
+  font-size: 11px;
+  font-style: italic;
+  font-weight: 700;
+}
+
+.wz-callout-main b {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 12px;
+}
+
+.wz-callout-main span {
+  color: var(--text-dim);
+  font-size: 11.5px;
 }
 
 .seg {

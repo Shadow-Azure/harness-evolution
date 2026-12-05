@@ -230,8 +230,13 @@ async def record_previous_version(database: Database, settings: Settings) -> Non
         )
 
 
-async def test_bump_keeps_newest_bad_case_roots_and_waives_the_rest(tmp_path: Path) -> None:
+async def test_bump_keeps_newest_bad_case_roots_and_waives_the_rest(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """250 roots with 50 cases replay the 50 cases and waive the other 200."""
+    # The bounded frontier is the generic mechanism; production opts out of it.
+    monkeypatch.setattr(ClaudeCodeTraceParser, "replay_scope", "recent")
     settings = settings_for(tmp_path)
     database = create_database(settings)
     await database.start()
@@ -287,8 +292,12 @@ async def test_bump_keeps_newest_bad_case_roots_and_waives_the_rest(tmp_path: Pa
         await database.dispose()
 
 
-async def test_second_tick_does_not_replay_waived_rows(tmp_path: Path) -> None:
+async def test_second_tick_does_not_replay_waived_rows(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The cap is stable: a later tick sees the same 50 pending roots."""
+    monkeypatch.setattr(ClaudeCodeTraceParser, "replay_scope", "recent")
     settings = settings_for(tmp_path)
     database = create_database(settings)
     await database.start()
@@ -316,8 +325,12 @@ async def test_second_tick_does_not_replay_waived_rows(tmp_path: Path) -> None:
         await database.dispose()
 
 
-async def test_touched_root_is_unwaived_and_replayed_again(tmp_path: Path) -> None:
+async def test_touched_root_is_unwaived_and_replayed_again(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A bad case touch clears the waiver and the next batch replays that root."""
+    monkeypatch.setattr(ClaudeCodeTraceParser, "replay_scope", "recent")
     settings = settings_for(tmp_path)
     database = create_database(settings)
     await database.start()
@@ -365,11 +378,9 @@ async def test_touched_root_is_unwaived_and_replayed_again(tmp_path: Path) -> No
         await database.dispose()
 
 
-async def test_replay_scope_all_waives_nothing(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A parser can opt out of waiving when its bump needs a full replay."""
+async def test_replay_scope_all_waives_nothing(tmp_path: Path) -> None:
+    """A parser that derives a new column opts out of waiving: every stale root replays."""
+    assert ClaudeCodeTraceParser.replay_scope == "all"
     settings = settings_for(tmp_path)
     database = create_database(settings)
     await database.start()
@@ -384,7 +395,6 @@ async def test_replay_scope_all_waives_nothing(
                 started_at=BASE_START + timedelta(hours=index),
             )
         await record_previous_version(database, settings)
-        monkeypatch.setattr(ClaudeCodeTraceParser, "replay_scope", "all")
         service = ReplayWaiverService(database, settings)
 
         reports = await service.detect_and_apply()
@@ -398,8 +408,12 @@ async def test_replay_scope_all_waives_nothing(
         await database.dispose()
 
 
-async def test_workspace_change_clears_only_its_newest_roots(tmp_path: Path) -> None:
+async def test_workspace_change_clears_only_its_newest_roots(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """D3 replays the newest roots and waives the older stale ones."""
+    monkeypatch.setattr(ClaudeCodeTraceParser, "replay_scope", "recent")
     settings = settings_for(tmp_path, per_workspace=3)
     database = create_database(settings)
     await database.start()
@@ -444,8 +458,12 @@ async def test_workspace_change_clears_only_its_newest_roots(tmp_path: Path) -> 
         await database.dispose()
 
 
-async def test_cross_workspace_union_deduplicates_and_caps(tmp_path: Path) -> None:
+async def test_cross_workspace_union_deduplicates_and_caps(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A shared root counts once and the global cap drops the oldest roots."""
+    monkeypatch.setattr(ClaudeCodeTraceParser, "replay_scope", "recent")
     settings = settings_for(tmp_path, per_workspace=3, global_cap=4)
     database = create_database(settings)
     await database.start()

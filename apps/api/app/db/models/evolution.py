@@ -27,6 +27,7 @@ from sqlalchemy import (
 from sqlalchemy.engine import RowMapping
 
 from app.db.models.workspace import DEFAULT_WORKSPACE_ID
+from app.utils.definition import TemplateBlock, template_blocks_from_json
 from app.utils.time import as_shanghai
 
 EVOLUTION_METADATA = MetaData()
@@ -169,6 +170,8 @@ evolution_run_targets = Table(
     Column("sub_dir", String(512), nullable=False),
     Column("match_by_name", Boolean, nullable=False, server_default=false()),
     Column("base_commit", String(40), nullable=True),
+    Column("blocks", JSON, nullable=True),
+    Column("has_separator", Boolean, nullable=False, server_default=false()),
     UniqueConstraint("run_id", "seq", name="uq_evolution_run_targets_run_seq"),
     UniqueConstraint(
         "run_id",
@@ -463,6 +466,8 @@ class EvolutionRunTargetRecord:
     member_id: str | None = None
     base_commit: str | None = None
     match_by_name: bool = False
+    blocks: tuple[TemplateBlock, ...] | None = None
+    has_separator: bool = False
 
     @property
     def evolution_object_id(self) -> str | None:
@@ -923,6 +928,8 @@ def record_from_evolution_run_target(
         member_id=_optional_text(row.get("member_id")),
         base_commit=_optional_text(row.get("base_commit")),
         match_by_name=bool(row.get("match_by_name", False)),
+        blocks=template_blocks_from_json(row.get("blocks")),
+        has_separator=bool(row.get("has_separator", False)),
     )
 
 

@@ -2957,7 +2957,6 @@
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "Attribution Skill folder ZIP",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -7133,6 +7132,107 @@
         "title": "PotentialReasonCounts",
         "type": "object"
       },
+      "PreviewCondition": {
+        "additionalProperties": false,
+        "description": "Target and window condition shared by the three preview stages.",
+        "properties": {
+          "evolutionObjectId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Evolution object id; the preferred identity input.",
+            "title": "Evolutionobjectid"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From"
+          },
+          "targetId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deprecated alias for evolutionObjectId, kept for one release.",
+            "title": "Targetid"
+          },
+          "targetName": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targetname"
+          },
+          "targetType": {
+            "anyOf": [
+              {
+                "enum": [
+                  "skill",
+                  "agent",
+                  "knowledge"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targettype"
+          },
+          "targetVersion": {
+            "anyOf": [
+              {
+                "maxLength": 96,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targetversion"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To"
+          }
+        },
+        "title": "PreviewCondition",
+        "type": "object"
+      },
       "ProbeHitSummary": {
         "additionalProperties": false,
         "description": "Hit statistics shown by wizard step 2 before the probe table.",
@@ -7771,7 +7871,7 @@
       },
       "ReplayTriggerRequest": {
         "additionalProperties": false,
-        "description": "Administrator-selected root sessions that must leave the waiver set.",
+        "description": "Administrator-selected root sessions that must leave the waiver set.\n\nExactly one selector is required: ``rootIds`` replays the named roots and\n``workspaceId`` first unwaives every reported root of that workspace, then\nlimits the replay to those roots.",
         "properties": {
           "rootIds": {
             "description": "Root session ids to unwaive before the next replay batch.",
@@ -7781,14 +7881,23 @@
               "type": "string"
             },
             "maxItems": 100,
-            "minItems": 1,
             "title": "Rootids",
             "type": "array"
+          },
+          "workspaceId": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspaceid"
           }
         },
-        "required": [
-          "rootIds"
-        ],
         "title": "ReplayTriggerRequest",
         "type": "object"
       },
@@ -11649,7 +11758,7 @@
       },
       "TargetDetailStats": {
         "additionalProperties": false,
-        "description": "The detail card's four counters.",
+        "description": "The detail card's four counters plus the unmatched instance count.",
         "properties": {
           "distinctCases": {
             "minimum": 0.0,
@@ -11664,6 +11773,12 @@
           "sessions": {
             "minimum": 0.0,
             "title": "Sessions",
+            "type": "integer"
+          },
+          "unmatchedVersions": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Unmatchedversions",
             "type": "integer"
           },
           "versions": {
@@ -11711,6 +11826,18 @@
             ],
             "title": "Objecttype",
             "type": "string"
+          },
+          "separator": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Separator"
           },
           "targetId": {
             "maxLength": 36,
@@ -11768,6 +11895,12 @@
             "title": "Nontarget",
             "type": "integer"
           },
+          "occurrences": {
+            "default": 1,
+            "minimum": 0.0,
+            "title": "Occurrences",
+            "type": "integer"
+          },
           "potential": {
             "minimum": 0.0,
             "title": "Potential",
@@ -11784,6 +11917,11 @@
               }
             ],
             "title": "Ref"
+          },
+          "template": {
+            "default": false,
+            "title": "Template",
+            "type": "boolean"
           },
           "unanalyzed": {
             "minimum": 0.0,
@@ -11804,6 +11942,85 @@
           "unanalyzed"
         ],
         "title": "TargetDetailVersion",
+        "type": "object"
+      },
+      "TargetHintMember": {
+        "additionalProperties": false,
+        "description": "One member's template diagnostics behind the wizard separator callout.",
+        "properties": {
+          "edgeSeparator": {
+            "title": "Edgeseparator",
+            "type": "boolean"
+          },
+          "emptyBlocks": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Emptyblocks",
+            "type": "integer"
+          },
+          "hasSeparator": {
+            "title": "Hasseparator",
+            "type": "boolean"
+          },
+          "matchByName": {
+            "title": "Matchbyname",
+            "type": "boolean"
+          },
+          "objectName": {
+            "title": "Objectname",
+            "type": "string"
+          },
+          "objectType": {
+            "enum": [
+              "skill",
+              "agent",
+              "knowledge"
+            ],
+            "title": "Objecttype",
+            "type": "string"
+          },
+          "resolved": {
+            "title": "Resolved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "objectType",
+          "objectName",
+          "resolved",
+          "hasSeparator",
+          "edgeSeparator",
+          "matchByName"
+        ],
+        "title": "TargetHintMember",
+        "type": "object"
+      },
+      "TargetHintResult": {
+        "additionalProperties": false,
+        "description": "Read-only separator hint for one selected target version.",
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/TargetHintMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "separator": {
+            "title": "Separator",
+            "type": "string"
+          },
+          "suggestNameMatch": {
+            "title": "Suggestnamematch",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "separator",
+          "members",
+          "suggestNameMatch"
+        ],
+        "title": "TargetHintResult",
         "type": "object"
       },
       "TargetOverviewDisabledItem": {
@@ -12241,7 +12458,7 @@
       },
       "TargetVersionOption": {
         "additionalProperties": false,
-        "description": "One selectable version: canonical identity plus its display evidence.\n\n``version`` stays the filter and match key (the body digest when known);\n``ref`` and ``commit`` only feed the V2 prototype's ``ref + short commit``\nrendering. Historical versions without ref evidence keep ``ref`` null.",
+        "description": "One selectable version: canonical identity plus its display evidence.\n\n``version`` stays the filter and match key (the body digest when known);\n``ref`` and ``commit`` only feed the V2 prototype's ``ref + short commit``\nrendering. Historical versions without ref evidence keep ``ref`` null.\n``occurrences`` counts the trigger events that fell into this version and\n``template`` marks a version whose body is a resolved template bucket.",
         "properties": {
           "commit": {
             "anyOf": [
@@ -12255,6 +12472,12 @@
             ],
             "title": "Commit"
           },
+          "occurrences": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Occurrences",
+            "type": "integer"
+          },
           "ref": {
             "anyOf": [
               {
@@ -12266,6 +12489,11 @@
               }
             ],
             "title": "Ref"
+          },
+          "template": {
+            "default": false,
+            "title": "Template",
+            "type": "boolean"
           },
           "version": {
             "maxLength": 128,
@@ -13274,7 +13502,7 @@
     },
     "/api/acquisition/replay": {
       "post": {
-        "description": "Unwaive explicit roots and queue one bounded replay for them.\n\nThe manual sync endpoint intentionally does not unwaive anything; this\nadministrator path is the explicit escape hatch for an old root that was\nskipped by a parser version bump.",
+        "description": "Unwaive explicit roots (or one workspace) and queue a replay limited to them.\n\nThe manual sync endpoint intentionally does not unwaive anything; this\nadministrator path is the explicit escape hatch for an old root that was\nskipped by a parser version bump, and the way to backfill a whole\nworkspace after a parser bump that derives a new column.",
         "operationId": "trigger_replay_api_acquisition_replay_post",
         "requestBody": {
           "content": {
@@ -20876,6 +21104,106 @@
           }
         ],
         "summary": "Preview Sessions",
+        "tags": [
+          "workspace-evolution"
+        ]
+      }
+    },
+    "/api/workspaces/{wid}/evolution/preview/target-hint": {
+      "post": {
+        "description": "Return the separator hint of the selected target version; nothing is written.",
+        "operationId": "preview_target_hint_api_workspaces__wid__evolution_preview_target_hint_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wid",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "minLength": 1,
+              "title": "Wid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewCondition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetHintResult"
+                }
+              }
+            },
+            "description": "Read-only template separator diagnostics"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Password change is required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Workspace is unknown or invisible to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Target is not configured, or no Session/potential matched"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Window, policy, version, or engine is invalid"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Preview Target Hint",
         "tags": [
           "workspace-evolution"
         ]

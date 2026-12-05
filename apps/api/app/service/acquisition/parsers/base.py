@@ -92,6 +92,7 @@ class ParsedEvent:
     source_path: str | None = None
     retrieval_kind: str | None = None
     retrieval_scope: str | None = None
+    body_fingerprints: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +159,7 @@ class TraceEvidence:
     end_line: int | None = None
     complete: bool | None = None
     source: DefinitionSource | None = None
+    body_fingerprints: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,6 +218,7 @@ class ParsedTranscript:
     evidence: tuple[TraceEvidence, ...] = ()
     native_agent_id: str | None = None
     agent_result_ids: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    agent_body_fingerprints: tuple[str, ...] | None = None
 
     def agent_meta_dict(self) -> dict[str, object]:
         """Return a detached JSON-compatible copy of provider metadata."""
@@ -266,6 +269,7 @@ class ParseContext:
     task_in_progress: int = 0
     native_agent_id: str | None = None
     agent_result_ids: dict[str, str] = field(default_factory=dict)
+    agent_body_fingerprints: tuple[str, ...] | None = None
 
     def issue(self, line_no: int, code: str, message: str) -> None:
         """Record one stable issue for the current payload identity."""
@@ -384,6 +388,7 @@ class ParseContext:
         *,
         content_hash: str | None,
         source: DefinitionSource,
+        body_fingerprints: tuple[str, ...] | None = None,
     ) -> None:
         """Keep the strongest agent-definition evidence seen so far."""
         if self.definition_source in {"prompt_snapshot", "builtin"}:
@@ -392,6 +397,7 @@ class ParseContext:
             return
         self.agent_definition_hash = content_hash
         self.definition_source = source
+        self.agent_body_fingerprints = None if source == "builtin" else body_fingerprints
 
     def record_block(
         self,
@@ -716,6 +722,7 @@ class BaseTraceParser(ABC):
             evidence=tuple(ctx.evidence),
             native_agent_id=ctx.native_agent_id,
             agent_result_ids=MappingProxyType(dict(sorted(ctx.agent_result_ids.items()))),
+            agent_body_fingerprints=ctx.agent_body_fingerprints,
         )
 
     def metadata_warnings(
@@ -807,8 +814,9 @@ def _resolve_event_revisions(
     """Resolve one revision per trigger from tag, body, digest, or explicit unknown.
 
     A tag always wins. Skill body evidence is bound by tool-use identity so the
-    injection record that arrives after the call still resolves the same event.
-    The opaque listing digest is only used when neither a tag nor a body hash is
+    injection record that arrives after the call still resolves the same event,
+    and the per-line prefix fingerprints travel with that body. The opaque
+    listing digest is only used when neither a tag nor a body hash is
     available; no algorithm is inferred from it.
     """
     definitions: dict[str, TraceEvidence] = {}
@@ -823,6 +831,7 @@ def _resolve_event_revisions(
     for event in events:
         body_hash = event.definition_hash
         revision = event.object_revision
+        fingerprints = event.body_fingerprints
         if event.kind == "skill" and event.tool_use_id is not None:
             definition = definitions.get(event.tool_use_id)
             if definition is not None:
@@ -830,6 +839,8 @@ def _resolve_event_revisions(
                     body_hash = definition.content_hash
                 if revision is None:
                     revision = _skill_revision(definition.content_hash)
+                if definition.body_fingerprints is not None:
+                    fingerprints = definition.body_fingerprints
         if revision is None and event.kind == "skill" and event.name is not None:
             digest = ctx.skill_digests.get(event.name)
             if digest is not None:
@@ -841,6 +852,7 @@ def _resolve_event_revisions(
                 event,
                 definition_hash=body_hash,
                 object_revision=revision or "unknown",
+                body_fingerprints=fingerprints,
             ),
         )
     return tuple(resolved)

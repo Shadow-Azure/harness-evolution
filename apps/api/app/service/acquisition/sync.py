@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import socket
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -31,6 +32,23 @@ from app.utils.ids import new_id
 from app.utils.time import now_shanghai
 
 logger = logging.getLogger(__name__)
+
+
+def _job_root_ids(payload: object) -> tuple[str, ...] | None:
+    """Read the root limit frozen into a sync job payload.
+
+    Args:
+        payload: The persisted ``job_runs.payload`` value (any JSON shape).
+
+    Returns:
+        The root ids the job is limited to, or ``None`` for an unbounded job.
+    """
+    if not isinstance(payload, Mapping):
+        return None
+    raw = payload.get("rootIds")
+    if not isinstance(raw, list) or not raw:
+        return None
+    return tuple(str(item) for item in raw)
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,8 +140,21 @@ class SyncCoordinator:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
 
-    async def trigger(self, source: str, created_by: str | None) -> SyncTriggerResult:
-        """Create at most one sync job, reusing an existing active job."""
+    async def trigger(
+        self,
+        source: str,
+        created_by: str | None,
+        *,
+        root_ids: Sequence[str] | None = None,
+    ) -> SyncTriggerResult:
+        """Create at most one sync job, reusing an existing active job.
+
+        Args:
+            source: Who asked for the replay (``scheduler``/``manual``/...).
+            created_by: The principal that triggered it, if authenticated.
+            root_ids: Limit the replay to these roots; ``None`` replays every
+                pending payload. The ids are frozen into the job payload.
+        """
         async with self._local_lock:
             await self.locks.remove_stale()
             active = await self.locks.active_job()
@@ -145,6 +176,7 @@ class SyncCoordinator:
             pending = await count_pending_payloads(
                 self.database,
                 TraceParserFactory.versions(),
+                root_ids=root_ids,
             )
             if pending == 0:
                 return SyncTriggerResult("idle", None, False)
@@ -155,6 +187,7 @@ class SyncCoordinator:
                     source=source,
                     created_by=created_by,
                     ttl_seconds=self.settings.sync_lock_ttl_seconds,
+                    root_ids=root_ids,
                 )
             except SyncLockConflict:
                 active = await self.locks.active_job()
@@ -235,6 +268,7 @@ class SyncCoordinator:
             store=self._payload_store,
             on_progress=progress,
             sync_run_id=sync_run_id,
+            root_ids=_job_root_ids(job.payload),
         )
         return {
             "syncRunId": result.sync_run_id,

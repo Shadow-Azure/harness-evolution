@@ -4,6 +4,11 @@ The wizard stores a tag (or a knowledge document revision) as the version a
 human selected. Session association and cache keys need the *content* identity:
 ``sha256(normalize_definition_body(body))`` computed with the same normalizer the
 trace parser uses. This module owns that resolution and its bounded cache.
+
+For Skill and Agent templates the same content read also yields the ordered
+block list cut at the configured separator lines; the blocks are frozen with
+the run member snapshot so the matcher can align runtime injections whose
+placeholder was replaced by arguments of unknown length.
 """
 
 from __future__ import annotations
@@ -11,15 +16,25 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 from collections.abc import Awaitable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, Protocol, runtime_checkable
 
 from app.db.crud.evolution_targets import EvolutionTargetRecord
 from app.errors import AppError, ErrorCode
+from app.service.evolution.template_blocks import TemplateStructure, split_template
 from app.third_party_api.git.content import GitContentUnavailable
-from app.utils.definition import definition_file_hash, definition_hash
+from app.utils.definition import (
+    TemplateBlock,
+    definition_file_hash,
+    definition_hash,
+    normalize_definition_body,
+    strip_definition_frontmatter,
+)
 
 TargetObjectType = Literal["skill", "agent", "knowledge"]
+
+DEFAULT_TEMPLATE_SEPARATOR = "$ARGUMENTS"
+"""Placeholder Claude Code substitutes with the Skill invocation arguments."""
 
 TARGET_FILE_NAMES: dict[str, tuple[str, ...]] = {
     "skill": ("SKILL.md",),
@@ -46,11 +61,21 @@ class GitDefinitionRef:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedTargetVersion:
-    """The user-facing version and the body-hash revision derived from it."""
+    """The user-facing version and the body-hash revision derived from it.
+
+    ``blocks`` is the template split into ordered blocks at the configured
+    separator lines (``None`` when no content was read: prefixed inputs and
+    knowledge targets). ``has_separator`` reports whether the template carried
+    the placeholder; a member without it is matched by exact body hash.
+    """
 
     target_version: str
     target_revision: str
     base_commit: str | None = None
+    blocks: tuple[TemplateBlock, ...] | None = None
+    has_separator: bool = False
+    separator_edge: bool = False
+    empty_blocks: int = 0
 
 
 @runtime_checkable
@@ -118,11 +143,7 @@ async def resolve_target_members(
             version=version,
         )
         if item.base_commit is None and resolved and resolved[0].base_commit is not None:
-            item = ResolvedTargetVersion(
-                item.target_version,
-                item.target_revision,
-                resolved[0].base_commit,
-            )
+            item = replace(item, base_commit=resolved[0].base_commit)
         resolved.append(item)
     return tuple(resolved)
 
@@ -158,19 +179,23 @@ class TargetContentResolver:
 
     def __init__(
         self,
-        content: TargetContentSource,
+        content: TargetContentSource | CommitContentSource,
         *,
         knowledge: KnowledgeContentSource | None = None,
         cache_size: int = DEFAULT_CACHE_SIZE,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        separator: str = DEFAULT_TEMPLATE_SEPARATOR,
     ) -> None:
-        """Bind the content seams, cache bound, and read timeout."""
+        """Bind the content seams, cache bound, read timeout, and template separator."""
         if cache_size < 0:
             raise ValueError("cache_size cannot be negative")
+        if not separator:
+            raise ValueError("separator must not be empty")
         self._content = content
         self._knowledge = knowledge
         self._cache_size = cache_size
         self._timeout_seconds = timeout_seconds
+        self._separator = separator
         self._cache: OrderedDict[tuple[str, str, str, str], ResolvedTargetVersion] = OrderedDict()
 
     async def resolve(
@@ -301,7 +326,31 @@ class TargetContentResolver:
                 object_type=object_type,
                 reason="empty_definition_body",
             )
-        return ResolvedTargetVersion(version, f"digest:{digest}", base_commit)
+        structure = self._template_structure(file_content)
+        return ResolvedTargetVersion(
+            version,
+            f"digest:{digest}",
+            base_commit,
+            blocks=structure.blocks if structure is not None else None,
+            has_separator=structure.has_separator if structure is not None else False,
+            separator_edge=structure.edge if structure is not None else False,
+            empty_blocks=structure.empty_blocks if structure is not None else 0,
+        )
+
+    def _template_structure(self, file_content: str) -> TemplateStructure | None:
+        """Split one definition file into ordered blocks at separator lines.
+
+        Args:
+            file_content: Raw ``SKILL.md`` / ``AGENT.md`` content with frontmatter.
+
+        Returns:
+            The block structure of the normalized body, or ``None`` when the
+            normalized body is empty (the caller reports that as an error).
+        """
+        body = normalize_definition_body(strip_definition_frontmatter(file_content))
+        if body is None:
+            return None
+        return split_template(body, self._separator)
 
     async def _bounded[T](
         self,

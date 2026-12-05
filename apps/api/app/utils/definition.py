@@ -129,14 +129,14 @@ def parse_fingerprints(value: object) -> tuple[int, ...] | None:
     """Return the integer prefix list stored by :func:`body_fingerprints`.
 
     Args:
-        value: JSON-decoded storage value; expected to be a non-empty list of
-            16-char hex strings.
+        value: JSON-decoded storage value or an already-normalized tuple; a
+            non-empty sequence of 16-char hex strings.
 
     Returns:
         The integers without the implicit leading ``0``, or ``None`` when the
         value is missing or malformed (legacy rows, corrupt writes).
     """
-    if not isinstance(value, list) or not value:
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence) or not value:
         return None
     parsed: list[int] = []
     for item in value:

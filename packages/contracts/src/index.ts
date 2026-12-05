@@ -313,6 +313,15 @@ export type AttributionPreviewSummary =
 export type AttributionPreviewResult =
   components["schemas"]["AttributionPreviewResult"];
 
+/** Target and version condition shared by the preview endpoints. */
+export type PreviewCondition = components["schemas"]["PreviewCondition"];
+
+/** One member's template separator diagnostics behind the wizard callout. */
+export type TargetHintMember = components["schemas"]["TargetHintMember"];
+
+/** Read-only template separator hint for one selected target version. */
+export type TargetHintResult = components["schemas"]["TargetHintResult"];
+
 /** Asynchronous launch acceptance returned by run and preview endpoints. */
 export type RunAccepted = components["schemas"]["RunAccepted"];
 

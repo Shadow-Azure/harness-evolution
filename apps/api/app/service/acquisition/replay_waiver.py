@@ -147,6 +147,22 @@ class ReplayWaiverService:
         """Clear the waiver marker so the next replay evaluates those roots."""
         return await unwaive_roots(self.database, root_ids)
 
+    async def unwaive_workspace(self, workspace_id: str) -> list[str]:
+        """Clear the waiver of every reported root in one workspace.
+
+        Args:
+            workspace_id: The workspace whose reported (bad-case) roots are
+                unwaived. Roots the workspace does not report stay untouched.
+
+        Returns:
+            The sorted, deduplicated root ids the workspace reports; the caller
+            limits the replay to exactly these roots.
+        """
+        rows = await list_workspace_bad_case_roots(self.database, workspace_id=workspace_id)
+        roots = sorted({row.root_session_id for row in rows})
+        await self.unwaive(roots)
+        return roots
+
     async def root_waived(self, root_id: str) -> bool:
         """Return whether one root is currently waived for its runtime version."""
         return await root_requires_unwaive(

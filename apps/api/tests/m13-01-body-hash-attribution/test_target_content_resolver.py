@@ -164,14 +164,17 @@ async def test_skill_and_agent_tags_resolve_to_normalized_body_hash(
         version="v1.0.0",
     )
 
-    assert skill == ResolvedTargetVersion(
+    assert (skill.target_version, skill.target_revision) == (
         "v1.0.0",
         f"digest:{definition_hash(SKILL_BODY)}",
     )
-    assert agent == ResolvedTargetVersion(
+    assert skill.blocks is not None and len(skill.blocks) == 1
+    assert not skill.has_separator
+    assert (agent.target_version, agent.target_revision) == (
         "v1.0.0",
         f"digest:{definition_hash(AGENT_BODY)}",
     )
+    assert agent.blocks is not None and len(agent.blocks) == 1
 
 
 async def test_resolution_is_cached_per_repo_subdir_and_ref(

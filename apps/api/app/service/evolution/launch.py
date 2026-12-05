@@ -366,6 +366,10 @@ class EvolutionLaunchService:
                     "sub_dir": member.sub_dir,
                     "base_commit": item.base_commit or resolved.base_commit,
                     "match_by_name": member.match_by_name,
+                    "blocks": [block.to_json() for block in item.blocks]
+                    if item.blocks is not None
+                    else None,
+                    "has_separator": item.has_separator,
                 }
                 for member, item in zip(
                     config.member_objects,

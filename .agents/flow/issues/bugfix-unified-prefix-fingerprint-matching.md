@@ -33,6 +33,7 @@ scope:
   - plans/**
   - tests/e2e/**
   - .env.example
+  - scripts/**
 adr: []
 github:
   number: 820

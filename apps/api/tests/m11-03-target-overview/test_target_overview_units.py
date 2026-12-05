@@ -16,6 +16,7 @@ from app.db.crud.evolution_targets import (
 )
 from app.db.crud.overview_targets import (
     AttributionLinkRecord,
+    ObjectVersionEventRecord,
     ObjectVersionRecord,
     WindowCaseFact,
 )
@@ -488,6 +489,11 @@ class _NameModeRepository:
         del session_ids
         return ()
 
+    async def list_object_version_events(self, session_ids: object, **_: object) -> tuple[()]:
+        """No per-event identity is needed."""
+        del session_ids
+        return ()
+
     async def list_target_runs(self, **_: object) -> tuple[()]:
         """No run evidence is needed."""
         return ()
@@ -625,6 +631,20 @@ class _StaticOverviewRepository:
     ) -> tuple[ObjectVersionRecord, ...]:
         """Return the fixed observed identities."""
         return self._versions
+
+    async def list_object_version_events(
+        self, *_: object, **__: object
+    ) -> tuple[ObjectVersionEventRecord, ...]:
+        """Expand the fixed identities into one event each."""
+        return tuple(
+            ObjectVersionEventRecord(
+                object_version=version.object_version,
+                object_revision=version.object_revision,
+                definition_hash=None,
+                body_fingerprints=None,
+            )
+            for version in self._versions
+        )
 
     async def list_target_runs(self, **_: object) -> tuple[()]:
         """Return no run evidence."""

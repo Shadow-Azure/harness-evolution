@@ -523,6 +523,8 @@ class EvolutionPrepareService:
                     target_revision=item.target_revision or resolved.target_revision,
                     match_by_name=item.match_by_name,
                     member_id=item.member_id,
+                    blocks=item.blocks,
+                    has_separator=item.has_separator,
                 )
                 for item in run.targets
             ),

@@ -2440,6 +2440,8 @@ def _run_target_rows(
                 "sub_dir": target["sub_dir"],
                 "match_by_name": bool(target.get("match_by_name", False)),
                 "base_commit": target.get("base_commit"),
+                "blocks": target.get("blocks"),
+                "has_separator": bool(target.get("has_separator", False)),
             },
         )
     return rows

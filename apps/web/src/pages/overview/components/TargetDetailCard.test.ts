@@ -45,7 +45,13 @@ const detail: TargetDetailResponse = {
     defaultRef: "main",
     versions: ["synthetic-1", "main"],
   },
-  stats: { sessions: 1, potential: 3, distinctCases: 3, versions: 2 },
+  stats: {
+    sessions: 1,
+    potential: 3,
+    distinctCases: 3,
+    versions: 2,
+    unmatchedVersions: 0,
+  },
   byVersion: [
     {
       version: "synthetic-1",
@@ -53,8 +59,18 @@ const detail: TargetDetailResponse = {
       attributed: 1,
       nonTarget: 1,
       unanalyzed: 1,
+      occurrences: 1,
+      template: false,
     },
-    { version: "main", potential: 0, attributed: 0, nonTarget: 0, unanalyzed: 0 },
+    {
+      version: "main",
+      potential: 0,
+      attributed: 0,
+      nonTarget: 0,
+      unanalyzed: 0,
+      occurrences: 1,
+      template: false,
+    },
   ],
   bySource: [{ source: "Explore", total: 3, distinctCases: 3 }],
 };
@@ -136,7 +152,15 @@ describe("TargetDetailCard", () => {
       target: {
         ...detail.target,
         versions: [digest],
-        versionOptions: [{ version: digest, ref: "main", commit: "580c97c" }],
+        versionOptions: [
+          {
+            version: digest,
+            ref: "main",
+            commit: "580c97c",
+            occurrences: 2,
+            template: true,
+          },
+        ],
       },
       stats: { ...detail.stats, versions: 1 },
       byVersion: [
@@ -148,6 +172,8 @@ describe("TargetDetailCard", () => {
           attributed: 1,
           nonTarget: 1,
           unanalyzed: 1,
+          occurrences: 2,
+          template: true,
         },
       ],
     };
@@ -177,6 +203,8 @@ describe("TargetDetailCard", () => {
             attributed: 0,
             nonTarget: 0,
             unanalyzed: 0,
+            occurrences: 1,
+            template: false,
           },
         ],
       },
@@ -184,6 +212,80 @@ describe("TargetDetailCard", () => {
 
     expect(wrapper.get(".version-option").text()).toContain(digest);
     expect(wrapper.get("[data-testid='ov-target-detail-version-label']").text()).toContain(digest);
+  });
+
+  it("renders the separator, occurrence, template and unmatched markers", () => {
+    const digest = `digest:${"8e54".repeat(16)}`;
+    const unmatched = `digest:${"ab".repeat(32)}`;
+    const flagged: TargetDetailResponse = {
+      ...detail,
+      target: {
+        ...detail.target,
+        versions: [digest, unmatched],
+        separator: "$ARGUMENTS",
+        versionOptions: [
+          {
+            version: digest,
+            ref: "main",
+            commit: "580c97c",
+            occurrences: 3,
+            template: true,
+          },
+          {
+            version: unmatched,
+            occurrences: 1,
+            template: false,
+          },
+        ],
+      },
+      stats: {
+        sessions: 2,
+        potential: 5,
+        distinctCases: 4,
+        versions: 2,
+        unmatchedVersions: 1,
+      },
+      byVersion: [
+        {
+          version: digest,
+          ref: "main",
+          commit: "580c97c",
+          potential: 4,
+          attributed: 1,
+          nonTarget: 1,
+          unanalyzed: 2,
+          occurrences: 3,
+          template: true,
+        },
+        {
+          version: unmatched,
+          potential: 1,
+          attributed: 0,
+          nonTarget: 0,
+          unanalyzed: 1,
+          occurrences: 1,
+          template: false,
+        },
+      ],
+    };
+    const wrapper = mountCard({ detail: flagged });
+
+    expect(wrapper.get("[data-testid='ov-target-detail-separator']").text()).toContain(
+      "$ARGUMENTS",
+    );
+    expect(wrapper.findAll("[data-testid='ov-target-detail-version-row']")).toHaveLength(1);
+    expect(wrapper.get("[data-testid='ov-target-detail-version-occ']").text()).toBe("×3");
+    expect(wrapper.get("[data-testid='ov-target-detail-version-template']").text()).toBe("模板");
+    expect(wrapper.get("[data-testid='ov-target-detail-unmatched']").text()).toContain(
+      "未匹配 1 个版本",
+    );
+    expect(wrapper.get("[data-testid='ov-target-detail-versions-count']").text()).toBe("1");
+    expect(wrapper.get("[data-testid='ov-target-detail-unmatched-count']").text()).toBe(
+      "未匹配 1",
+    );
+    expect(wrapper.text()).toContain("已匹配 1 个版本");
+    expect(wrapper.text()).toContain("未通过指纹对齐，不计入版本分布");
+    expect(wrapper.find(".td-unmatched").exists()).toBe(true);
   });
 
   it("shows the follow action only for an overridden window", async () => {

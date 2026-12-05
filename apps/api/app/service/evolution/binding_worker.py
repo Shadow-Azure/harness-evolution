@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 from app.db.crud.attributions import AttributionRepository
 from app.db.crud.binding_batches import BindingClaim, BindingQueue
+from app.db.crud.evolution_targets import EvolutionTargetMemberRecord, EvolutionTargetRecord
 from app.errors import AppError, ErrorCode
 from app.service.acquisition.bad_case_sync_coordinator import BadCaseRootSyncCoordinator
 from app.service.evolution.attribution import (
@@ -24,6 +25,8 @@ from app.service.evolution.potential import (
     resolve_policy,
 )
 from app.service.evolution.target_content import GitDefinitionRef, TargetVersionResolver
+from app.service.evolution.template_blocks import blocks_from_json
+from app.utils.definition import TemplateBlock
 from app.utils.time import SHANGHAI, now_shanghai
 
 logger = logging.getLogger(__name__)
@@ -48,6 +51,41 @@ class BindingWorker:
         self.reports = reports
         self.runner = runner
         self.task: asyncio.Task[None] | None = None
+
+    async def _frozen_blocks(
+        self,
+        target: EvolutionTargetRecord,
+        member: EvolutionTargetMemberRecord,
+        *,
+        commit: str,
+        revision: str,
+    ) -> tuple[tuple[TemplateBlock, ...] | None, bool]:
+        """Return the blocks of a frozen definition read again at its commit.
+
+        Args:
+            target: The configuration owning the member.
+            member: The member whose definition was frozen.
+            commit: The commit the definition was read from; empty skips the read.
+            revision: The frozen ``digest:`` revision the blocks must reproduce.
+
+        Returns:
+            ``(blocks, has_separator)``; ``(None, False)`` when the commit cannot
+            be re-read or resolves to a different revision.
+        """
+        if not commit:
+            return None, False
+        try:
+            frozen = await self.resolver.resolve(
+                object_type=member.object_type,
+                repo_url=target.repo_url,
+                sub_dir=member.sub_dir,
+                version=commit,
+            )
+        except AppError:
+            return None, False
+        if frozen.target_revision != revision:
+            return None, False
+        return frozen.blocks, frozen.has_separator
 
     def start(self) -> None:
         self.task = asyncio.create_task(self.loop(), name="bound-skill-attribution")
@@ -133,10 +171,32 @@ class BindingWorker:
                 }
                 if bool(stored.get("match_by_name", False)) != member.match_by_name:
                     changed = True
+                if "blocks" not in stored and member.object_type != "knowledge":
+                    # Snapshots frozen before the fingerprint split carry no
+                    # blocks; re-resolve once (cached) so the matcher can align.
+                    blocks, has_separator = await self._frozen_blocks(
+                        target,
+                        member,
+                        commit=str(stored.get("version") or target.default_ref),
+                        revision=str(stored["revision"]),
+                    )
+                    member_snapshot["blocks"] = (
+                        [block.to_json() for block in blocks] if blocks is not None else None
+                    )
+                    member_snapshot["has_separator"] = has_separator
+                    changed = True
                 member_snapshots.append(member_snapshot)
                 continue
             if member_definition and member_definition.get("revision"):
                 version, revision = target.default_ref, str(member_definition["revision"])
+                # The frozen definition keeps the commit it was read from; the
+                # same commit yields the blocks without trusting a moved ref.
+                blocks, has_separator = await self._frozen_blocks(
+                    target,
+                    member,
+                    commit=str(member_definition.get("commit") or ""),
+                    revision=revision,
+                )
             else:
                 resolved = await self.resolver.resolve(
                     object_type=member.object_type,
@@ -145,6 +205,8 @@ class BindingWorker:
                     version=target.default_ref,
                 )
                 version, revision = resolved.target_version, resolved.target_revision
+                blocks = resolved.blocks
+                has_separator = resolved.has_separator
             member_snapshots.append(
                 {
                     "object_type": member.object_type,
@@ -155,6 +217,8 @@ class BindingWorker:
                     "match_by_name": member.match_by_name,
                     "member_id": member.id or None,
                     "definition": member_definition,
+                    "blocks": [block.to_json() for block in blocks] if blocks is not None else None,
+                    "has_separator": has_separator,
                 },
             )
             changed = True
@@ -175,6 +239,8 @@ class BindingWorker:
                 target_revision=str(item["revision"]),
                 match_by_name=member.match_by_name,
                 member_id=member.id or None,
+                blocks=blocks_from_json(item.get("blocks")),
+                has_separator=bool(item.get("has_separator", False)),
             )
             for member, item in zip(members, member_snapshots, strict=True)
         )

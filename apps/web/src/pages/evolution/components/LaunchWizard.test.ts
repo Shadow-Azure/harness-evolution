@@ -4,6 +4,7 @@ import type {
   AttributionPreviewResult,
   PotentialPreviewResult,
   SessionPreviewResult,
+  TargetHintResult,
 } from "@harness/contracts";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
@@ -215,6 +216,39 @@ type HandlerOptions = {
   cluster?: () => Response | Promise<Response>;
   catalog?: unknown;
   catalogError?: boolean;
+  hint?: TargetHintResult;
+};
+
+const cleanHint: TargetHintResult = {
+  separator: "$ARGUMENTS",
+  members: [
+    {
+      objectType: "skill",
+      objectName: "deep-research",
+      resolved: true,
+      hasSeparator: false,
+      edgeSeparator: false,
+      emptyBlocks: 0,
+      matchByName: false,
+    },
+  ],
+  suggestNameMatch: false,
+};
+
+const flaggedHint: TargetHintResult = {
+  separator: "$ARGUMENTS",
+  members: [
+    {
+      objectType: "skill",
+      objectName: "deep-research",
+      resolved: true,
+      hasSeparator: true,
+      edgeSeparator: false,
+      emptyBlocks: 0,
+      matchByName: false,
+    },
+  ],
+  suggestNameMatch: false,
 };
 
 function useHandlers(options: HandlerOptions = {}): void {
@@ -260,6 +294,9 @@ function useHandlers(options: HandlerOptions = {}): void {
     ),
     http.get(`/api${ws}/bad-cases/case-focus`, () =>
       HttpResponse.json(focusBadCase),
+    ),
+    http.post(`${apiBase}/preview/target-hint`, () =>
+      HttpResponse.json(options.hint ?? cleanHint),
     ),
     http.post(`${apiBase}/preview/sessions`, () =>
       options.sessions
@@ -1572,6 +1609,32 @@ describe("launch wizard", { timeout: 30000 }, () => {
     expect(
       wrapper.find("[data-testid='wizard-potential-table']").exists(),
     ).toBe(true);
+  });
+
+  it("shows the separator callout only when the target template carries it", async () => {
+    useHandlers({ hint: flaggedHint });
+    const { wrapper } = await mountWizard();
+
+    await wrapper.get("[data-testid='wizard-target']").setValue("tgt-1");
+    await wrapper.get("[data-testid='wizard-version']").setValue("v2.0.0");
+    await vi.waitFor(() =>
+      expect(wrapper.find("[data-testid='wizard-separator-callout']").exists()).toBe(true),
+    );
+    const callout = wrapper.get("[data-testid='wizard-separator-callout']");
+    expect(callout.text()).toContain("检测到分隔符 $ARGUMENTS");
+    expect(callout.text()).toContain("前缀指纹");
+  });
+
+  it("hides the separator callout for a template without the placeholder", async () => {
+    useHandlers({ hint: cleanHint });
+    const { wrapper } = await mountWizard();
+
+    await wrapper.get("[data-testid='wizard-target']").setValue("tgt-1");
+    await wrapper.get("[data-testid='wizard-version']").setValue("v2.0.0");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='wizard-separator-callout']").exists()).toBe(false);
   });
 
   it("closes from the dialog, the close button, and Escape", async () => {

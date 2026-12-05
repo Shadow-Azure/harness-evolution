@@ -397,16 +397,27 @@ async def count_payloads(
 async def count_pending_payloads(
     database: Database,
     parser_versions: Mapping[str, int],
+    *,
+    root_ids: Sequence[str] | None = None,
 ) -> int:
-    """Count raw identities whose processing cursor is absent or stale."""
+    """Count raw identities whose processing cursor is absent or stale.
+
+    Args:
+        database: The application database boundary.
+        parser_versions: Current parser version per runtime key.
+        root_ids: Optional root limit, same filter as :func:`list_pending_index`;
+            an empty list counts nothing.
+    """
+    distinct = list(dict.fromkeys(root_ids)) if root_ids is not None else None
+    if distinct is not None and not distinct:
+        return 0
+    statement = (
+        select(func.count()).select_from(_cursor_join()).where(_pending_condition(parser_versions))
+    )
+    if distinct is not None:
+        statement = statement.where(trajectory_payloads.c.root_session_id.in_(distinct))
     async with database.session() as session:
-        value = (
-            await session.execute(
-                select(func.count())
-                .select_from(_cursor_join())
-                .where(_pending_condition(parser_versions)),
-            )
-        ).scalar_one()
+        value = (await session.execute(statement)).scalar_one()
     return int(value)
 
 
@@ -1085,6 +1096,11 @@ async def replace_normalized_root(
                         source_path=event.source_path,
                         retrieval_kind=event.retrieval_kind,
                         retrieval_scope=event.retrieval_scope,
+                        body_fingerprints=(
+                            list(event.body_fingerprints)
+                            if event.body_fingerprints is not None
+                            else None
+                        ),
                     ),
                 )
         for turn in tree.user_turns:
