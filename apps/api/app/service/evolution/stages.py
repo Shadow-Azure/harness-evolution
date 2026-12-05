@@ -252,10 +252,12 @@ class StepAttributionPayload(IdentityModel):
 
 
 class StepClusterCase(IdentityModel):
-    """One source bad case inside a cluster.
+    """One source row inside a cluster.
 
-    The member fields come from the case's attribution report, not from the
-    candidate object. A case without a member-located report stays object-level.
+    V2 clusters store attribution reports as their members, so each row is one
+    report and carries the report identity next to the bad-case link fields.
+    Historical V1 runs and rows whose report cannot be read keep the bad-case
+    fallback shape with the report fields left ``None``.
     """
 
     bad_case_id: str
@@ -267,6 +269,15 @@ class StepClusterCase(IdentityModel):
     member_id: str | None = None
     member_name: str | None = None
     object_level: bool = False
+
+    attribution_id: str | None = None
+    report_revision: str | None = None
+    session_id: str | None = None
+    report_category: ClusterType | None = None
+    report_conclusion: AttributionConclusion | None = None
+    report_description: str | None = None
+    report_confidence: float | None = None
+    report_at: datetime | None = None
 
 
 class StepCluster(IdentityModel):
@@ -511,6 +522,23 @@ class _RunFacts:
         found: dict[str, AttributionRecord] = {}
         for record in self.attributions:
             found.setdefault(record.bad_case_id, record)
+        return found
+
+    @property
+    def reports_by_probe(self) -> dict[str, AttributionRecord]:
+        """Index attribution reports by the probe id stored in cluster links."""
+        found: dict[str, AttributionRecord] = {}
+        for record in self.attributions:
+            found.setdefault(record.probe_id, record)
+        return found
+
+    @property
+    def candidates_by_probe(self) -> dict[str, EvolutionRunCandidateRecord]:
+        """Index run candidates by the probe id that owns their report."""
+        found: dict[str, EvolutionRunCandidateRecord] = {}
+        for candidate in self.candidates:
+            if candidate.probe_id is not None:
+                found.setdefault(candidate.probe_id, candidate)
         return found
 
     @property
@@ -1303,73 +1331,130 @@ def _legacy_attribution_rows(facts: _RunFacts) -> list[StepAttributionRow]:
 
 
 def _cluster_cases(facts: _RunFacts, cluster_id: str) -> list[StepClusterCase]:
-    """Return the source cases behind one cluster for either schema."""
+    """Return one source row per cluster-linked attribution report.
+
+    V2 clusters store attribution reports as their members, so the projection
+    follows the persisted probe links and keeps one row per report. A linked
+    candidate without a readable report falls back to the historical bad-case
+    row. Legacy V1 runs keep their probe-based projection unchanged.
+    """
     probe_ids = _cluster_links(facts, cluster_id)
     if facts.legacy:
-        seen: dict[str, ProbeHitRow] = {}
-        for probe_id in probe_ids:
-            for row in facts.probes_by_id.get(probe_id, ()):  # pragma: no branch
-                seen.setdefault(row.bad_case_id, row)
-        return [
-            StepClusterCase(
-                bad_case_id=row.bad_case_id,
-                title=facts.case_titles.get(row.bad_case_id) or row.bad_case_id,
-                object_name=row.probe_object,
-                bad_case_type="self" if row.probe_object == facts.run.target_name else "discovery",
-                trigger_at=row.probe_started_at,
-                created_at=None,
-            )
-            for row in seen.values()
-        ]
-    candidates = [
-        candidate
-        for candidate in facts.candidates
-        if candidate.probe_id in set(probe_ids) and candidate.included
-    ]
-    reports = facts.attribution_by_case
+        return _legacy_cluster_cases(facts, probe_ids)
+    reports = facts.reports_by_probe
+    candidates = facts.candidates_by_probe
     member_names = _member_names(facts)
     rows: list[StepClusterCase] = []
-    for candidate in candidates:
-        record = reports.get(candidate.bad_case_id)
-        member_id = record.member_id if record is not None else candidate.member_id
-        member_name = member_names.get(member_id) if member_id else None
-        object_level = (
-            _is_object_level_report(facts, record)
-            if record is not None
-            else (member_id is None and len(facts.run.targets) > 1)
-        )
-        if record is not None and not object_level and member_name is None:
-            # Pre-backfill reports keep their probe object name; they are not
-            # object-level conclusions just because member_id is null.
-            member_name = record.probe_object or candidate.object_name
-        if object_level:
-            member_id = None
-            member_name = None
-        if record is None and member_id is None:
-            fallback_id, fallback_name = _single_member_fallback(facts)
-            if fallback_name is not None:
-                member_id = fallback_id
-                member_name = fallback_name
-                object_level = False
-        rows.append(
-            StepClusterCase(
-                bad_case_id=candidate.bad_case_id,
-                title=facts.case_titles.get(candidate.bad_case_id) or candidate.bad_case_id,
-                object_name=(candidate.source_evidence or {}).get(
-                    "name", candidate.object_name or facts.run.target_name
-                ),
-                bad_case_type=(candidate.source_evidence or {}).get(
-                    "type",
-                    "self" if candidate.included_reason in {"self_report", "both"} else "discovery",
-                ),
-                trigger_at=candidate.case_trigger_at,
-                created_at=candidate.created_at,
-                member_id=member_id,
-                member_name=member_name,
-                object_level=object_level,
-            ),
-        )
+    seen: set[str] = set()
+    for probe_id in probe_ids:
+        if probe_id in seen:
+            continue
+        seen.add(probe_id)
+        record = reports.get(probe_id)
+        candidate = candidates.get(probe_id)
+        if record is None and candidate is None:
+            continue
+        if record is None and candidate is not None and not candidate.included:
+            continue
+        rows.append(_cluster_case_row(facts, record, candidate, member_names))
     return rows
+
+
+def _legacy_cluster_cases(facts: _RunFacts, probe_ids: Sequence[str]) -> list[StepClusterCase]:
+    """Project legacy probe links exactly as the pre-report reader did."""
+    seen: dict[str, ProbeHitRow] = {}
+    for probe_id in probe_ids:
+        for row in facts.probes_by_id.get(probe_id, ()):  # pragma: no branch
+            seen.setdefault(row.bad_case_id, row)
+    return [
+        StepClusterCase(
+            bad_case_id=row.bad_case_id,
+            title=facts.case_titles.get(row.bad_case_id) or row.bad_case_id,
+            object_name=row.probe_object,
+            bad_case_type="self" if row.probe_object == facts.run.target_name else "discovery",
+            trigger_at=row.probe_started_at,
+            created_at=None,
+        )
+        for row in seen.values()
+    ]
+
+
+def _cluster_case_row(
+    facts: _RunFacts,
+    record: AttributionRecord | None,
+    candidate: EvolutionRunCandidateRecord | None,
+    member_names: Mapping[str, str],
+) -> StepClusterCase:
+    """Build one report row, falling back to the candidate's bad-case fields."""
+    if candidate is not None:
+        bad_case_id = candidate.bad_case_id
+        object_name = (candidate.source_evidence or {}).get(
+            "name", candidate.object_name or facts.run.target_name
+        )
+        bad_case_type = (candidate.source_evidence or {}).get(
+            "type",
+            "self" if candidate.included_reason in {"self_report", "both"} else "discovery",
+        )
+    else:
+        bad_case_id = record.bad_case_id if record is not None else ""
+        object_name = (record.probe_object if record is not None else None) or facts.run.target_name
+        bad_case_type = (
+            "self"
+            if record is not None and record.probe_object == facts.run.target_name
+            else "discovery"
+        )
+    member_id = (
+        record.member_id
+        if record is not None
+        else (candidate.member_id if candidate is not None else None)
+    )
+    member_name = member_names.get(member_id) if member_id else None
+    object_level = (
+        _is_object_level_report(facts, record)
+        if record is not None
+        else (member_id is None and len(facts.run.targets) > 1)
+    )
+    if record is not None and not object_level and member_name is None:
+        # Pre-backfill reports keep their probe object name; they are not
+        # object-level conclusions just because member_id is null.
+        member_name = record.probe_object or (
+            candidate.object_name if candidate is not None else None
+        )
+    if object_level:
+        member_id = None
+        member_name = None
+    if record is None and member_id is None:
+        fallback_id, fallback_name = _single_member_fallback(facts)
+        if fallback_name is not None:
+            member_id = fallback_id
+            member_name = fallback_name
+            object_level = False
+    report_category = (
+        cast(ClusterType, record.attribute_type)
+        if record is not None and record.attribute_type in _CLUSTER_TYPES
+        else None
+    )
+    return StepClusterCase(
+        bad_case_id=bad_case_id,
+        title=facts.case_titles.get(bad_case_id) or bad_case_id,
+        object_name=object_name,
+        bad_case_type=bad_case_type,
+        trigger_at=candidate.case_trigger_at if candidate is not None else None,
+        created_at=candidate.created_at if candidate is not None else None,
+        member_id=member_id,
+        member_name=member_name,
+        object_level=object_level,
+        attribution_id=record.probe_id if record is not None else None,
+        report_revision=revision_of(asdict(record)) if record is not None else None,
+        session_id=record.session_id if record is not None else None,
+        report_category=report_category,
+        report_conclusion=(
+            cast(AttributionConclusion, record.conclusion) if record is not None else None
+        ),
+        report_description=record.probe_description if record is not None else None,
+        report_confidence=record.confidence if record is not None else None,
+        report_at=((record.analyzed_at or record.created_at) if record is not None else None),
+    )
 
 
 def _cluster_links(facts: _RunFacts, cluster_id: str) -> Sequence[str]:

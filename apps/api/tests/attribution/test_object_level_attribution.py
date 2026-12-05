@@ -636,14 +636,23 @@ async def test_two_member_projection_creates_object_level_rows(
     assert potential_rows[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
 
     cluster_cases = {case.bad_case_id: case for case in _cluster_cases(facts, "cluster-member")}
+    assert len(cluster_cases) == len(facts.cluster_links["cluster-member"])
     object_case = cluster_cases[DISCOVERY_CASE_ID]
     assert object_case.object_level is True
     assert object_case.member_id is None
     assert object_case.member_name is None
+    assert object_case.attribution_id
+    assert len(object_case.report_revision or "") == 64
+    assert object_case.session_id
+    assert object_case.report_category == "prompt"
+    assert object_case.report_conclusion == "attributed"
+    assert object_case.report_description == "归因结论"
+    assert object_case.report_at is not None
     member_case = cluster_cases[MEMBER_CASE_ID]
     assert member_case.member_id == MEMBER_ONE_ID
     assert member_case.member_name == MEMBER_ONE_NAME
     assert member_case.object_level is False
+    assert member_case.attribution_id
 
     # A report-less member case keeps its candidate member instead of being
     # silently promoted to object-level; only a member-less candidate is
@@ -655,7 +664,11 @@ async def test_two_member_projection_creates_object_level_rows(
     assert unreported[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
     assert unreported[MEMBER_CASE_ID].member_name == MEMBER_ONE_NAME
     assert unreported[MEMBER_CASE_ID].object_level is False
+    assert unreported[MEMBER_CASE_ID].attribution_id is None
+    assert unreported[MEMBER_CASE_ID].report_description is None
+    assert unreported[MEMBER_CASE_ID].report_at is None
     assert unreported[DISCOVERY_CASE_ID].object_level is True
+    assert unreported[DISCOVERY_CASE_ID].attribution_id is None
     unreported_attr = {row.bad_case_id: row for row in _v2_attribution_rows(facts_without_reports)}
     assert unreported_attr[MEMBER_CASE_ID].source == "skipped"
     assert unreported_attr[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID

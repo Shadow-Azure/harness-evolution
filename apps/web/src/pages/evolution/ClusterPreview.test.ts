@@ -184,6 +184,14 @@ function clustersStep(count = 1) {
             badCaseType: "prompt",
             triggerAt: "2026-10-20T10:00:00+08:00",
             createdAt: "2026-10-20T10:05:00+08:00",
+            attributionId: `attr-${index + 1}`,
+            reportRevision: `rev-${index + 1}`,
+            sessionId: "session-1",
+            reportCategory: "prompt" as const,
+            reportConclusion: "attributed" as const,
+            reportDescription: "分块后缺少前文",
+            reportConfidence: 0.74,
+            reportAt: "2026-10-20T10:05:00+08:00",
           },
         ],
       })),
@@ -344,16 +352,15 @@ describe("cluster preview page", () => {
     const clusters = wrapper.findAll(".cluster");
     expect(clusters).toHaveLength(1);
     expect(clusters[0]?.text()).toContain("长文档分块上下文丢失");
-    expect(clusters[0]?.text()).toContain("bad case ×1");
+    expect(clusters[0]?.text()).toContain("报告 ×1");
+    expect(wrapper.text()).toContain("来源归因报告");
     expect(clusters[0]?.text()).toContain("置信度 74%");
     expect(clusters[0]?.text()).toContain("严重程度 5.2");
     expect(wrapper.text()).toContain("聚类问题描述");
     expect(wrapper.text()).toContain("分块后缺少前文");
-    const caseLink = wrapper.get(
-      "a[href*='badcase-1234567890']",
-    );
+    const caseLink = wrapper.get("td.source-case a");
     expect(caseLink.attributes("href")).toBe(
-      `/workspaces/${workspaceId}/sessions/session-1/errors?case=badcase-1234567890&tab=attr`,
+      `/workspaces/${workspaceId}/sessions/session-1/errors?case=badcase-1234567890&tab=desc`,
     );
     expect(caseLink.attributes("target")).toBe("_blank");
     expect(caseLink.attributes("rel")).toBe("noopener noreferrer");
@@ -361,6 +368,11 @@ describe("cluster preview page", () => {
     expect(caseLink.attributes("aria-label")).toBe(
       "来源问题 badcase-1234567890，在新窗口打开问题描述",
     );
+    const reportLink = wrapper.get("td.attr-report a");
+    expect(reportLink.attributes("href")).toBe(
+      `/workspaces/${workspaceId}/sessions/session-1/errors?case=badcase-1234567890&tab=attr&at=attr-1&revision=rev-1`,
+    );
+    expect(reportLink.text()).toBe("attr-1");
     wrapper.unmount();
   });
 

@@ -35,6 +35,18 @@ const caseItem = {
   objectLevel: false,
 };
 
+const reportCaseItem = {
+  ...caseItem,
+  attributionId: "attr-1",
+  reportRevision: "rev-1",
+  sessionId: "session-9",
+  reportCategory: "prompt" as const,
+  reportConclusion: "attributed" as const,
+  reportDescription: "输出进入了异常分支",
+  reportConfidence: 0.82,
+  reportAt: "2026-09-01T10:05:00+08:00",
+};
+
 const rangeStep = {
   key: "range",
   index: 0,
@@ -148,6 +160,18 @@ const clustersStep = {
   },
 } satisfies EvolutionStepClusters;
 
+const reportClustersStep = {
+  ...clustersStep,
+  payload: {
+    clusters: [
+      {
+        ...clustersStep.payload.clusters[0]!,
+        cases: [reportCaseItem],
+      },
+    ],
+  },
+} satisfies EvolutionStepClusters;
+
 const attributionStep = {
   key: "attribution",
   index: 3,
@@ -228,6 +252,18 @@ const iterationStep = {
         },
         accepted: false,
         finalCommit: null,
+      },
+    ],
+  },
+} satisfies EvolutionStepIteration;
+
+const reportIterationStep = {
+  ...iterationStep,
+  payload: {
+    rounds: [
+      {
+        ...iterationStep.payload.rounds[0]!,
+        cases: [reportCaseItem],
       },
     ],
   },
@@ -640,6 +676,68 @@ describe("evolution step content", () => {
 
     expect(wrapper.find("td.id a").exists()).toBe(false);
     expect(wrapper.get("td.id").text()).toBe("bc-1");
+  });
+
+  it("renders one attribution report row per source report in step 5", () => {
+    const wrapper = mount(StepClusters, {
+      props: {
+        wid: "ws-test",
+        step: reportClustersStep,
+        caseSessions: { "bc-1": "session-9" },
+      },
+    });
+
+    for (const heading of [
+      "归因报告",
+      "归因问题描述",
+      "进化对象 · 成员",
+      "分类",
+      "来源 bad case",
+      "报告时间",
+    ]) {
+      expect(wrapper.text()).toContain(heading);
+    }
+    expect(wrapper.text()).toContain("来源归因报告");
+    expect(wrapper.text()).toContain("报告 ×1");
+    expect(wrapper.text()).toContain("输出进入了异常分支");
+    expect(wrapper.text()).toContain("case 对象：deep-research");
+    expect(wrapper.get("td.attr-report a").attributes("href")).toBe(
+      "/workspaces/ws-test/sessions/session-9/errors?case=bc-1&tab=attr&at=attr-1&revision=rev-1",
+    );
+    expect(wrapper.get("td.attr-report a").text()).toBe("attr-1");
+    expect(wrapper.get("td.source-case a").attributes("href")).toBe(
+      "/workspaces/ws-test/sessions/session-9/errors?case=bc-1&tab=desc",
+    );
+    expect(wrapper.get("td .type-chip").text()).toBe("提示词问题");
+    expect(wrapper.get("td.report-time").text()).toBe("2026-09-01 10:05");
+  });
+
+  it("renders attribution report rows in step 6", () => {
+    const wrapper = mount(StepIterations, {
+      props: { wid: "ws-test", step: reportIterationStep },
+    });
+
+    expect(wrapper.text()).toContain("报告 ×1");
+    expect(wrapper.text()).toContain("来源归因报告");
+    expect(wrapper.get("td.attr-report a").text()).toBe("attr-1");
+    expect(wrapper.get("td.source-case a").attributes("href")).toContain("tab=desc");
+  });
+
+  it("keeps a bad-case fallback row when its attribution report is missing", () => {
+    const wrapper = mount(StepCaseTable, {
+      props: {
+        cases: [reportCaseItem, caseItem],
+        wid: "ws-test",
+        caseSessions: { "bc-1": "session-9" },
+      },
+    });
+
+    const rows = wrapper.findAll("tbody tr");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.get("td.attr-report").text()).toBe("attr-1");
+    expect(rows[1]!.get("td.attr-report").text()).toBe("—");
+    expect(rows[1]!.get("td.attr-desc").text()).toBe("—");
+    expect(rows[1]!.find("td.source-case a").exists()).toBe(true);
   });
 
   it("auto-expands a newly active round and keeps a manual collapse", async () => {
@@ -1133,7 +1231,7 @@ describe("evolution step content", () => {
       props: { cases: [] },
     });
 
-    expect(wrapper.text()).toContain("无来源 bad case");
+    expect(wrapper.text()).toContain("无来源归因报告");
   });
 
   it("marks a source case without an attribution member as object-level", () => {

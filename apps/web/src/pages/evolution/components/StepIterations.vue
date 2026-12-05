@@ -72,6 +72,10 @@ function typeLabel(type: StepRound["category"]): string {
   return type === "prompt" ? "prompt" : type === "model" ? "模型" : "错误";
 }
 
+function roundHasReports(round: StepRound): boolean {
+  return round.cases.some((item) => Boolean(item.attributionId));
+}
+
 function delta(round: StepRound): number | null {
   if (round.eval.current === null || round.eval.candidate === null) return null;
   return round.eval.candidate - round.eval.current;
@@ -215,7 +219,7 @@ function toggleCommit(roundId: string): void {
           class="type-chip"
           :class="`type-${round.category}`"
         >{{ typeLabel(round.category) }}</span>
-        <span class="meta">bad case ×{{ round.caseCount }}</span>
+        <span class="meta">{{ roundHasReports(round) ? "报告" : "bad case" }} ×{{ round.cases.length }}</span>
         <span
           v-if="round.severity !== null"
           class="meta"
@@ -235,7 +239,9 @@ function toggleCommit(roundId: string): void {
       >
         <section class="cb-sec">
           <p class="cb-label">
-            来源 bad case（{{ round.cases.length }} 个 · 由归因结论聚类而来）
+            {{ roundHasReports(round)
+              ? `来源归因报告（${round.cases.length} 份 · 由归因结论聚类而来）`
+              : `来源 bad case（${round.cases.length} 个 · 由归因结论聚类而来）` }}
           </p>
           <StepCaseTable
             :cases="round.cases"

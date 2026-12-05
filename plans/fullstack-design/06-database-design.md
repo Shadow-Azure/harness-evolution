@@ -690,6 +690,8 @@ erDiagram
 
 - 候选上的 `probe_id` 与成员表一致；「某候选属于哪个簇」由 `candidate.probe_id → probe_cluster_probes.probe_cluster_id` 推导，候选表不再冗余簇列。
 - 簇内 distinct `bad_case_id`（`reportCount`）由 `probe_cluster_probes JOIN bad_case_analysis` 统计。
+- **读取投影（`steps/clusters` / `steps/iteration`）**：`cases[]` 沿 `probe_cluster_probes.probe_id → probe_reports.probe_id` 一对一投影，每个成员行输出一份归因报告（`attributionId` / `reportRevision` / `sessionId` / `reportCategory` / `reportConclusion` / `reportDescription` / `reportConfidence` / `reportAt`）；`caseCount = len(cases[])` 是来源归因报告数，`reportCount` 是 distinct `bad_case_id` 数（只进 severity 公式），两个口径不互相替代。一个 bad case 关联多份 attributed 报告时输出多行，不按 case 去重。
+- **回退与历史回放**：`probe_cluster_probes.probe_id` 在 `probe_reports` 缺行时回退到候选行，输出 bad-case 行且报告字段为 `null`，不丢行；候选也缺时跳过该 `probe_id`。V2 历史 run 不重新 prepare，读取侧按同一 join 回放。legacy（V1 schema）run 仍按 `bad_case_id` 去重投影为 bad-case 行。写侧不变：成员关系仍是 `UNIQUE(probe_cluster_id, probe_id)`。
 
 ### 5.5 `evolution_rounds` —— 每簇的迭代轮
 
@@ -839,6 +841,8 @@ erDiagram
 ### 5.10 簇成员：复用 `probe_cluster_probes`，不另建表
 
 V2 没有独立的「簇 ↔ 候选」表：候选携带 `probe_id`，而 `probe_cluster_probes` 已经按 `(probe_cluster_id, probe_id)` 记录成员关系。聚类输入 = `included` 且关联 `probe_reports.conclusion='attributed'` 的候选，按 `attribute_type` 分组后写成员行；`severity = round(min(10, confidence × impact × reportWeight), 1)`，`reportWeight` 按成员 join `bad_case_analysis` 统计的 distinct `bad_case_id` 计。
+
+读取侧沿同一条 `probe_id` 链路：`probe_cluster_probes.probe_id → probe_reports.probe_id` 一行成员投影一份归因报告，`caseCount` 是报告行数，`reportCount` 才是 severity 使用的 distinct bad case 数；报告缺行时回退到候选的 bad-case 行并保留来源链接，legacy 行仍按 bad case 去重。写侧不新增表、不改列。
 
 - V2 的「簇 ↔ 归因」继续落 V1 的形状，`probe_id` 同时是可复用的归因报告 ID；不新增 `evolution_cluster_cases` 或成员改名表。
 - 若未来需要「候选级」成员（如一个 bad case 在一簇内按候选而非归因区分），再评估加列，不预建表。

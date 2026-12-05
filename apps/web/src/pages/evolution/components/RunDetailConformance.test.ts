@@ -83,6 +83,14 @@ const caseItem = {
   memberId: "member-deep-research",
   memberName: "deep-research",
   objectLevel: false,
+  attributionId: "attr-1",
+  reportRevision: "rev-1",
+  sessionId: "session-1",
+  reportCategory: "error" as const,
+  reportConclusion: "attributed" as const,
+  reportDescription: "输出进入了异常分支",
+  reportConfidence: 0.82,
+  reportAt: "2026-09-01T10:05:00+08:00",
 };
 
 const clusterStep = {
@@ -192,12 +200,12 @@ describe("run detail conformance", () => {
     await clusters.vm.$nextTick();
 
     for (const heading of [
-      "bad case",
-      "标题",
-      "object_name",
-      "类型",
-      "触发点",
-      "上报时间",
+      "归因报告",
+      "归因问题描述",
+      "进化对象 · 成员",
+      "分类",
+      "来源 bad case",
+      "报告时间",
     ]) {
       expect(clusters.text()).toContain(heading);
     }
@@ -205,8 +213,15 @@ describe("run detail conformance", () => {
     expect(clusters.text()).toContain("读取越界");
     expect(clusters.text()).toContain("deep-research");
     expect(clusters.text()).toContain("错误");
-    expect(clusters.get("td.id a").attributes()).toMatchObject({
-      href: "/workspaces/ws-test/sessions/session-1/errors?case=case-1&tab=attr",
+    expect(clusters.get("td.attr-report a").attributes()).toMatchObject({
+      href: "/workspaces/ws-test/sessions/session-1/errors?case=case-1&tab=attr&at=attr-1&revision=rev-1",
+      target: "_blank",
+      rel: "noopener noreferrer",
+      title: "attr-1",
+      "aria-label": "归因报告 attr-1，在新窗口打开归因分析",
+    });
+    expect(clusters.get("td.source-case a").attributes()).toMatchObject({
+      href: "/workspaces/ws-test/sessions/session-1/errors?case=case-1&tab=desc",
       target: "_blank",
       rel: "noopener noreferrer",
       title: "case-1",
@@ -217,9 +232,9 @@ describe("run detail conformance", () => {
       props: { wid: "ws-test", step: iterationStep([round({ status: "evaluating" })]) },
       global: { stubs: { RouterLink: RouterLinkStub } },
     });
-    expect(iterations.text()).toContain("bad case");
+    expect(iterations.text()).toContain("报告 ×1");
     expect(iterations.text()).toContain("case-1");
-    expect(iterations.text()).toContain("读取越界");
+    expect(iterations.text()).toContain("输出进入了异常分支");
   });
 
   it("expands a valid focused cluster and emits a cleanup request for a missing one", async () => {

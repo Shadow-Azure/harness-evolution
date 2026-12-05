@@ -6119,12 +6119,16 @@ export interface components {
         };
         /**
          * StepClusterCase
-         * @description One source bad case inside a cluster.
+         * @description One source row inside a cluster.
          *
-         *     The member fields come from the case's attribution report, not from the
-         *     candidate object. A case without a member-located report stays object-level.
+         *     V2 clusters store attribution reports as their members, so each row is one
+         *     report and carries the report identity next to the bad-case link fields.
+         *     Historical V1 runs and rows whose report cannot be read keep the bad-case
+         *     fallback shape with the report fields left ``None``.
          */
         StepClusterCase: {
+            /** Attributionid */
+            attributionId?: string | null;
             /** Badcaseid */
             badCaseId: string;
             /** Badcasetype */
@@ -6142,6 +6146,20 @@ export interface components {
             objectLevel: boolean;
             /** Objectname */
             objectName: string;
+            /** Reportat */
+            reportAt?: string | null;
+            /** Reportcategory */
+            reportCategory?: ("model" | "prompt" | "error" | "flow" | "context") | null;
+            /** Reportconclusion */
+            reportConclusion?: ("attributed" | "non_target" | "inconclusive") | null;
+            /** Reportconfidence */
+            reportConfidence?: number | null;
+            /** Reportdescription */
+            reportDescription?: string | null;
+            /** Reportrevision */
+            reportRevision?: string | null;
+            /** Sessionid */
+            sessionId?: string | null;
             /** Title */
             title: string;
             /** Triggerat */
