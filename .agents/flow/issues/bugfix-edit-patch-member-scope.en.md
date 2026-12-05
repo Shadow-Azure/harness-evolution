@@ -4,7 +4,7 @@ English | [中文](bugfix-edit-patch-member-scope.md)
 
 ```yaml flow
 kind: issue
-id: bugfix-114
+id: bugfix-115
 milestone: bugfix
 depends:
   - bugfix-102
