@@ -111,6 +111,8 @@ const clusterStep = {
         confidence: 0.82,
         severity: 7.4,
         rank: 1,
+        memberId: "member-deep-research",
+        memberName: "deep-research",
       },
     ],
   },
@@ -389,6 +391,83 @@ describe("run detail conformance", () => {
     expect(wrapper.text()).toContain("candidate 已生成 · 未推送");
     expect(wrapper.text()).not.toContain("candidate 已 push");
     expect(wrapper.text()).not.toContain("推送成功");
+  });
+
+  it("scopes the edit patch to the round member and unions object-level members", () => {
+    const patch = {
+      files: [
+        {
+          file: "SKILL.md",
+          lines: ["@@ -1 +1 @@", "- 读取索引", "+ 读取索引前校验快照"],
+          overwrite: false,
+        },
+      ],
+    };
+    const multiRun = {
+      ...run,
+      target: { ...run.target, memberId: "member-deep-research" },
+      targets: [
+        {
+          ...run.target,
+          memberId: "member-deep-research",
+          subDir: "skills/deep-research",
+        },
+        {
+          ...run.target,
+          memberId: "member-code-review",
+          name: "code-review",
+          subDir: "skills/code-review",
+        },
+      ],
+    };
+    const memberWrapper = mount(StepIterations, {
+      props: {
+        wid: "ws-test",
+        run: multiRun,
+        step: iterationStep([
+          round({
+            status: "evaluating",
+            memberId: "member-deep-research",
+            memberName: "deep-research",
+            patch,
+          }),
+        ]),
+      },
+    });
+
+    expect(memberWrapper.get(".cluster-head .member-chip").text()).toBe(
+      "deep-research",
+    );
+    expect(memberWrapper.get("[data-testid='iteration-scope']").text()).toBe(
+      "改动范围：skills/deep-research/**（仅 deep-research）",
+    );
+    expect(memberWrapper.text()).toContain(
+      "生成的 edit patch（仅修改 deep-research）",
+    );
+
+    const objectWrapper = mount(StepIterations, {
+      props: {
+        wid: "ws-test",
+        run: multiRun,
+        step: iterationStep([
+          round({
+            status: "evaluating",
+            memberId: null,
+            memberName: null,
+            patch,
+          }),
+        ]),
+      },
+    });
+    const scope = objectWrapper.get("[data-testid='iteration-scope']").text();
+
+    expect(objectWrapper.get(".cluster-head .member-chip").text()).toBe("对象级");
+    expect(scope).toContain("对象级兜底（成员并集）");
+    expect(scope).toContain("skills/deep-research/**");
+    expect(scope).toContain("skills/code-review/**");
+    expect(objectWrapper.text()).toContain(
+      "生成的 edit patch（仅修改 对象级兜底（成员并集））",
+    );
   });
 
   it("renders an explicit empty state when no iteration round exists", () => {
@@ -672,7 +751,18 @@ describe("run detail conformance", () => {
       status: "done",
       clickable: true,
       payload: {
-        summary: { potential: 2, reused: 1, fresh: 1, nonTarget: 1, objectLevel: 0, objectLevelAttributed: 0, objectLevelSkipped: 0 },
+        summary: {
+          potential: 2,
+          reused: 1,
+          fresh: 1,
+          nonTarget: 1,
+          objectLevel: 0,
+          objectLevelAttributed: 0,
+          objectLevelSkipped: 0,
+          reports: 2,
+          memberReports: 2,
+          multiMemberCases: 0,
+        },
         rows: [
           {
             badCaseId: "case-1",

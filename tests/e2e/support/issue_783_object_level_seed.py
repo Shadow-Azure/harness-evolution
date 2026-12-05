@@ -101,6 +101,7 @@ async def _seed_healthy_run(database) -> None:
         database,
         RUN_ID,
         targets=_targets(),
+        session_members=[],
     )
     run = await EvolutionRepository(database).get_run(RUN_ID)
     assert run is not None
@@ -136,6 +137,7 @@ async def _seed_repair_run(database) -> None:
         database,
         REPAIR_RUN_ID,
         targets=_targets(),
+        session_members=[],
     )
     await _seed_candidates(database, REPAIR_RUN_ID)
     await AttributionRepository(database).write_probe_and_link(

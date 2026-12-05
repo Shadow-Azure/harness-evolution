@@ -379,6 +379,7 @@ class EnhancedCluster:
     evidence_refs: tuple[str, ...]
     dimensions: Mapping[str, float]
     vector: str | None
+    member_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -422,6 +423,7 @@ class _Group:
     description: str
     draft_indexes: tuple[int, ...]
     fallback: bool = False
+    member_id: str | None = None
 
 
 def build_review_request(
@@ -515,7 +517,9 @@ def build_review_request(
             "splitting one draft into two clusters is impossible."
         ),
         title_rule,
-        "6. Merge only drafts of the same type; never merge across types.",
+        "6. Merge only drafts of the same type and the same member; never merge "
+        "across types or across members. Object-level drafts (member=none) form "
+        "their own bucket and never merge with a member draft.",
     ]
     if grouping == "attribution":
         lines.append(
@@ -536,7 +540,8 @@ def build_review_request(
             limit=_sample_target(stats.member_count),
         )
         lines.append(
-            f"[{key}] type={draft.type} members={stats.member_count} "
+            f"[{key}] type={draft.type} member={draft.member_id or 'object'} "
+            f"members={stats.member_count} "
             f"signatureOverlap={stats.signature_overlap:.2f} "
             f"reportedSpanDays={_render_span(stats.time_span_days)}",
         )
@@ -694,6 +699,7 @@ def validate_review_partition(
         if not item.title.strip():
             raise ClusterContractError(f"cluster.review item {position} has an empty title")
         item_types: set[ClusterType] = set()
+        item_members: set[str | None] = set()
         item_keys: set[str] = set()
         for key in item.from_keys:
             index = _draft_index(key, len(drafts))
@@ -711,10 +717,17 @@ def validate_review_partition(
             item_keys.add(key)
             seen[key] = position
             item_types.add(drafts[index].type)
+            item_members.add(drafts[index].member_id)
         if len(item_types) > 1:
             raise ClusterContractError(
                 f"cluster.review item {position} merges drafts of different types "
                 f"({', '.join(sorted(item_types))}); a cluster has exactly one type",
+            )
+        if len(item_members) > 1:
+            raise ClusterContractError(
+                f"cluster.review item {position} merges drafts of different members "
+                f"({', '.join(sorted(str(member) for member in item_members))}); "
+                "a cluster has exactly one member",
             )
     missing = [key for key in expected if key not in seen]
     if missing:
@@ -985,6 +998,7 @@ async def enhance_clusters(
                 evidence_refs=evidence_refs,
                 dimensions=MappingProxyType(dict(dimensions)),
                 vector=vector,
+                member_id=group.member_id,
             ),
         )
     return EnhancedClusters(
@@ -1193,6 +1207,7 @@ async def _review_batched(
                         description=group.description,
                         draft_indexes=tuple(batch[index] for index in group.draft_indexes),
                         fallback=group.fallback,
+                        member_id=group.member_id,
                     ),
                 )
     except _ReviewFailure as failure:
@@ -1224,9 +1239,14 @@ def _category_batches(drafts: Sequence[ClusterDraft]) -> tuple[tuple[int, ...], 
         return (tuple(range(len(drafts))),)
     batches: list[tuple[int, ...]] = []
     for attribute_type in TYPE_ORDER:
-        indexes = [index for index, draft in enumerate(drafts) if draft.type == attribute_type]
-        for start in range(0, len(indexes), ATTRIBUTION_REVIEW_MAX_DRAFTS):
-            batches.append(tuple(indexes[start : start + ATTRIBUTION_REVIEW_MAX_DRAFTS]))
+        type_indexes = [index for index, draft in enumerate(drafts) if draft.type == attribute_type]
+        member_keys = sorted({drafts[index].member_id or "" for index in type_indexes})
+        for member_key in member_keys:
+            indexes = [
+                index for index in type_indexes if (drafts[index].member_id or "") == member_key
+            ]
+            for start in range(0, len(indexes), ATTRIBUTION_REVIEW_MAX_DRAFTS):
+                batches.append(tuple(indexes[start : start + ATTRIBUTION_REVIEW_MAX_DRAFTS]))
     return tuple(batches)
 
 
@@ -1349,6 +1369,7 @@ def _groups_from_review(
                 title=item.title.strip(),
                 description=(item.description or "").strip(),
                 draft_indexes=indexes,
+                member_id=drafts[indexes[0]].member_id,
             ),
         )
     return tuple(sorted(groups, key=lambda group: group.draft_indexes[0]))
@@ -1369,20 +1390,26 @@ def _fallback_groups(
     if grouping == "attribution":
         groups: list[_Group] = []
         for attribute_type in TYPE_ORDER:
-            indexes = tuple(
+            type_indexes = [
                 index for index, draft in enumerate(drafts) if draft.type == attribute_type
-            )
-            if not indexes:
-                continue
-            groups.append(
-                _Group(
-                    type=attribute_type,
-                    title=attribution_fallback_description(attribute_type, len(indexes)),
-                    description="",
-                    draft_indexes=indexes,
-                    fallback=True,
-                ),
-            )
+            ]
+            member_keys = sorted({drafts[index].member_id or "" for index in type_indexes})
+            for member_key in member_keys:
+                indexes = tuple(
+                    index for index in type_indexes if (drafts[index].member_id or "") == member_key
+                )
+                if not indexes:
+                    continue
+                groups.append(
+                    _Group(
+                        type=attribute_type,
+                        title=attribution_fallback_description(attribute_type, len(indexes)),
+                        description="",
+                        draft_indexes=indexes,
+                        fallback=True,
+                        member_id=member_key or None,
+                    ),
+                )
         return tuple(groups)
     return tuple(
         _Group(
@@ -1391,6 +1418,7 @@ def _fallback_groups(
             description="",
             draft_indexes=(index,),
             fallback=True,
+            member_id=draft.member_id,
         )
         for index, draft in enumerate(drafts)
     )

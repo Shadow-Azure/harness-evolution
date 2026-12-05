@@ -351,7 +351,8 @@ watch(runUpdatedAt, () => {
  */
 const clustersAttributed = computed(() => {
   if (attributionData.value?.key === "attribution") {
-    return attributionData.value.payload.rows.length;
+    const { reports } = attributionData.value.payload.summary;
+    return reports || attributionData.value.payload.rows.length;
   }
   return run.value?.stats.attributed ?? 0;
 });
@@ -439,32 +440,58 @@ const isDefaultPolicy = computed(() => {
   return (policy as { preset?: unknown }).preset === "default";
 });
 
-// Each linked report has one conclusion. The legend splits attributed reports by source.
+// Attribution rows are report grain (one row per member report), while the
+// panel headline stays case grain. Keep the two apart: `reported` exposes the
+// summary's report count, every conclusion bucket dedupes by bad case, and the
+// pending count compares case counts instead of subtractive report rows.
 const reportCounts = computed(() => {
   const step = attributionData.value;
   if (step?.key !== "attribution") return null;
   const { rows, summary } = step.payload;
   const byCategory = { error: 0, prompt: 0, flow: 0, context: 0, model: 0 };
-  let reused = 0;
-  let inconclusive = 0;
+  const reportedCases = new Set<string>();
+  const attributedCases = new Set<string>();
+  const attributedCategory = new Map<string, keyof typeof byCategory>();
+  const nonTargetCases = new Set<string>();
+  const inconclusiveCases = new Set<string>();
+  const reusedCases = new Set<string>();
   for (const row of rows) {
-    if (row.conclusion === "inconclusive") {
-      inconclusive++;
+    if (row.attributionId) reportedCases.add(row.badCaseId);
+    const attributed =
+      row.conclusion === "attributed" ||
+      (!row.conclusion && row.category !== null);
+    if (attributed) {
+      attributedCases.add(row.badCaseId);
+      if (row.category && !attributedCategory.has(row.badCaseId)) {
+        attributedCategory.set(row.badCaseId, row.category);
+      }
+      if (row.source === "cached") reusedCases.add(row.badCaseId);
       continue;
     }
-    if (row.conclusion === "non_target" || row.category === null) continue;
-    byCategory[row.category]++;
-    if (row.source === "cached") reused++;
+    if (row.conclusion === "non_target") {
+      nonTargetCases.add(row.badCaseId);
+    } else if (row.conclusion === "inconclusive") {
+      inconclusiveCases.add(row.badCaseId);
+    } else if (!row.conclusion && row.category === null && row.attributionId) {
+      // Legacy rows carry no conclusion; a report with no category was the
+      // old non-target signal. Skipped rows have no report id and stay pending.
+      nonTargetCases.add(row.badCaseId);
+    }
   }
-  const attributed = rows.length - summary.nonTarget - inconclusive;
+  for (const category of attributedCategory.values()) byCategory[category] += 1;
+  for (const badCaseId of attributedCases) {
+    nonTargetCases.delete(badCaseId);
+    inconclusiveCases.delete(badCaseId);
+  }
   return {
     total: summary.potential,
-    reported: rows.length,
-    attributed,
-    nonTarget: summary.nonTarget,
-    inconclusive,
-    reused,
-    fresh: attributed - reused,
+    reported: summary.reports,
+    reportedCases: reportedCases.size,
+    attributed: attributedCases.size,
+    nonTarget: nonTargetCases.size,
+    inconclusive: inconclusiveCases.size,
+    reused: reusedCases.size,
+    fresh: attributedCases.size - reusedCases.size,
     byCategory,
   };
 });
@@ -476,7 +503,11 @@ const panelAttributed = computed(
   () => reportCounts.value?.attributed ?? run.value?.stats.attributed ?? 0,
 );
 const pendingCount = computed(() =>
-  Math.max(0, distributionTotal.value - (reportCounts.value?.reported ?? panelAttributed.value)),
+  Math.max(
+    0,
+    distributionTotal.value -
+      (reportCounts.value?.reportedCases ?? panelAttributed.value),
+  ),
 );
 
 const distribution = computed(() => {
@@ -953,7 +984,7 @@ function clearMissingClusterFocus(): void {
               />
               {{ item.label }} <b>{{ item.value }}</b>
             </span>
-            <span class="muted">＝ 归因 {{ panelAttributed }} · 复用缓存 {{ reportCounts?.reused ?? "—" }} · 本次新增 {{ reportCounts?.fresh ?? "—" }}</span>
+            <span class="muted">＝ 归因 {{ panelAttributed }} · 报告 {{ reportCounts?.reported ?? "—" }} · 复用缓存 {{ reportCounts?.reused ?? "—" }} · 本次新增 {{ reportCounts?.fresh ?? "—" }}</span>
           </div>
           <div
             v-if="rangeCondition"

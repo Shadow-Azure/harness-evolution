@@ -13,7 +13,7 @@ import pytest
 
 from app.db.models.evolution import EvolutionRunRecord
 from app.service.evolution.engine.contracts import ConfigError
-from app.service.evolution.git_candidate import CandidateSource, CandidateTrace
+from app.service.evolution.git_candidate import CandidateMember, CandidateSource, CandidateTrace
 from app.service.evolution.patch_source import AgentEditPatchSource
 from app.third_party_api.ai_agent.base import AIAgentProvider
 from app.third_party_api.ai_agent.contracts import (
@@ -321,3 +321,33 @@ async def test_agent_edit_exposes_a_failed_call_as_an_error_record(tmp_path: Pat
     assert payload["totalTokens"] == 10
     assert payload["costUsd"] == pytest.approx(0.001)
     assert payload["latencyMs"] == 21
+
+
+async def test_agent_edit_scopes_prompt_and_paths_to_the_cluster_member(
+    tmp_path: Path,
+) -> None:
+    """A member trace permits only that member directory and names it in the prompt."""
+    workspace = _workspace(tmp_path)
+    member_dir = workspace / "skills" / "code-review"
+    member_dir.mkdir(parents=True)
+    (member_dir / "SKILL.md").write_text("# Code Review\n", encoding="utf-8")
+    member = CandidateMember(
+        member_id="member-code-review",
+        object_type="skill",
+        object_name="code-review",
+        target_version="v2.0.0",
+        sub_dir="skills/code-review",
+    )
+    trace = replace(_trace(), member=member)
+    provider = ScriptedProvider(
+        [_plan(_append("skills/code-review/SKILL.md", "Member scope note."))],
+    )
+
+    bundle = await AgentEditPatchSource(provider).build_bundle(_run(workspace), 1, trace)
+
+    request = provider.requests[0]
+    assert request.allowed_paths == ("skills/code-review/**",)
+    assert "本簇归因成员" in request.prompt
+    assert "code-review" in request.prompt
+    assert [patch.file for patch in bundle.files] == ["skills/code-review/SKILL.md"]
+    assert bundle.member is member

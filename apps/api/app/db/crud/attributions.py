@@ -29,6 +29,7 @@ from app.db.models.domain import (
 )
 from app.db.models.evolution import (
     EvolutionRunCandidateRecord,
+    evolution_run_candidate_probes,
     evolution_run_candidates,
     evolution_runs,
     record_from_evolution_run_candidate,
@@ -237,6 +238,7 @@ class ClusterableProbe:
     attribute_type: str
     bad_case_id: str
     probe_description: str
+    member_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -562,6 +564,16 @@ class AttributionRepository:
             await session.execute(statement)
             probe_id = await self._select_probe_id(session, write.cache_key)
             await session.execute(self._link_statement(write.bad_case_id, probe_id, now))
+            if run_id:
+                await session.execute(
+                    self._run_probe_link_statement(
+                        run_id,
+                        write.bad_case_id,
+                        probe_id,
+                        write.member_id,
+                        now,
+                    ),
+                )
             await self._freeze_output(
                 session, write.bad_case_id, probe_id, run_id, write.feedback_provenance
             )
@@ -586,6 +598,8 @@ class AttributionRepository:
         run_id: str,
         bad_case_id: str,
         now: datetime,
+        *,
+        member_id: str | None = None,
     ) -> bool:
         """Count one cache hit and link it to the run in one transaction.
 
@@ -606,6 +620,15 @@ class AttributionRepository:
             await self._lock_open_inputs(session, run_id)
             result = await session.execute(self._reuse_statement(probe_id, run_id, now))
             await session.execute(self._link_statement(bad_case_id, probe_id, now))
+            await session.execute(
+                self._run_probe_link_statement(
+                    run_id,
+                    bad_case_id,
+                    probe_id,
+                    member_id,
+                    now,
+                ),
+            )
             await self._freeze_output(session, bad_case_id, probe_id, run_id)
             updated = await session.execute(
                 self._candidate_update_statement(
@@ -632,6 +655,22 @@ class AttributionRepository:
         async with self._database.session() as session:
             rows = (await session.execute(statement)).all()
         return {str(row[0]): str(row[1]) for row in rows}
+
+    async def linked_probe_reports(
+        self,
+        run_id: str,
+    ) -> dict[tuple[str, str | None], str]:
+        """Return every run-scoped case report keyed by case and member."""
+        statement = select(
+            evolution_run_candidate_probes.c.bad_case_id,
+            evolution_run_candidate_probes.c.member_id,
+            evolution_run_candidate_probes.c.probe_id,
+        ).where(evolution_run_candidate_probes.c.run_id == run_id)
+        async with self._database.session() as session:
+            rows = (await session.execute(statement)).all()
+        return {
+            (str(row[0]), str(row[1]) if row[1] is not None else None): str(row[2]) for row in rows
+        }
 
     @staticmethod
     async def _lock_open_inputs(session: AsyncSession, run_id: str) -> None:
@@ -683,27 +722,71 @@ class AttributionRepository:
         reach a cluster. ``probe_description`` is the attribution conclusion, the
         only grouping signal the clustering layer reads.
         """
-        statement = (
-            select(
-                evolution_run_candidates.c.probe_id,
-                probe_reports.c.attribute_type,
-                evolution_run_candidates.c.bad_case_id,
-                probe_reports.c.probe_description,
-            )
-            .select_from(
-                evolution_run_candidates.join(
-                    probe_reports,
-                    probe_reports.c.probe_id == evolution_run_candidates.c.probe_id,
-                ),
-            )
-            .where(
-                evolution_run_candidates.c.run_id == run_id,
-                evolution_run_candidates.c.included.is_(True),
-                probe_reports.c.conclusion == "attributed",
-            )
-            .order_by(evolution_run_candidates.c.bad_case_id)
-        )
         async with self._database.session() as session:
+            link_count = (
+                await session.execute(
+                    select(func.count())
+                    .select_from(evolution_run_candidate_probes)
+                    .where(evolution_run_candidate_probes.c.run_id == run_id),
+                )
+            ).scalar_one()
+            if link_count:
+                statement = (
+                    select(
+                        evolution_run_candidate_probes.c.probe_id,
+                        probe_reports.c.attribute_type,
+                        evolution_run_candidate_probes.c.bad_case_id,
+                        probe_reports.c.probe_description,
+                        probe_reports.c.member_id,
+                    )
+                    .select_from(
+                        evolution_run_candidate_probes.join(
+                            probe_reports,
+                            probe_reports.c.probe_id == evolution_run_candidate_probes.c.probe_id,
+                        ).join(
+                            evolution_run_candidates,
+                            (
+                                evolution_run_candidates.c.run_id
+                                == evolution_run_candidate_probes.c.run_id
+                            )
+                            & (
+                                evolution_run_candidates.c.bad_case_id
+                                == evolution_run_candidate_probes.c.bad_case_id
+                            ),
+                        ),
+                    )
+                    .where(
+                        evolution_run_candidate_probes.c.run_id == run_id,
+                        evolution_run_candidates.c.included.is_(True),
+                        probe_reports.c.conclusion == "attributed",
+                    )
+                    .order_by(
+                        evolution_run_candidate_probes.c.bad_case_id,
+                        probe_reports.c.member_id,
+                    )
+                )
+            else:
+                statement = (
+                    select(
+                        evolution_run_candidates.c.probe_id,
+                        probe_reports.c.attribute_type,
+                        evolution_run_candidates.c.bad_case_id,
+                        probe_reports.c.probe_description,
+                        probe_reports.c.member_id,
+                    )
+                    .select_from(
+                        evolution_run_candidates.join(
+                            probe_reports,
+                            probe_reports.c.probe_id == evolution_run_candidates.c.probe_id,
+                        ),
+                    )
+                    .where(
+                        evolution_run_candidates.c.run_id == run_id,
+                        evolution_run_candidates.c.included.is_(True),
+                        probe_reports.c.conclusion == "attributed",
+                    )
+                    .order_by(evolution_run_candidates.c.bad_case_id)
+                )
             rows = (await session.execute(statement)).all()
         return tuple(
             ClusterableProbe(
@@ -711,6 +794,7 @@ class AttributionRepository:
                 attribute_type=str(row[1]),
                 bad_case_id=str(row[2]),
                 probe_description=str(row[3] or ""),
+                member_id=str(row[4]) if row[4] is not None else None,
             )
             for row in rows
             if row[0] is not None and row[1] is not None
@@ -983,6 +1067,54 @@ class AttributionRepository:
             )
         )
 
+    def _run_probe_link_statement(
+        self,
+        run_id: str,
+        bad_case_id: str,
+        probe_id: str,
+        member_id: str | None,
+        now: datetime,
+    ) -> Any:
+        """Compile the dialect-specific idempotent run-to-report link."""
+        values: dict[str, object] = {
+            "run_id": run_id,
+            "bad_case_id": bad_case_id,
+            "probe_id": probe_id,
+            "member_id": member_id,
+            "created_at": now,
+        }
+        dialect = self._database.dialect
+        if dialect == "sqlite":
+            # SQLite treats NULLs as distinct, so the case/member unique key
+            # cannot arbitrate an object-level report. Use the probe triple for
+            # member-less links and the case/member key for member links.
+            conflict = (
+                [
+                    evolution_run_candidate_probes.c.run_id,
+                    evolution_run_candidate_probes.c.bad_case_id,
+                    evolution_run_candidate_probes.c.probe_id,
+                ]
+                if member_id is None
+                else [
+                    evolution_run_candidate_probes.c.run_id,
+                    evolution_run_candidate_probes.c.bad_case_id,
+                    evolution_run_candidate_probes.c.member_id,
+                ]
+            )
+            update = {"member_id": member_id} if member_id is None else {"probe_id": probe_id}
+            return (
+                sqlite_insert(evolution_run_candidate_probes)
+                .values(**values)
+                .on_conflict_do_update(index_elements=conflict, set_=update)
+            )
+        if dialect == "mysql":
+            return (
+                mysql_insert(evolution_run_candidate_probes)
+                .values(**values)
+                .on_duplicate_key_update(probe_id=probe_id, member_id=member_id)
+            )
+        raise ValueError(f"unsupported database dialect for run-report link: {dialect}")
+
     def _candidate_update_statement(
         self,
         run_id: str,
@@ -991,12 +1123,13 @@ class AttributionRepository:
         *,
         is_cached: bool,
     ) -> Any:
-        """Point one run candidate at the probe that now owns its conclusion."""
+        """Point one run candidate at its first report; never overwrite it."""
         return (
             update(evolution_run_candidates)
             .where(
                 evolution_run_candidates.c.run_id == run_id,
                 evolution_run_candidates.c.bad_case_id == bad_case_id,
+                evolution_run_candidates.c.probe_id.is_(None),
             )
             .values(probe_id=probe_id, is_cached=is_cached)
         )
@@ -1054,18 +1187,41 @@ class AttributionRepository:
         self,
         run_id: str,
     ) -> tuple[AttributionRecord, ...]:
-        """Return every attribution linked to one run's candidate snapshot."""
-        statement = (
-            self._attribution_statement()
-            .join(
-                evolution_run_candidates,
-                (evolution_run_candidates.c.probe_id == probe_reports.c.probe_id)
-                & (evolution_run_candidates.c.bad_case_id == bad_case_analysis.c.bad_case_id),
-            )
-            .where(evolution_run_candidates.c.run_id == run_id)
-            .order_by(probe_reports.c.updated_at.desc(), probe_reports.c.probe_id)
-        )
+        """Return every attribution linked to one run's candidate snapshot.
+
+        New runs list every report through the run-report junction; historical
+        runs without junction rows keep the single candidate-pointer join.
+        """
         async with self._database.session() as session:
+            link_probes: tuple[str, ...] = tuple(
+                (
+                    await session.execute(
+                        select(evolution_run_candidate_probes.c.probe_id).where(
+                            evolution_run_candidate_probes.c.run_id == run_id,
+                        ),
+                    )
+                ).scalars(),
+            )
+            if link_probes:
+                statement = (
+                    self._attribution_statement()
+                    .where(probe_reports.c.probe_id.in_(link_probes))
+                    .order_by(probe_reports.c.updated_at.desc(), probe_reports.c.probe_id)
+                )
+            else:
+                statement = (
+                    self._attribution_statement()
+                    .join(
+                        evolution_run_candidates,
+                        (evolution_run_candidates.c.probe_id == probe_reports.c.probe_id)
+                        & (
+                            evolution_run_candidates.c.bad_case_id
+                            == bad_case_analysis.c.bad_case_id
+                        ),
+                    )
+                    .where(evolution_run_candidates.c.run_id == run_id)
+                    .order_by(probe_reports.c.updated_at.desc(), probe_reports.c.probe_id)
+                )
             rows = (await session.execute(statement)).mappings().all()
         return tuple(_row_attribution(row) for row in rows)
 

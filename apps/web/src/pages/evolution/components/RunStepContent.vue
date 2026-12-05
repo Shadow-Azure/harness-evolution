@@ -96,6 +96,7 @@ defineEmits<{
   <StepIterations
     v-else-if="step?.key === 'iteration'"
     :wid="wid"
+    :run="run"
     :step="step"
     :blocked-stage="run.blockedStage"
     :case-sessions="caseSessions"

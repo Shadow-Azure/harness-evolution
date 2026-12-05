@@ -340,7 +340,7 @@ test("m10-06 run detail pages sessions and potential, explains attribution sourc
     assert.match(shell.infoText, /5 \/ 1/);
     assert.match(shell.infoText, /潜在 bad case 的归因结论分布（6 条）/);
     assert.match(shell.infoText, /非该对象 1/);
-    assert.match(shell.infoText, /＝ 归因 5 · 复用缓存 2 · 本次新增 3/);
+    assert.match(shell.infoText, /＝ 归因 5 · 报告 6 · 复用缓存 2 · 本次新增 3/);
     assert.doesNotMatch(shell.infoText, /模型（多选）/);
     assert.ok(shell.tabs.some((tab) => tab.includes("七步详情")));
     assert.ok(shell.tabs.some((tab) => tab.includes("执行日志")));

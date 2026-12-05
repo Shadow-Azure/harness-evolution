@@ -43,6 +43,7 @@ class ProbeHitRow:
     case_agent_model: str | None
     session_model: str | None
     probe_started_at: datetime | None
+    member_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +106,7 @@ class ProbeQueryRepository:
                 probe_reports.c.probe_type,
                 probe_reports.c.probe_object,
                 probe_reports.c.object_version,
+                probe_reports.c.member_id,
                 probe_reports.c.attribute_type,
                 probe_reports.c.conclusion,
                 probe_reports.c.probe_description,
@@ -225,6 +227,7 @@ def _row_hit(row: Mapping[str, Any]) -> ProbeHitRow:
         case_agent_model=_text(row["case_agent_model"]),
         session_model=_text(row["session_model"]),
         probe_started_at=_time(row["probe_started_at"]),
+        member_id=_text(row.get("member_id")),
     )
 
 
