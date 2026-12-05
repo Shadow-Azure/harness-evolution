@@ -89,7 +89,7 @@ Before / after (same run `EV-20261118-07`, same 1500×837 viewport, same scroll 
 
 ## Implementation steps
 
-1. Reorder the prototype step-4 table to report-first, unify the "reported bad case" copy, and add the before/after screenshots (this PR).
+1. Reorder the prototype step-4 table to report-first, unify the "reported bad case" copy, and add the before/after screenshots (the prototype PR for this issue).
 2. After confirmation, update the `StepAttribution.vue` column order, clamp, and expand interaction.
 3. Update `StepCaseTable.vue` and the feedback drawer labels; add component/E2E assertions for the report-first column, row height, and expanded full text.
 4. Update 08 §10.2/§10.3 and `design-v2.md`, run the gates, and attach production before/after evidence.
@@ -97,7 +97,7 @@ Before / after (same run `EV-20261118-07`, same 1500×837 viewport, same scroll 
 ## Dependencies and boundary
 
 - Dependencies: none. #817 already landed the step-5/6 report rows; this issue only changes step-4 presentation and copy.
-- This PR only delivers the prototype, evidence, and this issue; the production implementation will follow in a separate PR after confirmation.
+- This issue first delivers the prototype, evidence, and the issue itself; the production implementation will follow in a separate PR after confirmation.
 - Non-goals: do not change the clustering algorithm, `probe_clusters` / `probe_cluster_probes`, severity, or API; do not rerun historical runs; do not substitute screenshots for real browser verification.
 
 ## Verification

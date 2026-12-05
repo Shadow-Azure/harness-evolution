@@ -90,7 +90,7 @@ github:
 
 ## 实施步骤
 
-1. 原型按报告优先重排第 4 步表，统一「上报 bad case」文案，补 before/after 截图（本 PR）。
+1. 原型按报告优先重排第 4 步表，统一「上报 bad case」文案，补 before/after 截图（本 issue 的原型 PR）。
 2. 发起人确认列序与文案后，改 `StepAttribution.vue` 的列序、截断与展开交互。
 3. 改 `StepCaseTable.vue` 与反馈抽屉的列名，补组件测试与 E2E 断言（首列报告 ID、行高、展开可见全文）。
 4. 更新 08 §10.2/§10.3 与 `design-v2.md`，跑门禁并附生产修复后的 before/after。
@@ -98,7 +98,7 @@ github:
 ## 依赖与交付边界
 
 - 依赖：无。#817 的第 5/6 步报告行已在生产；本 issue 只改第 4 步的展示与文案，不回改第 5 步数据投影。
-- 本 PR 只交付原型、证据与本 issue；生产实现待发起人确认后另提 PR。
+- 本次先交付原型、证据与本 issue；生产实现待发起人确认后另提 PR。
 - 非目标：不改聚类算法、`probe_clusters` / `probe_cluster_probes`、severity 或 API；不重跑历史 run；不以截图替代真实浏览器验证。
 
 ## 独立验证
