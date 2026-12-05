@@ -44,7 +44,7 @@ const reportCaseItem = {
   reportConclusion: "attributed" as const,
   reportDescription: "输出进入了异常分支",
   reportConfidence: 0.82,
-  reportAt: "2026-09-01T10:05:00+08:00",
+  reportAt: "2026-09-01T10:05:00",
 };
 
 const rangeStep = {

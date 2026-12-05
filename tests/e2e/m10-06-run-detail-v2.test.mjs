@@ -536,8 +536,9 @@ test("m10-06 run detail pages sessions and potential, explains attribution sourc
       `(() => {
         const cards = [...document.querySelectorAll(".cluster")];
         if (cards.length !== 2) return null;
-        const sourceLinks = [...cards[0].querySelectorAll("td.id a")];
-        if (sourceLinks.length !== 3) return null;
+        const sourceLinks = [...cards[0].querySelectorAll("td.source-case a")];
+        const reportLinks = [...cards[0].querySelectorAll("td.attr-report a")];
+        if (sourceLinks.length !== 3 || reportLinks.length !== 3) return null;
         return {
           firstId: cards[0].id,
           firstOpen: cards[0].classList.contains("open"),
@@ -546,6 +547,11 @@ test("m10-06 run detail pages sessions and potential, explains attribution sourc
           secondOpen: cards[1].classList.contains("open"),
           body: document.body.textContent,
           sourceLinks: sourceLinks.map((link) => ({
+            href: link.getAttribute("href"),
+            target: link.target,
+            rel: link.rel,
+          })),
+          reportLinks: reportLinks.map((link) => ({
             href: link.getAttribute("href"),
             target: link.target,
             rel: link.rel,
@@ -563,14 +569,23 @@ test("m10-06 run detail pages sessions and potential, explains attribution sourc
     assert.deepEqual(
       clusters.sourceLinks.map((link) => link.href).sort(),
       [
-        "/workspaces/ws-default/sessions/v2-session-1/errors?case=v2-case-1&tab=attr",
-        "/workspaces/ws-default/sessions/v2-session-1/errors?case=v2-case-3&tab=attr",
-        "/workspaces/ws-default/sessions/v2-session-3/errors?case=v2-case-4&tab=attr",
+        "/workspaces/ws-default/sessions/v2-session-1/errors?case=v2-case-1&tab=desc",
+        "/workspaces/ws-default/sessions/v2-session-1/errors?case=v2-case-3&tab=desc",
+        "/workspaces/ws-default/sessions/v2-session-3/errors?case=v2-case-4&tab=desc",
       ],
     );
     assert.ok(
       clusters.sourceLinks.every(
         (link) => link.target === "_blank" && link.rel.includes("noopener"),
+      ),
+    );
+    assert.equal(clusters.reportLinks.length, 3);
+    assert.ok(
+      clusters.reportLinks.every(
+        (link) =>
+          /&tab=attr&at=v2-probe-/.test(link.href) &&
+          link.target === "_blank" &&
+          link.rel.includes("noopener"),
       ),
     );
     await screenshotStep(page, "04-after-clusters.png");
@@ -1310,8 +1325,9 @@ test("m10-06 step 6 iteration renders every stored bundle patch file", async () 
       `(() => {
         const round = document.querySelector("[data-round-id='v2-round-1']");
         const diff = round?.querySelector(".diff");
-        const sourceLinks = round ? [...round.querySelectorAll("td.id a")] : [];
-        if (!diff || sourceLinks.length !== 3) return null;
+        const sourceLinks = round ? [...round.querySelectorAll("td.source-case a")] : [];
+        const reportLinks = round ? [...round.querySelectorAll("td.attr-report a")] : [];
+        if (!diff || sourceLinks.length !== 3 || reportLinks.length !== 3) return null;
         return {
           files: [...diff.querySelectorAll(".fhead")].map((node) => node.textContent.trim()),
           added: [...diff.querySelectorAll(".dline.add")].length,
@@ -1320,6 +1336,11 @@ test("m10-06 step 6 iteration renders every stored bundle patch file", async () 
             node.textContent.trim(),
           ),
           sourceLinks: sourceLinks.map((link) => ({
+            href: link.getAttribute("href"),
+            target: link.target,
+            rel: link.rel,
+          })),
+          reportLinks: reportLinks.map((link) => ({
             href: link.getAttribute("href"),
             target: link.target,
             rel: link.rel,
@@ -1338,14 +1359,23 @@ test("m10-06 step 6 iteration renders every stored bundle patch file", async () 
     assert.deepEqual(
       bundle.sourceLinks.map((link) => link.href).sort(),
       [
-        "/workspaces/ws-default/sessions/v2-session-1/errors?case=v2-case-1&tab=attr",
-        "/workspaces/ws-default/sessions/v2-session-1/errors?case=v2-case-3&tab=attr",
-        "/workspaces/ws-default/sessions/v2-session-3/errors?case=v2-case-4&tab=attr",
+        "/workspaces/ws-default/sessions/v2-session-1/errors?case=v2-case-1&tab=desc",
+        "/workspaces/ws-default/sessions/v2-session-1/errors?case=v2-case-3&tab=desc",
+        "/workspaces/ws-default/sessions/v2-session-3/errors?case=v2-case-4&tab=desc",
       ],
     );
     assert.ok(
       bundle.sourceLinks.every(
         (link) => link.target === "_blank" && link.rel.includes("noopener"),
+      ),
+    );
+    assert.equal(bundle.reportLinks.length, 3);
+    assert.ok(
+      bundle.reportLinks.every(
+        (link) =>
+          /&tab=attr&at=v2-probe-/.test(link.href) &&
+          link.target === "_blank" &&
+          link.rel.includes("noopener"),
       ),
     );
     await evaluate(
