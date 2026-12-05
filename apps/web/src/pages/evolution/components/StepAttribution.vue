@@ -730,7 +730,7 @@ async function cancelJob(jobId: string): Promise<void> {
                     type="button"
                     class="restore"
                     :disabled="savingReview"
-                    @click="changeInputs('restore', row.reportRevision)"
+                    @click="changeInputs('restore', row.reportRevision ?? undefined)"
                   >
                     恢复
                   </button>

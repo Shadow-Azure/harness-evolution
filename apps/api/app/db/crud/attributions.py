@@ -1085,23 +1085,33 @@ class AttributionRepository:
         }
         dialect = self._database.dialect
         if dialect == "sqlite":
+            # SQLite treats NULLs as distinct, so the case/member unique key
+            # cannot arbitrate an object-level report. Use the probe triple for
+            # member-less links and the case/member key for member links.
+            conflict = (
+                [
+                    evolution_run_candidate_probes.c.run_id,
+                    evolution_run_candidate_probes.c.bad_case_id,
+                    evolution_run_candidate_probes.c.probe_id,
+                ]
+                if member_id is None
+                else [
+                    evolution_run_candidate_probes.c.run_id,
+                    evolution_run_candidate_probes.c.bad_case_id,
+                    evolution_run_candidate_probes.c.member_id,
+                ]
+            )
+            update = {"member_id": member_id} if member_id is None else {"probe_id": probe_id}
             return (
                 sqlite_insert(evolution_run_candidate_probes)
                 .values(**values)
-                .on_conflict_do_update(
-                    index_elements=[
-                        evolution_run_candidate_probes.c.run_id,
-                        evolution_run_candidate_probes.c.bad_case_id,
-                        evolution_run_candidate_probes.c.member_id,
-                    ],
-                    set_={"probe_id": probe_id},
-                )
+                .on_conflict_do_update(index_elements=conflict, set_=update)
             )
         if dialect == "mysql":
             return (
                 mysql_insert(evolution_run_candidate_probes)
                 .values(**values)
-                .on_duplicate_key_update(probe_id=probe_id)
+                .on_duplicate_key_update(probe_id=probe_id, member_id=member_id)
             )
         raise ValueError(f"unsupported database dialect for run-report link: {dialect}")
 

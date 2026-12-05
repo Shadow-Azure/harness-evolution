@@ -1653,8 +1653,8 @@ def _round_item(
         confidence=cluster.confidence if cluster else None,
         severity=cluster.severity if cluster else None,
         cases=cases,
-        member_id=cluster.member_id if cluster else None,
-        member_name=(names.get(cluster.member_id) if cluster and cluster.member_id else None),
+        member_id=member_id,
+        member_name=names.get(member_id) if member_id else fallback_name,
         status=cast(RoundStatus, round_.status),
         candidate=(
             StepCandidate(
