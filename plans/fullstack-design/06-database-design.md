@@ -264,9 +264,10 @@ erDiagram
 | `message_offset` | `INTEGER` | NOT NULL | 该触发点之前已经出现的 assistant message 数 |
 | `kind` | `VARCHAR(16)` | NOT NULL | `skill` / `agent` / `workflow` / `knowledge` |
 | `name` | `VARCHAR(255)` | NULL | 触发对象名：skill 名 / agent 类型 / workflow 名 / 知识文档名（title → 文件名 → `document_id`） |
-| `object_version` | `VARCHAR(64)` | NULL | 触发时从事件元数据解析出的对象版本；源数据没有版本时为空。Session 关联按 §7.5 的类型+名称出现，报告与缓存按选定的 `targetRevision`。 |
+| `object_version` | `VARCHAR(64)` | NULL | 触发时从事件元数据解析出的对象版本；源数据没有版本时为空。Session 关联按 §7.5 的类型+名称出现与块匹配，报告与缓存按选定的 `targetRevision`。 |
 | `object_revision` | `VARCHAR(96)` | NULL | M9/V2：`tag:<tag>` / `digest:<sha256(body)>` / `provider:<value>` / `unknown`；skill/agent/知识库文件匹配的 digest 都是归一化 body hash，不含 source path；knowledge 事件用 `provider:` 承载 Provider 原始 revision，与文件读的 body hash 语义不同 |
 | `definition_hash` | `CHAR(64)` | NULL | M9/V2：skill/agent/知识库文件 body hash；skill/agent/knowledge 文件匹配的统一键，source path 不参与 |
+| `body_fingerprints` | `JSON` | NULL | V2：归一化 body 的逐行 61-bit 前缀指纹（16 位小写 hex 列表，即 `prefix[1..L]`）；skill 注入与 agent prompt snapshot 正文各写一项。只存匹配结构，不存正文或实参；旧行为 NULL，匹配层按旧身份交集/名称口径处理（§7.5） |
 | `file_read_hash` | `CHAR(64)` | NULL | M9：文件读取内容 hash；仅完整读取时非空 |
 | `document_id` | `VARCHAR(255)` | NULL | M9-05：知识文档稳定身份；文件读为 `doc:<sha256(根相对路径)[:32]>`，Provider 结果用其返回 id |
 | `document_revision` | `VARCHAR(96)` | NULL | M9-05/V2：`digest:<sha256(normalized_body)>`（完整文件读）/ Provider revision / `unknown`（不完整读取或未提供）；`file_read_hash` 保留原始内容 hash |
@@ -650,7 +651,7 @@ erDiagram
 
 > `repo_url` 指向**被进化对象（skill/agent）所在的 git 仓库**，不是自进化服务代码仓。一次 run 的仓库生命周期：clone 到 `repo_path` 缓存 → 复制到独立 `workspace_path` → checkout `target_version`（解析 `base_commit`）→ 建 `branch_name` → 每轮从 run 分支拉 `candidate_ref`、应用 `patch`、commit、push → 外部评测 → 接纳后 fast-forward run 分支、拒绝删除 candidate ref。仓库记录代码/分支/commit，`evolution_rounds` / `evolution_run_events` 记录过程与评测/接纳结果；后端只做 git 操作，不执行仓库里的脚本，评测由外部 gateway 完成。
 > `repo_url`、`sub_dir`、`push_repo_url` 都是创建 run 时或 prepare 时的快照；`push_repo_url` 由 provider 从 `repo_url` 自动派生，eval 复用，保证 push 与 eval 同一个可 fetch 的仓。target 不新增 push/eval 字段；凭据只来自部署级 env，不落库。`validation_project_id` / `test_project_id` 采用同一快照语义。
-> 多成员 run 在 `evolution_run_targets` 按 `seq` 保存每个成员（`object_type/object_name/target_version/target_revision/sub_dir/match_by_name/base_commit`）；`match_by_name` 冻结创建时的成员开关，历史 run 默认 false，配置后改不回写历史快照。
+> 多成员 run 在 `evolution_run_targets` 按 `seq` 保存每个成员（`object_type/object_name/target_version/target_revision/sub_dir/match_by_name/base_commit/blocks/has_separator`）；`match_by_name` 冻结创建时的成员开关，`blocks`（可空 JSON，`{lineCount,fingerprint}[]`）与 `has_separator` 冻结创建时按 `HE_TEMPLATE_SEPARATOR` 从归一化正文切出的有序块列表。历史 run 快照没有块结构（`blocks=NULL`、`has_separator=false`），视为未 flagged；配置与模板变更都不回写历史快照。
 
 ### 5.3 `probe_clusters` —— 本次 run 的聚类结果
 
@@ -957,7 +958,10 @@ V2 原位演进五张既有表、新增四张表，判断标准是**粒度（gra
 | 共享 root 的 `total` | 按空间投影计数：同一 root 被两个空间上报时，每个空间的 `total` 各算一次；V1 的可见空间并集用 `IN` 半连接按根去重，只算一次 |
 | 共享 root 的 `pendingSessions` | 同样按空间各算一次：每个空间都需要自己的轨迹补齐；V1 在可见空间并集内按 root `COUNT(DISTINCT)`，同一根只算一次 |
 | 时间桶 | 按 `bad_cases.created_at`（上报时间）分桶，`day` / `week`（ISO 周一）/ `month`，边界 Asia/Shanghai；空桶由服务端补零 |
-| 对象出现与进入点 | Session 内该对象最早的 `agent_events`：`object_type=skill → kind=skill`，`object_type=agent → kind=agent`，`object_type=knowledge → kind=knowledge`，且 `name == target_name`；不要求事件版本/revision 命中目标。缺少调用事件时，Agent 节点的类型（缺失时用名称）或 Skill 名也可作为出现证据。事件观测到的 `object_version/object_revision/definition_hash/document_revision` 原样保留为证据；绑定的 `targetRevision` 只用于读取原文、写报告和确定缓存范围。名称匹配开关开启时，agent 的关联与总览版本行以名称出现为准，事件版本仍保留为证据，报告与缓存范围不变。 |
+| 对象出现与进入点 | Session 内该对象最早的 `agent_events`：`object_type=skill → kind=skill`，`object_type=agent → kind=agent`，`object_type=knowledge → kind=knowledge`，且 `name == target_name`；不要求事件版本/revision 命中目标（skill/agent 有块结构时仍须通过下行的块匹配）。缺少调用事件时，Agent 节点的类型（缺失时用名称）或 Skill 名也可作为出现证据。事件观测到的 `object_version/object_revision/definition_hash/document_revision` 原样保留为证据；绑定的 `targetRevision` 只用于读取原文、写报告和确定缓存范围。名称匹配开关开启时，agent 的关联与总览版本行以名称出现为准，事件版本仍保留为证据，报告与缓存范围不变。 |
+| 对象关联身份与块匹配 | skill/agent 事件的内容身份仍是 `definition_hash = sha256(normalize_definition_body(body))`；轨迹侧另存 `body_fingerprints`（逐行 61-bit 前缀指纹）。目标侧按 `HE_TEMPLATE_SEPARATOR`（默认 `$ARGUMENTS`）把归一化 body 切成有序块：含分隔符的整行不属于任何块，相邻分隔行产生的空块跳过并计入诊断，首/末行为分隔行记贴边；无分隔符正文是单块。块 `{lineCount,fingerprint}` 与 `has_separator` 在建 run 时冻结进 `evolution_run_targets`；run 运行用冻结快照，向导预览与总览用 resolver 当次解析的块。匹配为按序块匹配：块 0 锚定轨迹起点、中间块在剩余范围取最早命中、末块锚定轨迹末行，全部块命中才关联，块间未知跨不限长；单块无分隔符要求整段相等（sha256 等值短路）。knowledge、`digest:`/`tag:`/`provider:` 前缀输入与旧 run 快照没有块，继续走旧候选集合路径。 |
+| 指纹缺失的存量行 | 升级前写入的 `agent_events.body_fingerprints` 为 NULL，且无法从旧 `definition_hash` 反推；parser 升到 9 且 claude-code `replay_scope=all` 后，下一次重放把全部存量根补齐。回填前这些行只有整段 sha256 等值可命中；对齐所需块指纹缺失且正文不能与模板全等时，成员未开 `matchByName` 即不参与关联（只漏配、不错配），回填后恢复精确能力。`source_locator` 缺失或不可达的根无法回填，永久依赖显式 `matchByName` 名称兜底。已带指纹但块对齐失败的事件同样不参与关联，成员 `matchByName=true` 时才按名称接受。 |
+| 版本桶与未匹配 | 总览先加载逐事件的身份与指纹，再对每个带 ref 的版本解析模板块：对齐成功的事件记为该模板的 `digest:` 桶，未对齐者保留实例 digest。版本行 `occurrences` 是落入该版本桶的事件数，`template` 标记模板桶；flagged 成员（至少一个模板块含分隔符）额外返回 `target.separator` 与 `stats.unmatchedVersions`（未对齐的非模板实例 digest 版本数，含带 ref 的实例行）。版本筛选仍返回全量版本，未匹配实例不单独成行，由前端并入单一计数。 |
 | Session 关联口径 | 上报根按窗口 `bad_cases` 去重：`reported = associated + versionUnresolved + skipped + pending`。`pending` 是没有 `session_families` 行的根；`versionUnresolved` 是历史兼容字段，新计算恒为 0；`skipped` 是已有轨迹但没有出现所选类型和名称的根；只有 `associated` 进列表。`objectTriggerAt` 取 `对象出现与进入点` 的时间，缺失时回退 Session `startedAt` |
 | bad case 触发点 | §7.4 锚点事件。`anchorKind=post_process` 时 `eventIndex=INT_MAX`、`triggeredAt=created_at`；`anchorKind=unknown`（上报 agent 本身无法解析）时触发点缺失，不猜测、不降级到主 agent。其他锚点保持事件坐标 |
 | 触发点比较 | 非 `post_process`：双方 `triggered_at` 非空 → 按时间严格大于，否则按 `(agents.tree_index, agent_events.event_index)` 字典序；`post_process` 直接判为「对象之后」，不比较 `created_at`（仅审计/显示），坐标兜底 INT_MAX；`unknown` 或坐标不全 → `order_state=unknown`（不满足「之后」） |
@@ -1039,6 +1043,7 @@ V2 原位演进五张既有表、新增四张表，判断标准是**粒度（gra
 - `0021` 落地归因引擎需要的 run 快照列与 revision 宽度：补 `evolution_runs.potential_policy / cache_enabled / attribution_engine`（旧 run 取 `NULL / false / legacy-probe-import`），并把 `probe_reports.object_version` 从 64 扩到 96，使 `digest:<sha256>` 的 71 字符 identity 可直接落库；两步都按存在性守卫，可重复执行。
 - `0023a–0031` 是对象绑定归因的主线增量：`0023a` 建 Skill revision/绑定/run 快照，`0024a` 建影子评测与质量决策，`0025a` 补任务取消/重试租约，`0026a` 对齐 `bad_cases.trigger_line` 的兼容 revision，`0027` 建空间 Skill 包与默认绑定，`0028/0028a` 对齐 target revision 并补 V2 报告/执行清单字段，`0029` 补对象绑定、可恢复分析意图与报告溯源，`0030` 保存绑定批次的终态错误，`0031` 把旧分支 stamp 收敛到生产 schema。每个 revision 都按存在性判定，允许旧库从任一已发布 stamp 重入。
 - `0045` 为 `evolution_run_candidates` 增加可空 `attribution_failure` JSON，记录成员级归因的 per-case 失败标注（§5.9）；双方言按存在性守卫加列，不回填历史行，downgrade 只删列。
+- `0046`（`0046_body_fingerprints.py`，revises `0045`）为 `agent_events` 增加可空 JSON `body_fingerprints`（逐行 61-bit 前缀指纹的 16 位 hex 列表），为 `evolution_run_targets` 增加可空 JSON `blocks`（`{lineCount,fingerprint}[]`）与非空 `has_separator`（默认 false）；双方言按存在性守卫加列，不回填历史行，downgrade 只删列。parser 版本同批升到 9，claude-code 声明 `replay_scope=all`，升级时全部存量根不写 `version_waived`、由重放补齐指纹（按 workspace 分批；`POST /api/acquisition/replay` 的 `workspaceId`/`rootIds` 只处理指定根）。
 
 - **幂等**：可重复执行（`WHERE NOT EXISTS` + 回填只看 NULL），SQLite 测试库与 MySQL 生产库都能二次跑。
 - **回滚**：删除新增列和外键，恢复 `bad_case_analysis` 的 `UNIQUE(bad_case_id)`。降级**有损**：一 case 多归因时只保留 `updated_at` 最新的一行，其余关联直接删除且不生成导出文件；`attribute_type` 的 NULL 会折成 `nonissue`。实际生产回滚以「回退应用版本 + 保留新结构」为主。

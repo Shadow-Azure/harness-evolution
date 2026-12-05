@@ -11,12 +11,15 @@ depends:
   - bugfix-73
   - bugfix-84
 priority: P2
-status: ready
+status: in-progress
 scope:
   - .agents/**
   - apps/api/alembic/**
+  - apps/api/app/api/**
   - apps/api/app/config.py
   - apps/api/app/db/**
+  - apps/api/app/main.py
+  - apps/api/pyproject.toml
   - apps/api/app/service/acquisition/**
   - apps/api/app/service/evolution/**
   - apps/api/app/service/overview/**
@@ -30,7 +33,9 @@ scope:
   - plans/**
   - tests/e2e/**
   - .env.example
-adr: []
+  - scripts/**
+adr:
+  - ../../notes/implemented/architecture/2026-12-05-unified-prefix-fingerprint-matching.md
 github:
   number: 820
   url: https://github.com/Shadow-Azure/harness-evolution/issues/820

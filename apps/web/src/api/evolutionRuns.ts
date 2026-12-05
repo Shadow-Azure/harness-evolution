@@ -13,11 +13,13 @@ import type {
   EvolutionRunPage,
   PotentialPreviewRequest,
   PotentialPreviewResult,
+  PreviewCondition,
   ProbeQueryRequest,
   ProbeQueryResult,
   RunAccepted,
   SessionPreviewResult,
   SessionsPreviewRequest,
+  TargetHintResult,
 } from "@harness/contracts";
 
 import { request } from "./http";
@@ -235,6 +237,22 @@ export function previewAttribution(
 ): Promise<AttributionPreviewResult> {
   return request<AttributionPreviewResult>(
     workspaceEvolutionPath(workspaceId, "/preview/attribution"),
+    { method: "POST", body: JSON.stringify(body) },
+  );
+}
+
+/**
+ * Read the template separator hint of the selected target version.
+ * @param workspaceId Route workspace identifier.
+ * @param body Step 1 condition with the selected target and version.
+ * @returns Per-member separator diagnostics; nothing is written.
+ */
+export function previewTargetHint(
+  workspaceId: string,
+  body: PreviewCondition,
+): Promise<TargetHintResult> {
+  return request<TargetHintResult>(
+    workspaceEvolutionPath(workspaceId, "/preview/target-hint"),
     { method: "POST", body: JSON.stringify(body) },
   );
 }

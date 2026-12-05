@@ -22,7 +22,7 @@ const initialPassword = "issue-700-initial-password";
 const replacementPassword = "issue-700-replacement-password";
 const secret = "issue-700-bounded-replay-signing-secret";
 const workspaceBase = "/workspaces/ws-default";
-const parserVersion = 8;
+const parserVersion = 9;
 let api;
 let web;
 let dataDir;
@@ -222,7 +222,7 @@ test("issue 700 marks an old-parser Session and reports waived rows", async () =
       })()`,
       "old parser version marker",
     );
-    assert.equal(marker, "派生口径 v7");
+    assert.equal(marker, `派生口径 v${parserVersion - 1}`);
 
     const popover = await waitForDocument(
       page.session,

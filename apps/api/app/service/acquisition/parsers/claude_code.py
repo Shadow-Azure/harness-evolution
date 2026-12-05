@@ -7,7 +7,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Literal
+from typing import ClassVar, Literal
 
 from app.service.acquisition.knowledge import knowledge_adapter_for
 from app.service.acquisition.parsers._claude_meta import unknown_metadata_fields
@@ -27,7 +27,7 @@ from app.service.acquisition.parsers.base import (
     _timestamp,
 )
 from app.service.acquisition.parsers.factory import TraceParserFactory
-from app.utils.definition import definition_hash, normalize_definition_body
+from app.utils.definition import body_fingerprints, definition_hash, normalize_definition_body
 from app.utils.knowledge_paths import (
     MAX_DOCUMENT_PATH_LENGTH,
     canonical_knowledge_path,
@@ -251,7 +251,9 @@ def _definition_body(record: dict[str, object], record_type: object) -> str | No
     return None
 
 
-def _skill_injection(record: dict[str, object]) -> tuple[str, str | None, str | None] | None:
+def _skill_injection(
+    record: dict[str, object],
+) -> tuple[str, str | None, str | None, tuple[str, ...] | None] | None:
     """Read one Skill body injection keyed by its Skill tool-use identity."""
     if record.get("isMeta") is not True:
         return None
@@ -271,7 +273,7 @@ def _skill_injection(record: dict[str, object]) -> tuple[str, str | None, str | 
             path = path.strip().strip("`\"'")
             body = text[match.end() :]
     body_hash = definition_hash(body)
-    return tool_use_id, path, body_hash
+    return tool_use_id, path, body_hash, body_fingerprints(body)
 
 
 def _task_counts(record: dict[str, object]) -> tuple[int, int] | None:
@@ -422,7 +424,10 @@ class ClaudeCodeTraceParser(BaseTraceParser):
     """Interpret Claude Code JSONL records and closed subagent metadata."""
 
     runtime_key = "claude-code"
-    parser_version = 8
+    parser_version = 9
+    # v9 backfills ``agent_events.body_fingerprints`` for every stale root, so
+    # the bump waives nothing: every root is replayed to carry its fingerprints.
+    replay_scope: ClassVar[Literal["recent", "all", "none"]] = "all"
 
     @classmethod
     def can_parse(cls, payloads: Sequence[TracePayload]) -> bool:
@@ -499,7 +504,7 @@ class ClaudeCodeTraceParser(BaseTraceParser):
 
         injection = _skill_injection(record) if record_type == "user" else None
         if injection is not None:
-            skill_tool_use_id, skill_path, skill_hash = injection
+            skill_tool_use_id, skill_path, skill_hash, skill_fingerprints = injection
             skill_name = ctx.tool_inputs.get(skill_tool_use_id, (None, {}))[1].get("skill")
             ctx.add_evidence(
                 TraceEvidence(
@@ -508,6 +513,7 @@ class ClaudeCodeTraceParser(BaseTraceParser):
                     source_path=skill_path,
                     content_hash=skill_hash,
                     name=_string(skill_name),
+                    body_fingerprints=skill_fingerprints,
                 ),
             )
 
@@ -739,13 +745,15 @@ class ClaudeCodeTraceParser(BaseTraceParser):
         digest = definition_hash(body)
         if digest is None:
             return
-        ctx.set_agent_definition(content_hash=digest, source=source)
+        fingerprints = body_fingerprints(body)
+        ctx.set_agent_definition(content_hash=digest, source=source, body_fingerprints=fingerprints)
         ctx.add_evidence(
             TraceEvidence(
                 kind="agent_definition",
                 content_hash=digest,
                 source=source,
                 name=ctx.facts.agent_type,
+                body_fingerprints=fingerprints,
             ),
         )
 

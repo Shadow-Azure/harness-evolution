@@ -324,7 +324,8 @@ class TraceParserFactory:
 @TraceParserFactory.register
 class ClaudeCodeTraceParser(BaseTraceParser):
     runtime_key = "claude-code"
-    parser_version = 8
+    parser_version = 9
+    replay_scope = "all"
 
     @classmethod
     def can_parse(cls, payloads):
@@ -345,6 +346,7 @@ class ClaudeCodeTraceParser(BaseTraceParser):
 - `normalize(payload)` 保留为单 payload 兼容入口（内部仍走同一模板），`extract_evidence` 等既有调用不变；新调用方应使用 `for_trace` + `normalize_session`。
 - 子类用 `@TraceParserFactory.register` 自注册；`parsers/__init__.py` 自动 import 子模块，新增文件不需要改工厂。
 - `parser_version` 来自 parser 类；`source_records.parser_version` 只与同一 `runtime_key` 比较。升级一个 runtime 不重放另一个。
+- `replay_scope` 由 parser 类声明：`recent`（默认）按有界 frontier 豁免，`all` 不写 `version_waived`（升级时全部存量根重放），`none` 不重放。claude-code 在 v9 声明 `all`，用于一次性回填全部存量根的 `agent_events.body_fingerprints`。
 - `normalize_transcript(...)` 保留为兼容 facade；新调用方应显式走会话级入口。
 - 新增 runtime 的完整步骤：新增 `parsers/<runtime>.py`，继承 `BaseTraceParser`，声明 `runtime_key/parser_version`，实现 `can_parse` / `consume_record` / `parse_agent_meta` / `link_transcripts`，加 `@TraceParserFactory.register`，补 fixture 与 factory/replay 测试。公共 session 编排、replay、agent_tree 不出现 runtime 分支。
 
@@ -568,8 +570,8 @@ async def request_run(cond: RunCondition, mode: str = "full") -> RunAccepted:
 ```
 
 - `POST /runs` 返回 `202 {runId, jobId, status:"preparing"}`；前端立即跳详情，不等 clone。
-- 向导三个预览端点（`preview/sessions|potential|attribution`）与启动共用同一条件归一化与同一 `PotentialMatcher`；预览只读、不写候选/归因。
-- 创建期快照决定运行期行为：`engine_key`、`attribution_engine`、`eval_config`、`policy`、`cache_enabled`、`repo_url`、`sub_dir` 都落定，运行期不再读请求方或全局配置的当前值。
+- 向导预览端点（`preview/target-hint` 与 `preview/sessions|potential|attribution`）与启动共用同一条件归一化与同一 `PotentialMatcher`；预览只读、不写候选/归因。
+- 创建期快照决定运行期行为：`engine_key`、`attribution_engine`、`eval_config`、`policy`、`cache_enabled`、`repo_url`、`sub_dir`、每个成员的 `blocks`/`has_separator` 都落定，运行期不再读请求方或全局配置的当前值。
 - 仓库不可用/ref 不存在 → prepare 阶段失败；run 置 `failed`，`error_stage=clone`。
 - 工作区目录 `data/workspaces/{run_id}`，run 结束不自动删（便于复现）；清理策略见 §6。
 
@@ -1284,13 +1286,25 @@ class PotentialMatcher:
 
 判定（[06 §7.5](06-database-design.md) 的口径）：`includeSelfReport` 命中 `object_name == target.name AND bad_case_type='self'`；`includeAfterObject` 命中「bad case 触发点 > 对象进入点」；custom 取启用规则并集，`sameObjectOnly` 再按 `object_name == target.name` 过滤。`self` 与 `sameObjectOnly` 都只比较名称，不比较 `bad_cases.object_type` 或 `object_version`；同名 skill/agent 与跨版本 self 会被纳入。命中原因优先级与封闭集合 `self_report / after_object / both / policy_excluded / order_unknown` 写进候选行；`orderState` 单独表达 `comparable / unknown`。
 
-- 查询形态：一次取空间窗口内 bad case（`bad_case_type IN ('self','discovery')`）；一次取这些根的 `session_families` 元数据；一次取已归一化根的 `agent_events JOIN agents` 对象触发事件（同时 select `object_version`、`object_revision` 与 skill `definition_hash`，按 session 取最早）；一次取关联 Session 的全部 agents；一次取锚点所需的 `kind=skill|agent` 事件；一次按候选取每例最新完成报告（绑定包模式）或按批量 cache key 读既有 probe（legacy rule）；一次统计历史 `non_target`。全部按 500 个标识分块，不做 per-case 查询。
+- 查询形态：一次取空间窗口内 bad case（`bad_case_type IN ('self','discovery')`）；一次取这些根的 `session_families` 元数据；一次取已归一化根的 `agent_events JOIN agents` 对象触发事件（同时 select `object_version`、`object_revision`、skill `definition_hash` 与 `body_fingerprints`，按 session 取最早）；一次取关联 Session 的全部 agents；一次取锚点所需的 `kind=skill|agent` 事件；一次按候选取每例最新完成报告（绑定包模式）或按批量 cache key 读既有 probe（legacy rule）；一次统计历史 `non_target`。全部按 500 个标识分块，不做 per-case 查询。
 - 对象总览复用同一 target resolver，但读页面不得被单个不可达/私有/慢仓库阻塞：各 version 解析并发执行并设置短有界超时；失败版本内部跳过、`byVersion` 计 0，不新增 DTO/UI 字段，回退 tag 不允许。
 - 触发点身份：skill/agent/knowledge 的 `targetRevision` 都是归一化 body hash。skill/agent 的裸 git tag 由 target 内容解析器读取 `repoUrl/subDir/SKILL.md` 或 `repoUrl/subDir/AGENT.md`，按与 parser 相同的 `normalize_definition_body` 计算 `digest:<sha256>`；knowledge 由文档内容归一化或 `defaultRef` digest 给出；已带 `digest:` 原样使用。tag 保留为 `targetVersion`（显示/代码基线），`targetRevision` 写 body hash；内容读取失败返回 `TARGET_CONTENT_UNRESOLVED`，不回退到 `tag:`。`targetRevision` 只用于选定原文、写报告和确定缓存范围，不参与 Session 关联。对象进入点 = 该 Session 内 `kind` 映射 `object_type`（skill/agent/knowledge）且 `name == target_name` 的最早 `agent_events`，不要求事件版本或 revision 命中；缺少调用事件时使用 Agent 节点或 Skill 名作为出现证据。取最早时与比较同口径：双方都有 `triggered_at` 才比时间，否则按 `(tree_index, event_index)`。bad case 触发点 = [06 §7.4](06-database-design.md) 的锚点事件；`anchorKind=post_process` 时 `eventIndex=INT_MAX`、`triggeredAt=bad_case.created_at`（审计/显示），候选记录 `case_anchor_kind=post_process`，比较时直接视为「对象之后」，不依赖 created_at 与对象进入点的时间先后；`anchorKind=unknown`（上报 agent 无法解析）保持 unknown。比较规则见 [06 §7.5](06-database-design.md)；`unknown` 不满足「之后」。
 - target 内容解析：skill/agent 目标按 `(repoUrl, subDir, tag)` 读取 `SKILL.md`/`AGENT.md`/`agent.md`；knowledge 目标按文档 revision 读取文档内容。skill/agent 文件必须先剥掉 YAML frontmatter（`definition_file_hash`），再复用 parser 的 `normalize_definition_body`；knowledge 文件读仍对全文归一化。优先复用 git 缓存做只读 `git show`，或使用受控的只读内容接口；按 `(repoUrl, subDir, ref)` 缓存并设置超时。失败返回 `TARGET_CONTENT_UNRESOLVED`，不回退到 `tag:`。golden fixture（public `superpowers` main `SKILL.md`）证明 resolver 与 parser 都得到 `digest:8e54…`。v6.4.1 整文件 `9080…`、去 frontmatter 后 `580c…`，与 trace 不一致，不能作为 target 版本；target 必须使用 main。当前 target 配置是无凭据公开仓库，私有仓库内容读取不在本轮。knowledge 的 `KnowledgeContentSource` 是注入缝：生产未绑定文档 Provider 时，裸 revision（非 `digest:`/`provider:`）只能返回 `TARGET_CONTENT_UNRESOLVED`；`digest:`/`provider:` 可直接启动，不静默回退。
-- 关联口径：整棵 Session 树中存在所选类型与名称的事件即关联。归因上下文保留每次出现的实测版本；目标版本用于选定原文和缓存。兼容字段 `versionUnresolved` 在新批次为零。`MatchCondition.targets` 始终携带每个成员的 `MatchTarget` 与 `match_by_name`：该成员开关为 true 时只忽略它的 `observed_revisions` 过滤，关闭时保留 body hash 过滤；knowledge 与报告缓存范围不变。
+- 关联口径：整棵 Session 树中该类型与名称的事件还要通过成员身份过滤。`MatchCondition.targets` 为每个成员携带 `MatchTarget`（`target_revision`、`blocks`、`has_separator`、`match_by_name`）：`match_by_name=true` 直接按名称接受该成员事件；有块结构的成员先做 sha256 等值短路，否则按事件的 `body_fingerprints` 做有序块匹配（见 §5.12.1）；knowledge、`digest:`/`tag:`/`provider:` 前缀输入与旧 run 快照没有块，继续按 `observed_revisions` 交集过滤。归因上下文保留每次出现的实测版本；目标版本用于选定原文、报告和缓存。兼容字段 `versionUnresolved` 在新批次为零；报告与缓存范围不变。
 - Session 关联输出五个互不重叠的计数（`reported = associated + versionUnresolved + skipped + pending`）；`pending` 是没有归一化轨迹的根。`badCases` 是关联 Session 内的候选数，`potential` 是纳入数；`byReason` 五键零填充，排除行只进 summary。第 2 步只做关联、不再计算 `potentialCount`。
 - policy 校验：default 携带任一开关、custom 缺任一开关、custom 同时关闭两条规则 → `422 POLICY_INVALID`。policy 语义版本固定 `v1`。绑定包模式的归因预览按最新完成报告读取，不使用 `cache_key`；legacy rule 模式才保留 `rule-v1` 的缓存键计算。
+
+### 5.12.1 前缀指纹与有序块匹配（SKILL/AGENT，V2）
+
+> 目标模板含 `$ARGUMENTS` 等占位符时，运行时注入正文已把占位符替换为不定长实参，两侧归一化 body 的 sha256 恒不相等；指纹只承担匹配结构，内容身份仍是 `definition_hash`——模板 digest、报告、registry 与缓存键都不变。
+
+- 两侧归一化一致：目标侧先 `strip_definition_frontmatter` 再 `normalize_definition_body`，轨迹侧对注入正文直接 `normalize_definition_body`，同一文本得到同一行序列。`body_fingerprints(text)` 对 `body.split("\n")` 的每一行（含行尾 `\n`，末行也补）求 61-bit 行指纹，再按 `prefix[i+1] = (prefix[i]·1000003 + line_fp[i]) mod (2^61−1)` 做多项式前缀和，落库为 `prefix[1..L]` 的 16 位小写 hex。任意行区间 `[i,j)` 的指纹为 `(prefix[j] − prefix[i]·1000003^(j−i)) mod M`，O(1)；行指纹与区间指纹共用 `app/utils/definition.py`，trace 与 target 不各写一套。
+- 目标侧分块：`TargetContentResolver` 读取 `SKILL.md` / `AGENT.md` 后调用 `split_template(body, separator)`，`separator` 来自 `HE_TEMPLATE_SEPARATOR`（默认 `$ARGUMENTS`，长度 1..64）。逐行判断「行内含分隔符」即分割行；分割行不属于任何块，首/末行为分割行记 `separator_edge`，相邻分割行产生的空块跳过并计 `empty_blocks`。无分隔符正文形成单块。`ResolvedTargetVersion` 携带 `blocks`、`has_separator`、`separator_edge`、`empty_blocks`；knowledge 与 `digest:`/`tag:`/`provider:` 前缀输入不读正文，`blocks=None`。
+- 冻结与复用：`launch.py` 建 run 时把每个成员的 `blocks`（`{lineCount,fingerprint}[]`，不含正文与总行数）与 `has_separator` 写进 `evolution_run_targets`；`prepare.py` 从 `run.targets` 还原 `MatchTarget.blocks`，运行期不再读模板文件，后续改模板不影响已启动成员。旧 run 快照没有块结构（`blocks=NULL`、`has_separator=false`），不追溯。
+- 匹配单点：`PotentialMatcher.associated_sessions_from` 对每个事件调用 `_event_matches`。`match_by_name=true` 直接接受该成员的同名事件；否则若 `MatchTarget.blocks` 非空：事件 `definition_hash` 等于 `targetRevision` 时短路命中（正文必然相同），否则用 `parse_fingerprints(event.body_fingerprints)` + `match_blocks` 做有序块匹配。`match_blocks` 的规则：块 0 等于轨迹 `[0, c₀)`；中间第 k 块在 `[cursor, total−剩余行数]` 内枚举并取最早命中，`cursor = i + cₖ`；末块唯一候选 `total−cₙ` 并锚定轨迹末行；全部块命中才返回 true，块间未知跨不限长。单块无分隔符（`whole_body`）要求 `total == c₀` 且整段相等；单块含分隔符时允许锚头或锚尾，用于兜住贴边模板。
+- 退化语义（只漏配、不错配）：`match_by_name=true` 始终按名称接受；matcher 中 `blocks` 为空（knowledge、前缀输入、旧快照，或正文所有行都是分割行）时走旧 `observed_revisions` 交集路径；有块结构的成员里，事件有指纹但块对齐失败、或 `body_fingerprints=NULL`（存量未回填）且整段 sha256 不等时，均不参与关联、不自动回退名称，启动/预览与总览一致。总览对空块模板无法对齐，事件保留为未匹配（`definition_hash` 等值仍短路命中）。贴边与空块只作为诊断进入向导提示；多块的模板若首/末行是分割行，块 0 无法锚头（或末块无法锚尾）即按对齐失败处理，需显式开启成员名称匹配。
+- 总览归桶：`service/overview/targets.py` 先加载逐事件的身份与指纹（`list_object_version_events`，不 distinct），对每个带 ref 的版本解析模板块（受 deadline 约束，读不到内容则没有块、事件保持未对齐），再用 `_align_events` 把对齐成功的事件记为模板 digest、失败保留实例 digest；`_with_version_stats` 在版本标签上计 `occurrences` 与 `template`，`TargetAnalysis.unmatched_versions` 统计所有未对齐的实例 digest 版本数（含带 ref 的实例行）。名称匹配成员仍走单行版本快照，不参与模板对齐。
+- 向导提示：`PotentialPreviewService.target_hint()` 复用 `_resolve_condition` 的条件归一化与 `target_hint()` 投影，返回每成员 `resolved/hasSeparator/edgeSeparator/emptyBlocks/matchByName`；`suggestNameMatch` 在「有分隔符、贴边或空块、且未开名称匹配」时为 true，只是建议，不修改成员开关，也不写任何数据（端点见 §5.14）。
 
 ### 5.13 归因生成与缓存（`service/evolution/attribution.py`）
 
@@ -1339,12 +1353,13 @@ class AttributionRunner:
 
 | 端点 | 服务实现 | 说明 |
 |---|---|---|
+| `preview/target-hint` | `PotentialPreviewService.target_hint` + `target_hint()` 投影 | 第 1 步**只读**分隔符提示：返回 `{separator,members:[{objectType,objectName,resolved,hasSeparator,edgeSeparator,emptyBlocks,matchByName}],suggestNameMatch}`；`suggestNameMatch` 仅为建议，不修改成员开关、不写任何数据 |
 | `preview/sessions` | `matcher.associated_sessions` + 分页（4/页） | 只列出现所选类型和名称的 Session；`reported/associated/skipped/versionUnresolved/pending` 互不重叠，`versionUnresolved` 新批次恒 0；只做关联，不算 potential |
 | `preview/potential` | `matcher.potential_cases` + 分页（5/页） | `items` 只含纳入行，`total=potential`；`byReason` 含被排除行；0 → `NO_POTENTIAL_MATCHED` |
 | `preview/attribution` | 绑定包模式：`bad_case_analysis JOIN probe_reports` 取每例最新完成报告；legacy rule 模式：`probe_reports.cache_key IN (...)` | **不执行归因**：绑定包模式返回 `reused`、`fresh`、`bySkill`、`missing`；`cacheEnabled=false` 时 `reused=0`、`fresh=potential`，缓存开启且零报告时启动返回 `409 NO_POTENTIAL_MATCHED`；legacy rule 保留 `fresh=potential-reused`。不接收 `engineKey` 或分页 |
 
 - 预览与启动共用同一条件归一化（target 空间内 enabled、版本缺省 `defaultRef`、窗口合法、policy 合法）；启动再判 `NO_ASSOCIATED_SESSIONS`/`NO_POTENTIAL_MATCHED`。
-- 三条端点最低 `viewer`；无关联 Session → `409 NO_ASSOCIATED_SESSIONS`（三段都触发），`details.summary` 带 `reported/associated/skipped/versionUnresolved/pending`；有关联但 `potential=0` → `409 NO_POTENTIAL_MATCHED`（潜在段与归因段）。
+- 预览端点最低 `viewer`；`preview/target-hint` 与三步预览共用条件归一化，只读。无关联 Session → `409 NO_ASSOCIATED_SESSIONS`（三段都触发），`details.summary` 带 `reported/associated/skipped/versionUnresolved/pending`；有关联但 `potential=0` → `409 NO_POTENTIAL_MATCHED`（潜在段与归因段）。
 - 窗口按 `bad_cases.created_at` 的 Asia/Shanghai 日边界；无 `from/to` 默认最近 90 天，`from > to` 或超过 366 天 → `422 WINDOW_INVALID`。
 - 预览只读，与缓存启动使用相同的最新报告查询，结果包含按 Skill 汇总的报告数量及缺失数量。
 - target 版本缺省 `defaultRef`，最长 96；knowledge target 的 `defaultRef` 接受 revision 形式，创建/更新跳过 git `ls-remote`、`versions` 返回空列表；catalog 与 target 表单暂不展示 knowledge（仅 API 配置，选择器与 run 接线归 m10-04）。

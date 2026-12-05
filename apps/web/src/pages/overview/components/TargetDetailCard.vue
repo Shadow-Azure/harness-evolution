@@ -82,6 +82,31 @@ const activeMembers = computed(() => activeTarget.value?.members ?? []);
 const activeMemberCount = computed(() =>
   activeMembers.value.length > 1 ? activeMembers.value.length : 0,
 );
+const separator = computed(() => props.detail?.target.separator ?? null);
+const isFlagged = computed(() => separator.value !== null);
+const unmatchedVersions = computed(() => props.detail?.stats.unmatchedVersions ?? 0);
+const templateVersionCount = computed(
+  () =>
+    (props.detail?.target.versionOptions ?? activeTarget.value?.versionOptions ?? []).filter(
+      (option) => option.template,
+    ).length,
+);
+const visibleVersionRows = computed(() => {
+  const rows = props.detail?.byVersion ?? [];
+  return isFlagged.value ? rows.filter((row) => row.template) : rows;
+});
+const coveredVersions = computed(() =>
+  isFlagged.value ? templateVersionCount.value : (props.detail?.stats.versions ?? 0),
+);
+const footnoteText = computed(() => {
+  if (!isFlagged.value) {
+    return `共 ${versionOptions.value.length} 个版本 · ${scopeText.value}`;
+  }
+  const unmatched = unmatchedVersions.value
+    ? ` · 未匹配 ${unmatchedVersions.value} 个实例指纹（未通过指纹对齐，不计入版本分布）`
+    : "";
+  return `已匹配 ${templateVersionCount.value} 个版本${unmatched} · ${scopeText.value}`;
+});
 
 function versionRef(version: string): string {
   return versionMeta.value.get(version)?.ref ?? version;
@@ -133,7 +158,7 @@ const canExpand = computed(
     versionOptions.value.length > (props.detail?.stats.versions ?? 0),
 );
 const maxVersionPotential = computed(() =>
-  Math.max(1, ...(props.detail?.byVersion.map((row) => row.potential) ?? [1])),
+  Math.max(1, ...visibleVersionRows.value.map((row) => row.potential)),
 );
 const maxSourceTotal = computed(() =>
   Math.max(1, ...(props.detail?.bySource.map((row) => row.total) ?? [1])),
@@ -224,6 +249,12 @@ function versionChanged(version: string, event: Event): void {
               {{ item.objectName }} · {{ item.objectType }}<template v-if="(item.members?.length ?? 0) > 1"> · {{ item.members?.length }} 个对象</template>
             </option>
           </select>
+          <span
+            v-if="separator"
+            class="td-sep-badge"
+            data-testid="ov-target-detail-separator"
+            title="该对象 body 含已配置分隔符，启用前缀指纹关联（未知跨不限长）"
+          >分隔符 {{ separator }}</span>
         </label>
 
         <span class="sep" />
@@ -361,8 +392,13 @@ function versionChanged(version: string, event: Event): void {
             <span>去重后 bad case</span>
           </div>
           <div class="cell">
-            <b data-testid="ov-target-detail-versions-count">{{ detail?.stats.versions ?? 0 }}</b>
+            <b data-testid="ov-target-detail-versions-count">{{ coveredVersions }}</b>
             <span>覆盖版本</span>
+            <span
+              v-if="isFlagged && unmatchedVersions"
+              class="cell-sub"
+              data-testid="ov-target-detail-unmatched-count"
+            >未匹配 {{ unmatchedVersions }}</span>
           </div>
         </div>
 
@@ -379,17 +415,17 @@ function versionChanged(version: string, event: Event): void {
               </div>
             </div>
             <p
-              v-if="(detail?.byVersion.length ?? 0) === 0"
+              v-if="visibleVersionRows.length === 0 && !(isFlagged && unmatchedVersions)"
               class="waiting"
             >
               当前条件下没有关联 Session 或潜在 bad case
             </p>
             <div
-              v-for="row in detail?.byVersion ?? []"
+              v-for="row in visibleVersionRows"
               :key="row.version"
-              class="row"
+              class="row version-row"
               data-testid="ov-target-detail-version-row"
-              :title="`${row.ref ?? row.version}${row.commit ? ' ' + row.commit : ''} · 潜在 ${row.potential} · 是 ${row.attributed} / 非 ${row.nonTarget} / 未 ${row.unanalyzed}`"
+              :title="`${row.ref ?? row.version} · 出现 ${row.occurrences ?? 1} 次 · 潜在 bad case ${row.potential}`"
             >
               <span
                 class="name mono"
@@ -397,9 +433,16 @@ function versionChanged(version: string, event: Event): void {
               >
                 <span>{{ row.ref ?? row.version }}</span>
                 <span
-                  v-if="row.commit"
-                  class="commit"
-                >{{ row.commit }}</span>
+                  v-if="(row.occurrences ?? 0) > 1"
+                  class="td-occ"
+                  data-testid="ov-target-detail-version-occ"
+                >×{{ row.occurrences }}</span>
+                <span
+                  v-if="row.template"
+                  class="td-sep-badge"
+                  data-testid="ov-target-detail-version-template"
+                  title="前缀指纹对齐成功的事件归一于此版本（指纹仅内部比对，不展示）"
+                >模板</span>
               </span>
               <span class="bar">
                 <span
@@ -423,6 +466,16 @@ function versionChanged(version: string, event: Event): void {
               <span class="num">
                 <b>{{ row.potential }}</b> · 是 {{ row.attributed }} / 非 {{ row.nonTarget }} / 未 {{ row.unanalyzed }}
               </span>
+            </div>
+            <div
+              v-if="isFlagged && unmatchedVersions"
+              class="row td-unmatched"
+              data-testid="ov-target-detail-unmatched"
+              :title="`${unmatchedVersions} 个实例指纹未通过指纹对齐`"
+            >
+              <span class="name mono">未匹配 {{ unmatchedVersions }} 个版本</span>
+              <span class="bar" />
+              <span class="num faint">实例指纹 · 未对齐</span>
             </div>
           </section>
 
@@ -458,7 +511,7 @@ function versionChanged(version: string, event: Event): void {
         </div>
 
         <div class="footnote">
-          共 {{ versionOptions.length }} 个版本 · {{ scopeText }}
+          {{ footnoteText }}
           <button
             v-if="canExpand"
             type="button"
@@ -693,6 +746,32 @@ select.inp {
   color: var(--text-faint);
 }
 
+.td-sep-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+  color: color-mix(in srgb, var(--red) 70%, var(--text));
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.td-occ {
+  margin-left: 4px;
+  color: color-mix(in srgb, var(--red) 70%, var(--text));
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.cell-sub {
+  display: block;
+  margin-top: 1px;
+  color: color-mix(in srgb, var(--red) 70%, var(--text));
+  font-size: 10px;
+}
+
 .no-options {
   margin: 6px 7px;
   color: var(--text-faint);
@@ -851,6 +930,26 @@ select.inp {
   gap: 10px;
   align-items: center;
   padding: 4px 0;
+}
+
+.version-row {
+  grid-template-columns: 240px minmax(0, 1fr) 130px;
+}
+
+.version-row .name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.version-row .name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.version-row .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .name {

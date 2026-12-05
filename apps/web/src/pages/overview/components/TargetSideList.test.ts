@@ -25,8 +25,20 @@ function item(index: number): TargetOverviewItemView {
     objectName: `target-${index}`,
     versions: [`v${index}`, "main"],
     versionOptions: [
-      { version: `v${index}`, ref: "release", commit: "a3f9c21" },
-      { version: "main", ref: "main", commit: "7b2e084" },
+      {
+        version: `v${index}`,
+        ref: "release",
+        commit: "a3f9c21",
+        occurrences: 1,
+        template: false,
+      },
+      {
+        version: "main",
+        ref: "main",
+        commit: "7b2e084",
+        occurrences: 1,
+        template: false,
+      },
     ],
     sessions: index,
     potential: index + 1,

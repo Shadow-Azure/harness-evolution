@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import cast
 
 from sqlalchemy import or_, select
 
@@ -25,6 +26,7 @@ from app.db.models.domain import (
     probe_reports,
 )
 from app.db.models.evolution import evolution_runs
+from app.utils.definition import parse_fingerprints
 from app.utils.time import as_shanghai
 
 _QUERY_CHUNK = 500
@@ -34,6 +36,21 @@ def _chunks(values: Sequence[str], size: int = _QUERY_CHUNK) -> Iterator[tuple[s
     """Yield stable identifier chunks so one IN predicate stays bounded."""
     for start in range(0, len(values), size):
         yield tuple(values[start : start + size])
+
+
+def _fingerprints(value: object) -> tuple[str, ...] | None:
+    """Return the stored prefix fingerprints of one event, or ``None``.
+
+    Args:
+        value: JSON-decoded ``agent_events.body_fingerprints`` column.
+
+    Returns:
+        The stored hex strings as a tuple, or ``None`` for a legacy ``NULL``
+        row or a malformed value.
+    """
+    if parse_fingerprints(value) is None:
+        return None
+    return tuple(str(item) for item in cast(Sequence[object], value))
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +71,21 @@ class ObjectVersionRecord:
 
     object_version: str | None
     object_revision: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectVersionEventRecord:
+    """One object trigger event with the identity the matcher aligns by.
+
+    Unlike :class:`ObjectVersionRecord` this is one row per event, never
+    deduplicated: the overview counts how many instances fell into each version
+    bucket, so repeated identical triggers have to stay distinguishable.
+    """
+
+    object_version: str | None
+    object_revision: str | None
+    definition_hash: str | None
+    body_fingerprints: tuple[str, ...] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +204,71 @@ class TargetOverviewRepository:
                     object_revision=(
                         str(row["object_revision"]) if row["object_revision"] is not None else None
                     ),
+                )
+                for row in rows
+            )
+        return tuple(records)
+
+    async def list_object_version_events(
+        self,
+        session_ids: Sequence[str],
+        *,
+        object_type: str,
+        object_name: str,
+    ) -> tuple[ObjectVersionEventRecord, ...]:
+        """Return every object trigger event of one kind/name with its alignment identity.
+
+        The filter matches :meth:`list_object_versions`, but rows are never
+        deduplicated: each event keeps its own ``definition_hash`` and
+        ``body_fingerprints`` so the service can align it with a template and
+        count the instances that fell into each version bucket.
+
+        Args:
+            session_ids: Root Sessions to scan.
+            object_type: One object kind (``skill``/``agent``/...).
+            object_name: One exact object name.
+
+        Returns:
+            Trigger events ordered by root, tree index, then event index.
+        """
+        if not session_ids:
+            return ()
+        records: list[ObjectVersionEventRecord] = []
+        for chunk in _chunks(tuple(dict.fromkeys(session_ids))):
+            statement = (
+                select(
+                    agent_events.c.object_version,
+                    agent_events.c.object_revision,
+                    agent_events.c.definition_hash,
+                    agent_events.c.body_fingerprints,
+                )
+                .select_from(agent_events)
+                .join(agents, agents.c.id == agent_events.c.agent_id)
+                .where(
+                    agents.c.root_session_id.in_(chunk),
+                    agent_events.c.kind == object_type,
+                    agent_events.c.name == object_name,
+                )
+                .order_by(
+                    agents.c.root_session_id,
+                    agents.c.tree_index,
+                    agent_events.c.event_index,
+                )
+            )
+            async with self._database.session() as session:
+                rows = (await session.execute(statement)).mappings().all()
+            records.extend(
+                ObjectVersionEventRecord(
+                    object_version=(
+                        str(row["object_version"]) if row["object_version"] is not None else None
+                    ),
+                    object_revision=(
+                        str(row["object_revision"]) if row["object_revision"] is not None else None
+                    ),
+                    definition_hash=(
+                        str(row["definition_hash"]) if row["definition_hash"] is not None else None
+                    ),
+                    body_fingerprints=_fingerprints(row["body_fingerprints"]),
                 )
                 for row in rows
             )

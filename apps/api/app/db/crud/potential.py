@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import and_, func, or_, select
 
@@ -25,9 +25,26 @@ from app.db.models.domain import (
     probe_reports,
     session_families,
 )
+from app.utils.definition import parse_fingerprints
 from app.utils.time import SHANGHAI, as_shanghai
 
 ObjectType = EvolutionObjectType
+
+
+def _fingerprints(value: object) -> tuple[str, ...] | None:
+    """Return the stored prefix fingerprints of one event, or ``None``.
+
+    Args:
+        value: JSON-decoded ``agent_events.body_fingerprints`` column.
+
+    Returns:
+        The stored hex strings as a tuple, or ``None`` for a legacy ``NULL``
+        row or a malformed value.
+    """
+    if parse_fingerprints(value) is None:
+        return None
+    return tuple(str(item) for item in cast(Sequence[object], value))
+
 
 _QUERY_CHUNK = 500
 
@@ -78,6 +95,7 @@ class ObjectEventRecord:
     triggered_at: datetime | None
     object_type: str | None = None
     object_name: str | None = None
+    body_fingerprints: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,6 +272,7 @@ class PotentialRepository:
                     agent_events.c.triggered_at,
                     agent_events.c.kind,
                     agent_events.c.name,
+                    agent_events.c.body_fingerprints,
                 )
                 .select_from(agent_events)
                 .join(agents, agents.c.id == agent_events.c.agent_id)
@@ -292,6 +311,7 @@ class PotentialRepository:
                     triggered_at=_time(row["triggered_at"]),
                     object_type=str(row["kind"]),
                     object_name=str(row["name"]),
+                    body_fingerprints=_fingerprints(row["body_fingerprints"]),
                 )
                 for row in rows
             )

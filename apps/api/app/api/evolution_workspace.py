@@ -40,8 +40,10 @@ from app.service.evolution.potential import (
     PotentialPreviewRequest,
     PotentialPreviewResult,
     PotentialPreviewService,
+    PreviewCondition,
     SessionPreviewResult,
     SessionsPreviewRequest,
+    TargetHintResult,
     resolve_window,
 )
 from app.service.evolution.probe_query import ProbeQueryRequest, RunAccepted
@@ -396,6 +398,28 @@ async def preview_attribution(
     """Return cache reuse counts without executing attribution."""
     del access
     return await preview_from(request).attribution(body, workspace_id=wid)
+
+
+@router.post(
+    "/preview/target-hint",
+    dependencies=[Security(BEARER_AUTH)],
+    responses={
+        **PREVIEW_RESPONSES,
+        200: {
+            "model": TargetHintResult,
+            "description": "Read-only template separator diagnostics",
+        },
+    },
+)
+async def preview_target_hint(
+    request: Request,
+    wid: WorkspaceId,
+    body: PreviewCondition,
+    access: ViewerAccess,
+) -> TargetHintResult:
+    """Return the separator hint of the selected target version; nothing is written."""
+    del access
+    return await preview_from(request).target_hint(body, workspace_id=wid)
 
 
 @router.get(

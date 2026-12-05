@@ -34,13 +34,16 @@ from app.errors import AppError, ErrorCode
 from app.service.evolution.attribution_contracts import default_execution_manifest, is_platform_rule
 from app.service.evolution.candidate_policy import CandidatePolicy, policy_version
 from app.service.evolution.target_content import (
+    DEFAULT_TEMPLATE_SEPARATOR,
     ResolvedTargetVersion,
     TargetVersionResolver,
     resolve_legacy_target_version,
     resolve_target_members,
 )
 from app.service.evolution.targets import EvolutionTargetService
+from app.service.evolution.template_blocks import event_matches_template
 from app.service.identity.schemas import IdentityModel
+from app.utils.definition import TemplateBlock, parse_fingerprints
 from app.utils.time import now_shanghai
 
 if TYPE_CHECKING:
@@ -271,6 +274,31 @@ class AttributionPreviewRequest(PreviewCondition):
     cache_enabled: bool = True
 
 
+class TargetHintMember(IdentityModel):
+    """One member's template diagnostics behind the wizard separator callout."""
+
+    object_type: ObjectType
+    object_name: str
+    resolved: bool
+    has_separator: bool
+    edge_separator: bool
+    empty_blocks: int = Field(default=0, ge=0)
+    match_by_name: bool
+
+
+class TargetHintResult(IdentityModel):
+    """Read-only separator hint for one selected target version."""
+
+    separator: str
+    members: list[TargetHintMember]
+    suggest_name_match: bool
+
+    @property
+    def flagged(self) -> bool:
+        """Return whether any member template carries the separator."""
+        return any(member.has_separator for member in self.members)
+
+
 class SessionPreviewItem(IdentityModel):
     """One associated Session row in wizard step 2."""
 
@@ -382,6 +410,8 @@ class MatchTarget:
     target_revision: str
     match_by_name: bool = False
     member_id: str | None = None
+    blocks: tuple[TemplateBlock, ...] | None = None
+    has_separator: bool = False
 
     @property
     def revision_candidates(self) -> frozenset[str]:
@@ -440,6 +470,118 @@ def _revision_candidates(version: str, revision: str) -> frozenset[str]:
             # with the digest prefix in ``object_revision``/``document_revision``.
             candidates.add(value[7:])
     return frozenset(candidates)
+
+
+def _event_matches(
+    event: ObjectEventRecord,
+    target: MatchTarget,
+    *,
+    observed_revisions: frozenset[str] | None,
+) -> bool:
+    """Decide whether one trigger event belongs to one configured member.
+
+    A name-matched member accepts every event of its name. A member whose
+    template was split into blocks aligns every fingerprinted event by ordered
+    block matching (whole-body equality short-circuits it); an event that
+    predates the fingerprint backfill cannot be aligned and is excluded unless
+    the member opts into name matching, so the upgrade only misses, never
+    mismatches. Members without blocks (knowledge, prefixed inputs, legacy
+    snapshots) keep the previous candidate-set path unchanged.
+
+    Args:
+        event: One trigger event with its persisted identities and fingerprints.
+        target: The member identity, template blocks, and name-matching switch.
+        observed_revisions: Legacy revision filter; ``None`` accepts by name.
+
+    Returns:
+        ``True`` when the event participates in the member's association.
+    """
+    if target.match_by_name:
+        return True
+    if target.blocks:
+        digest_equal = (
+            event.definition_hash is not None
+            and f"digest:{event.definition_hash}" == target.target_revision
+        )
+        if not digest_equal:
+            parsed = parse_fingerprints(event.body_fingerprints)
+            if parsed is None:
+                # No fingerprints: the row predates the backfill and cannot be
+                # aligned. Only an explicit name-match member accepts it.
+                return False
+            if not event_matches_template(
+                definition_hash=event.definition_hash,
+                body_fingerprints=(0, *parsed),
+                blocks=target.blocks,
+                target_revision=target.target_revision,
+                whole_body=not target.has_separator,
+            ):
+                return False
+        if target.has_separator:
+            # A separator-split template is the identity: two refs pointing at
+            # the same body are the same version, so do not re-apply the legacy
+            # revision scope.
+            return True
+        # A no-separator whole-body equality proves the content, not the ref;
+        # still require the event's version evidence to match this version.
+        return _event_in_version_scope(event, observed_revisions)
+    return _event_in_revisions(event, observed_revisions)
+
+
+def _event_in_version_scope(
+    event: ObjectEventRecord,
+    observed_revisions: frozenset[str] | None,
+) -> bool:
+    """Return whether a no-separator event belongs to the requested version.
+
+    The content hash proves the body, not the ref: two refs can point at the
+    same body. When the event carries version/revision evidence, that evidence
+    alone decides the version scope, so the overview cannot count the same
+    session under both refs. A hash-only event falls back to the content
+    identity.
+
+    Args:
+        event: The trigger event with its persisted identities.
+        observed_revisions: The version's candidate identities; ``None`` means
+            no scope.
+
+    Returns:
+        ``True`` when the event is inside the version scope.
+    """
+    if observed_revisions is None:
+        return True
+    identities = (event.object_version, event.object_revision, event.document_revision)
+    if any(value is not None and value in observed_revisions for value in identities):
+        return True
+    if any(value is not None for value in identities):
+        return False
+    return event.definition_hash is not None and event.definition_hash in observed_revisions
+
+
+def _event_in_revisions(
+    event: ObjectEventRecord,
+    observed_revisions: frozenset[str] | None,
+) -> bool:
+    """Return whether one event falls inside the legacy revision scope.
+
+    Args:
+        event: The trigger event with its persisted identities.
+        observed_revisions: The version's candidate identities; ``None`` means
+            no scope (launch/preview paths).
+
+    Returns:
+        ``True`` when the scope is absent or one persisted identity matches.
+    """
+    if observed_revisions is None:
+        return True
+    return not observed_revisions.isdisjoint(
+        (
+            event.object_version,
+            event.object_revision,
+            event.definition_hash,
+            event.document_revision,
+        )
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -843,29 +985,17 @@ class PotentialMatcher:
         metas = snapshot.sessions
         traced = tuple(session_id for session_id in session_ids if session_id in metas)
         objects = condition.objects
-        name_switch = {item.key for item in objects if item.match_by_name}
-        object_keys = {item.key for item in objects}
+        targets_by_key = {item.key: item for item in objects}
         events_by_session: dict[str, list[ObjectEventRecord]] = {}
         for event in snapshot.events:
             object_key = (
                 event.object_type or condition.target_type,
                 event.object_name or condition.target_name,
             )
-            if object_key not in object_keys:
+            target = targets_by_key.get(object_key)
+            if target is None:
                 continue
-            ignore_revisions = object_key in name_switch
-            if (
-                ignore_revisions
-                or observed_revisions is None
-                or not observed_revisions.isdisjoint(
-                    (
-                        event.object_version,
-                        event.object_revision,
-                        event.definition_hash,
-                        event.document_revision,
-                    )
-                )
-            ):
+            if _event_matches(event, target, observed_revisions=observed_revisions):
                 events_by_session.setdefault(event.session_id, []).append(event)
         case_counts = Counter(case.session_id for case in cases)
 
@@ -1221,6 +1351,7 @@ class PotentialPreviewService:
         local_agent: bool = False,
         reports: AttributionRepository | None = None,
         rule_skills: AttributionSkillService | None = None,
+        separator: str = DEFAULT_TEMPLATE_SEPARATOR,
     ) -> None:
         """Bind target configuration validation, the matcher, and content resolution."""
         self._targets = targets
@@ -1229,6 +1360,23 @@ class PotentialPreviewService:
         self._reports = reports
         self._rule_skills = rule_skills
         self._local_agent = local_agent
+        self._separator = separator
+
+    async def target_hint(self, body: PreviewCondition, *, workspace_id: str) -> TargetHintResult:
+        """Return the separator diagnostics of the selected target version.
+
+        Args:
+            body: Wizard condition; the version defaults to the configured ref.
+            workspace_id: Space the target must be enabled in.
+
+        Returns:
+            Per-member template diagnostics; nothing is written and no member
+            switch is changed.
+        """
+        condition, config, resolved_members = await self._resolve_condition(
+            body, workspace_id=workspace_id
+        )
+        return target_hint(condition, config, resolved_members, separator=self._separator)
 
     async def sessions(
         self,
@@ -1237,7 +1385,7 @@ class PotentialPreviewService:
         workspace_id: str,
     ) -> SessionPreviewResult:
         """Return paged associated Sessions plus the non-overlapping partition."""
-        condition, _ = await self._condition(body, workspace_id=workspace_id)
+        condition, _, _ = await self._resolve_condition(body, workspace_id=workspace_id)
         association = await self._matcher.associated_sessions(condition)
         if not association.sessions:
             raise _no_associated_sessions(association)
@@ -1274,7 +1422,7 @@ class PotentialPreviewService:
         workspace_id: str,
     ) -> PotentialPreviewResult:
         """Return paged included cases plus the closed reason distribution."""
-        condition, _ = await self._condition(body, workspace_id=workspace_id)
+        condition, _, _ = await self._resolve_condition(body, workspace_id=workspace_id)
         policy = resolve_policy(body.policy)
         association = await self._matcher.associated_sessions(condition)
         if not association.sessions:
@@ -1315,7 +1463,7 @@ class PotentialPreviewService:
         workspace_id: str,
     ) -> AttributionPreviewResult:
         """Return cache reuse counts without executing or writing attribution."""
-        condition, config = await self._condition(body, workspace_id=workspace_id)
+        condition, config, _ = await self._resolve_condition(body, workspace_id=workspace_id)
         policy = resolve_policy(body.policy)
         association = await self._matcher.associated_sessions(condition)
         if not association.sessions:
@@ -1371,6 +1519,25 @@ class PotentialPreviewService:
         workspace_id: str,
     ) -> tuple[MatchCondition, EvolutionTargetRecord]:
         """Validate the target/window and resolve the version and day bounds."""
+        condition, config, _ = await self._resolve_condition(body, workspace_id=workspace_id)
+        return condition, config
+
+    async def _resolve_condition(
+        self,
+        body: PreviewCondition,
+        *,
+        workspace_id: str,
+    ) -> tuple[MatchCondition, EvolutionTargetRecord, tuple[ResolvedTargetVersion, ...]]:
+        """Validate the target/window and resolve every member of the version.
+
+        Args:
+            body: Wizard condition with the optional version and window.
+            workspace_id: Space the target must be enabled in.
+
+        Returns:
+            The matcher condition, the enabled configuration, and every
+            member's resolved identity (blocks included).
+        """
         if body.object_id is not None:
             config = await self._targets.enabled_object_by_id(
                 body.object_id,
@@ -1405,8 +1572,11 @@ class PotentialPreviewService:
                     "maxLength": MAX_TARGET_VERSION_LENGTH,
                 },
             )
-        resolved = await resolve_target_members(self._resolver, version, config)
-        return target_match_condition(body.window_from, body.window_to, config, resolved), config
+        resolved_members = await resolve_target_members(self._resolver, version, config)
+        condition = target_match_condition(
+            body.window_from, body.window_to, config, resolved_members
+        )
+        return condition, config, resolved_members
 
 
 def target_match_condition(
@@ -1436,6 +1606,8 @@ def target_match_condition(
                 target_revision=item.target_revision,
                 match_by_name=member.match_by_name,
                 member_id=member.id or None,
+                blocks=item.blocks,
+                has_separator=item.has_separator,
             )
             for member, item in zip(members, resolved_members, strict=True)
         ),
@@ -1444,6 +1616,49 @@ def target_match_condition(
         else None,
         evolution_object_id=config.id,
     )
+
+
+def target_hint(
+    condition: MatchCondition,
+    config: EvolutionTargetRecord,
+    resolved_members: Sequence[ResolvedTargetVersion],
+    *,
+    separator: str,
+) -> TargetHintResult:
+    """Project every member's template diagnostics into the wizard hint.
+
+    Args:
+        condition: Matcher condition carrying each member's blocks and switches.
+        config: The enabled configuration the members belong to.
+        resolved_members: Resolved identity of every member, in member order.
+        separator: The configured template separator.
+
+    Returns:
+        The hint; ``suggestNameMatch`` is advisory only and never changes a
+        member switch.
+    """
+    targets = {target.key: target for target in condition.targets}
+    members = list(config.member_objects)
+    rows: list[TargetHintMember] = []
+    for index, member in enumerate(members):
+        target = targets.get((member.object_type, member.object_name))
+        resolved = resolved_members[index] if index < len(resolved_members) else None
+        rows.append(
+            TargetHintMember(
+                object_type=member.object_type,
+                object_name=member.object_name,
+                resolved=target is not None and target.blocks is not None,
+                has_separator=bool(target and target.has_separator),
+                edge_separator=bool(resolved and resolved.separator_edge),
+                empty_blocks=resolved.empty_blocks if resolved is not None else 0,
+                match_by_name=member.match_by_name,
+            )
+        )
+    suggest = any(
+        row.has_separator and (row.edge_separator or row.empty_blocks > 0) and not row.match_by_name
+        for row in rows
+    )
+    return TargetHintResult(separator=separator, members=rows, suggest_name_match=suggest)
 
 
 def _potential_item(item: PotentialCase) -> PotentialPreviewItem:

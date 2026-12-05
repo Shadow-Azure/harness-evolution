@@ -429,7 +429,9 @@ def create_app(
         runner=cast(Any, proxy_runner.run),
         refresh_interval_seconds=30.0,
     )
-    resolver = target_version_resolver or TargetContentResolver(git_content)
+    resolver = target_version_resolver or TargetContentResolver(
+        git_content, separator=resolved_settings.template_separator
+    )
     attribution_error = ai_agent_provider.skill_preflight_error()
     attribution_enabled = attribution_error is None
     evolution_targets = EvolutionTargetService(
@@ -463,6 +465,7 @@ def create_app(
         reports=attribution_repository,
         rule_skills=attribution_skills,
         local_agent=attribution_enabled,
+        separator=resolved_settings.template_separator,
     )
     probe_query_repository = ProbeQueryRepository(resolved_database)
     evolution_runs = EvolutionRunService(evolution_repository, run_event_store)
@@ -473,6 +476,7 @@ def create_app(
         potential_matcher,
         resolver,
         invalidator=overview_invalidator,
+        separator=resolved_settings.template_separator,
     )
     local_attribution = LocalAttribution(
         resolved_settings,

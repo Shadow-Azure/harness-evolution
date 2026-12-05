@@ -27,6 +27,7 @@ from app.db.crud.evolution_targets import (
 )
 from app.db.crud.overview_targets import (
     AttributionLinkRecord,
+    ObjectVersionEventRecord,
     ObjectVersionRecord,
     TargetOverviewRepository,
     TargetRunVersionRecord,
@@ -46,9 +47,11 @@ from app.service.evolution.potential import (
     resolve_policy,
 )
 from app.service.evolution.target_content import (
+    DEFAULT_TEMPLATE_SEPARATOR,
     ResolvedTargetVersion,
     TargetVersionResolver,
 )
+from app.service.evolution.template_blocks import event_matches_template
 from app.service.overview.invalidation import TargetOverviewInvalidator
 from app.service.overview.schemas import OverviewWindow
 from app.service.overview.target_schemas import (
@@ -73,6 +76,7 @@ from app.service.overview.target_schemas import (
     TargetVersionOption,
 )
 from app.service.overview.window import Window, bucket_label, bucket_start, bucket_starts
+from app.utils.definition import TemplateBlock, parse_fingerprints
 from app.utils.time import as_shanghai
 
 MAX_TARGETS = 50
@@ -178,6 +182,8 @@ class TargetVersionLabel:
     ``version`` is the digest identity that filtering and statistics use;
     ``ref`` and ``commit`` are display-only. ``aliases`` lets one version key
     accept every persisted identity form in filters and attribution links.
+    ``occurrences`` counts the trigger events that fell into this version and
+    ``template`` marks a version whose body was resolved as a template bucket.
     """
 
     version: str
@@ -185,11 +191,21 @@ class TargetVersionLabel:
     ref: str | None
     commit: str | None
     aliases: frozenset[str]
+    occurrences: int = 0
+    template: bool = False
 
     @property
     def display(self) -> str:
         """Return the primary text a reader sees for this version."""
         return self.ref or self.version
+
+
+@dataclass(frozen=True, slots=True)
+class _TemplateStructure:
+    """The frozen block list of one resolved template version."""
+
+    blocks: tuple[TemplateBlock, ...]
+    has_separator: bool
 
 
 @dataclass(slots=True)
@@ -213,6 +229,19 @@ class TargetAnalysis:
     unresolved_versions: frozenset[str] = frozenset()
     version_labels: Mapping[str, TargetVersionLabel] = field(default_factory=dict)
     members: tuple[EvolutionTargetMemberRecord, ...] = ()
+    separator: str | None = None
+    templates: frozenset[str] = frozenset()
+
+    @property
+    def unmatched_versions(self) -> int:
+        """Return the instance-digest versions that failed fingerprint alignment."""
+        if self.separator is None:
+            return 0
+        return sum(
+            1
+            for label in self.version_labels.values()
+            if label.digest is not None and not label.template
+        )
 
     @property
     def sessions(self) -> int:
@@ -386,6 +415,100 @@ def _record_identity(
         # ``definition_hash`` and legacy probe rows persist the bare hash.
         aliases.add(digest[7:])
     return key, frozenset(aliases), ref, digest
+
+
+def _align_events(
+    events: Sequence[ObjectVersionEventRecord],
+    templates: Mapping[str, _TemplateStructure],
+) -> tuple[ObjectVersionRecord, ...]:
+    """Collapse aligned instance digests into their template bucket.
+
+    Args:
+        events: Every trigger event of the member, one row per event.
+        templates: ``target_revision`` mapped to its frozen blocks.
+
+    Returns:
+        One identity record per event: an event whose content aligns with a
+        template keeps that template digest; any other event keeps its own
+        persisted identities (an unmatched instance fingerprint).
+    """
+    aligned: list[ObjectVersionRecord] = []
+    for event in events:
+        matched: str | None = None
+        if templates and (event.definition_hash is not None or event.body_fingerprints is not None):
+            parsed = parse_fingerprints(event.body_fingerprints)
+            prefix = (0, *parsed) if parsed is not None else None
+            for digest, template in templates.items():
+                if event_matches_template(
+                    definition_hash=event.definition_hash,
+                    body_fingerprints=prefix,
+                    blocks=template.blocks,
+                    target_revision=digest,
+                    whole_body=not template.has_separator,
+                ):
+                    matched = digest
+                    break
+        if matched is not None:
+            aligned.append(ObjectVersionRecord(None, matched))
+        else:
+            aligned.append(ObjectVersionRecord(event.object_version, event.object_revision))
+    return tuple(aligned)
+
+
+def _with_version_stats(
+    labels: Mapping[str, TargetVersionLabel],
+    versions: Sequence[str],
+    aligned: Sequence[ObjectVersionRecord],
+    templates: Mapping[str, _TemplateStructure],
+) -> dict[str, TargetVersionLabel]:
+    """Attach event occurrences and the template flag to every version label.
+
+    Args:
+        labels: Canonical version key to its display evidence.
+        versions: Canonical version keys in display order.
+        aligned: One identity record per aligned event.
+        templates: ``target_revision`` mapped to its frozen blocks.
+
+    Returns:
+        The same labels with ``occurrences`` counted and ``template`` set.
+    """
+    occurrences: dict[str, int] = {}
+    for record in aligned:
+        identity = _record_identity(record)
+        if identity is None:
+            continue
+        key, aliases, _ref, digest = identity
+        if digest is not None:
+            # A digest is the canonical version key: two instance digests may
+            # share the same ref without being the same version, so the ref
+            # aliases must not merge them for occurrence counting.
+            target = next(
+                (
+                    version
+                    for version in versions
+                    if version == key or labels[version].digest == digest
+                ),
+                None,
+            )
+        else:
+            target = next(
+                (
+                    version
+                    for version in versions
+                    if version == key or not labels[version].aliases.isdisjoint(aliases)
+                ),
+                None,
+            )
+        if target is not None:
+            occurrences[target] = occurrences.get(target, 0) + 1
+    return {
+        version: replace(
+            label,
+            occurrences=occurrences.get(version, 0),
+            template=(label.digest or version) in templates,
+        )
+        for version, label in labels.items()
+    }
 
 
 def _version_accumulators(
@@ -688,6 +811,7 @@ class TargetOverviewService:
         failure_ttl_seconds: float = OVERVIEW_FAILURE_TTL_SECONDS,
         invalidator: TargetOverviewInvalidator | None = None,
         analyses_ttl_seconds: float = OVERVIEW_ANALYSES_TTL_SECONDS,
+        separator: str = DEFAULT_TEMPLATE_SEPARATOR,
     ) -> None:
         """Bind target configuration, read facts, the matcher, and content resolution."""
         self._targets = targets
@@ -695,6 +819,7 @@ class TargetOverviewService:
         self._matcher = matcher
         self._resolver = resolver
         self._policy: ResolvedPolicy = resolve_policy(None)
+        self._separator = separator
         self._resolve_timeout = resolve_timeout_seconds
         self._failure_ttl = failure_ttl_seconds
         self._resolve_slots = asyncio.Semaphore(OVERVIEW_RESOLVE_CONCURRENCY)
@@ -983,6 +1108,7 @@ class TargetOverviewService:
                 versions=list(analysis.versions),
                 version_options=_version_options(analysis),
                 members=_overview_members(analysis),
+                separator=analysis.separator,
             ),
             stats=TargetDetailStats(
                 sessions=len(
@@ -995,6 +1121,7 @@ class TargetOverviewService:
                 potential=len(entries),
                 distinct_cases=len({entry.bad_case_id for entry in entries}),
                 versions=len(selected),
+                unmatched_versions=analysis.unmatched_versions,
             ),
             by_version=by_version,
             by_source=by_source,
@@ -1155,6 +1282,11 @@ class TargetOverviewService:
             object_type=target.object_type,
             object_name=target.object_name,
         )
+        events = await self._repository.list_object_version_events(
+            session_ids,
+            object_type=target.object_type,
+            object_name=target.object_name,
+        )
         runs = await self._repository.list_target_runs(
             workspace_id=workspace_id,
             object_type=target.object_type,
@@ -1178,6 +1310,8 @@ class TargetOverviewService:
         }
         name_matched = target.match_by_name
         deadline = asyncio.get_running_loop().time() + self._resolve_timeout
+        templates: dict[str, _TemplateStructure] = {}
+        separator: str | None = None
         if name_matched:
             versions, labels, name_resolved = await self._name_matched_version(
                 target,
@@ -1188,21 +1322,58 @@ class TargetOverviewService:
             selected = _select_versions(versions, labels, version_scope)
             resolved: list[ResolvedTargetVersion | None] = [name_resolved[0]] if selected else []
         else:
-            observed = (
-                *observed,
-                *(ObjectVersionRecord(None, v) for v in sorted(analyzed_versions)),
-            )
-            versions, labels = _build_version_labels(
+            analyzed = tuple(ObjectVersionRecord(None, v) for v in sorted(analyzed_versions))
+            # Discover versions first, resolve every ref-bearing one into its
+            # block structure, then re-discover with the aligned identities so
+            # an instance digest that matches a template collapses into it.
+            baseline_versions, baseline_labels = _build_version_labels(
                 target.default_ref,
-                observed,
+                (*observed, *analyzed),
                 runs,
                 bound_revision=target.definition["revision"] if target.definition else None,
             )
+            templates = await self._template_blocks(
+                target,
+                baseline_versions,
+                baseline_labels,
+                deadline=deadline,
+            )
+            flagged = any(template.has_separator for template in templates.values())
+            if flagged:
+                # Only a separator-split template needs the aligned digest
+                # bucket; a no-separator member keeps its pre-#820 version
+                # discovery, where the whole-body sha256 match is one version.
+                aligned = _align_events(events, templates) if events else tuple(observed)
+                versions, labels = _build_version_labels(
+                    target.default_ref,
+                    (*aligned, *analyzed),
+                    runs,
+                    bound_revision=target.definition["revision"] if target.definition else None,
+                )
+                labels = _with_version_stats(labels, versions, aligned, templates)
+                separator = self._separator
+            else:
+                versions, labels = _build_version_labels(
+                    target.default_ref,
+                    (*observed, *analyzed),
+                    runs,
+                    bound_revision=target.definition["revision"] if target.definition else None,
+                )
+                # Count occurrences per event for every version row; without a
+                # separator there is no template bucket, so leave ``template``
+                # false and keep each event's own identity.
+                per_event = _align_events(events, {}) if events else tuple(observed)
+                labels = _with_version_stats(labels, versions, per_event, {})
             selected = _select_versions(versions, labels, version_scope)
             resolved = list(
                 await asyncio.gather(
                     *(
-                        self._resolve_label(target, labels[version], deadline=deadline)
+                        self._resolve_label(
+                            target,
+                            labels[version],
+                            deadline=deadline,
+                            templates=templates,
+                        )
                         for version in selected
                     ),
                 ),
@@ -1216,6 +1387,8 @@ class TargetOverviewService:
                 version_sessions={},
                 unresolved_versions=frozenset(),
                 version_labels=labels,
+                separator=separator,
+                templates=frozenset(templates),
             )
         basis = next((item for item in resolved if item is not None), None)
         snapshot = await self._matcher.load_snapshot(
@@ -1291,7 +1464,88 @@ class TargetOverviewService:
             version_sessions=version_sessions,
             unresolved_versions=frozenset(unresolved_versions),
             version_labels=labels,
+            separator=separator,
+            templates=frozenset(templates),
         )
+
+    async def _template_blocks(
+        self,
+        target: EvolutionTargetRecord,
+        versions: Sequence[str],
+        labels: Mapping[str, TargetVersionLabel],
+        *,
+        deadline: float | None,
+    ) -> dict[str, _TemplateStructure]:
+        """Resolve every ref-bearing version into its frozen block structure.
+
+        Args:
+            target: The member configuration.
+            versions: Canonical version keys discovered from the events.
+            labels: Their display evidence (a ``ref`` is the content source).
+            deadline: Shared monotonic deadline for the bounded content reads.
+
+        Returns:
+            ``target_revision`` mapped to its blocks; digest-only versions and
+            unreadable refs are skipped (their events stay unaligned).
+        """
+        templates: dict[str, _TemplateStructure] = {}
+        for version in versions:
+            label = labels.get(version)
+            if label is None or label.ref is None:
+                continue
+            resolved = await self._resolve_version(target, label.ref, deadline=deadline)
+            if resolved is None or resolved.blocks is None:
+                continue
+            key = label.digest or resolved.target_revision
+            if label.digest is not None and resolved.target_revision != label.digest:
+                continue
+            templates[key] = _TemplateStructure(
+                blocks=resolved.blocks,
+                has_separator=resolved.has_separator,
+            )
+        return templates
+
+    async def _resolve_label(
+        self,
+        target: EvolutionTargetRecord,
+        label: TargetVersionLabel,
+        *,
+        deadline: float | None = None,
+        templates: Mapping[str, _TemplateStructure] | None = None,
+    ) -> ResolvedTargetVersion | None:
+        """Resolve one label, trusting a merged run's ref/revision pair.
+
+        A merged group already has the exact ref and digest the run recorded;
+        re-reading the ref would let a moved branch relabel a historical digest.
+        The frozen template structure of that digest is attached when known so
+        the matcher can align instance events instead of guessing digests.
+        """
+        known = templates or {}
+        if label.digest is not None and label.ref is not None:
+            template = known.get(label.digest)
+            if template is not None:
+                return ResolvedTargetVersion(
+                    target_version=label.ref,
+                    target_revision=label.digest,
+                    blocks=template.blocks,
+                    has_separator=template.has_separator,
+                )
+            # An unmatched instance digest has to stay pinned to that digest:
+            # passing the shared ref would let the legacy revision filter accept
+            # every event recorded on the ref instead of this one instance.
+            return ResolvedTargetVersion(
+                target_version=label.version,
+                target_revision=label.digest,
+            )
+        resolved = await self._resolve_version(target, label.version, deadline=deadline)
+        template = known.get(resolved.target_revision) if resolved is not None else None
+        if resolved is not None and template is not None:
+            resolved = replace(
+                resolved,
+                blocks=template.blocks,
+                has_separator=template.has_separator,
+            )
+        return resolved
 
     async def _name_matched_version(
         self,
@@ -1314,25 +1568,6 @@ class TargetOverviewService:
             aliases=_name_match_aliases(target.default_ref, resolved, links),
         )
         return (version,), {version: label}, [resolved]
-
-    async def _resolve_label(
-        self,
-        target: EvolutionTargetRecord,
-        label: TargetVersionLabel,
-        *,
-        deadline: float | None = None,
-    ) -> ResolvedTargetVersion | None:
-        """Resolve one label, trusting a merged run's ref/revision pair.
-
-        A merged group already has the exact ref and digest the run recorded;
-        re-reading the ref would let a moved branch relabel a historical digest.
-        """
-        if label.digest is not None and label.ref is not None:
-            return ResolvedTargetVersion(
-                target_version=label.ref,
-                target_revision=label.digest,
-            )
-        return await self._resolve_version(target, label.version, deadline=deadline)
 
     async def _resolve_version(
         self,
@@ -1458,6 +1693,8 @@ class TargetOverviewService:
                     target_version=resolved.target_version,
                     target_revision=resolved.target_revision,
                     match_by_name=target.match_by_name,
+                    blocks=resolved.blocks,
+                    has_separator=resolved.has_separator,
                 ),
             ),
         )
@@ -1522,6 +1759,8 @@ def _match_condition(
                 target_revision=resolved.target_revision,
                 match_by_name=target.match_by_name,
                 member_id=(target.members[0].id or None) if target.members else None,
+                blocks=resolved.blocks,
+                has_separator=resolved.has_separator,
             ),
         ),
         evolution_object_id=target.id,
@@ -1626,7 +1865,9 @@ def _merge_analyses(
     entries: dict[tuple[str, str], TargetCaseEntry] = {}
     sessions: set[str] = set()
     unresolved: set[str] = set()
+    templates: set[str] = set()
     version_sessions: dict[str, set[str]] = {}
+    separator: str | None = None
     for analysis in analyses:
         for version in analysis.versions:
             if version not in labels:
@@ -1636,6 +1877,9 @@ def _merge_analyses(
                 labels[version] = label
         sessions.update(analysis.session_ids)
         unresolved.update(analysis.unresolved_versions)
+        templates.update(analysis.templates)
+        if separator is None and analysis.separator is not None:
+            separator = analysis.separator
         for version, ids in analysis.version_sessions.items():
             version_sessions.setdefault(version, set()).update(ids)
         for entry in analysis.entries:
@@ -1649,6 +1893,8 @@ def _merge_analyses(
         unresolved_versions=frozenset(unresolved),
         version_labels=labels,
         members=members,
+        separator=separator,
+        templates=frozenset(templates),
     )
 
 
@@ -1691,6 +1937,8 @@ def _version_options(analysis: TargetAnalysis) -> list[TargetVersionOption]:
                 version=version,
                 ref=label.ref if label is not None else None,
                 commit=label.commit if label is not None else None,
+                occurrences=label.occurrences if label is not None else 0,
+                template=label.template if label is not None else False,
             ),
         )
     return options
@@ -1761,6 +2009,8 @@ def _version_row(
         attributed=sum(1 for entry in entries if entry.state == "attributed"),
         non_target=sum(1 for entry in entries if entry.state == "nonTarget"),
         unanalyzed=sum(1 for entry in entries if entry.state == "unanalyzed"),
+        occurrences=label.occurrences if label is not None else 1,
+        template=label.template if label is not None else False,
     )
 
 

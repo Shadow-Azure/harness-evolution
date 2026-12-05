@@ -8,16 +8,20 @@ import asyncio
 from datetime import datetime
 from pathlib import Path
 
-from pydantic import SecretStr
-from sqlalchemy import update
-
 from app.config import DatabaseDialect, Settings
 from app.db.crud.fixtures import ensure_fixture_external_tables
 from app.db.factory import create_database
 from app.db.migrate import upgrade_database
-from app.db.models.domain import agent_events, evolution_targets, probe_reports, session_families
-from app.utils.definition import digest_revision
+from app.db.models.domain import (
+    agent_events,
+    evolution_targets,
+    probe_reports,
+    session_families,
+)
+from app.utils.definition import body_fingerprints, definition_hash, digest_revision
 from app.utils.time import SHANGHAI
+from pydantic import SecretStr
+from sqlalchemy import update
 
 TARGET_ID = "30000000-0000-4000-8000-000000000001"
 SKILL_AGENT_ID = "10000000-0000-4000-8000-000000000003"
@@ -33,7 +37,9 @@ LONG_TITLE = (
 )
 
 
-async def _seed(data_dir: Path, repo_url: str | None, *, long_title: bool = False) -> None:
+async def _seed(
+    data_dir: Path, repo_url: str | None, *, long_title: bool = False
+) -> None:
     settings = Settings(
         data_dir=data_dir,
         db_dialect=DatabaseDialect.SQLITE,
@@ -56,7 +62,10 @@ async def _seed(data_dir: Path, repo_url: str | None, *, long_title: bool = Fals
             await session.execute(
                 update(probe_reports)
                 .where(probe_reports.c.probe_id == "probe-synthetic-0002")
-                .values(object_version=digest_revision("# synthetic-review"), attribution_skill_name="attribute-badcases"),
+                .values(
+                    object_version=digest_revision("# synthetic-review"),
+                    attribution_skill_name="attribute-badcases",
+                ),
             )
             if long_title:
                 await session.execute(
@@ -73,6 +82,14 @@ async def _seed(data_dir: Path, repo_url: str | None, *, long_title: bool = Fals
                 .values(
                     object_version=OBJECT_VERSION,
                     object_revision=OBJECT_REVISION,
+                    # The target template has no separator, so the single-block
+                    # match is whole-body sha256 equality; give the fixture the
+                    # same identity the resolver computes instead of relying on
+                    # the pre-#820 name fallback.
+                    definition_hash=definition_hash("# synthetic-review"),
+                    body_fingerprints=list(
+                        body_fingerprints("# synthetic-review") or ()
+                    ),
                     triggered_at=SKILL_TRIGGERED_AT,
                 ),
             )

@@ -53,11 +53,12 @@ export interface paths {
         put?: never;
         /**
          * Trigger Replay
-         * @description Unwaive explicit roots and queue one bounded replay for them.
+         * @description Unwaive explicit roots (or one workspace) and queue a replay limited to them.
          *
          *     The manual sync endpoint intentionally does not unwaive anything; this
          *     administrator path is the explicit escape hatch for an old root that was
-         *     skipped by a parser version bump.
+         *     skipped by a parser version bump, and the way to backfill a whole
+         *     workspace after a parser bump that derives a new column.
          */
         post: operations["trigger_replay_api_acquisition_replay_post"];
         delete?: never;
@@ -1573,6 +1574,26 @@ export interface paths {
          * @description Return one page of Sessions whose trace contains the target version.
          */
         post: operations["preview_sessions_api_workspaces__wid__evolution_preview_sessions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspaces/{wid}/evolution/preview/target-hint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Target Hint
+         * @description Return the separator hint of the selected target version; nothing is written.
+         */
+        post: operations["preview_target_hint_api_workspaces__wid__evolution_preview_target_hint_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5206,6 +5227,32 @@ export interface components {
             selfReport: number;
         };
         /**
+         * PreviewCondition
+         * @description Target and window condition shared by the three preview stages.
+         */
+        PreviewCondition: {
+            /**
+             * Evolutionobjectid
+             * @description Evolution object id; the preferred identity input.
+             */
+            evolutionObjectId?: string | null;
+            /** From */
+            from?: string | null;
+            /**
+             * Targetid
+             * @description Deprecated alias for evolutionObjectId, kept for one release.
+             */
+            targetId?: string | null;
+            /** Targetname */
+            targetName?: string | null;
+            /** Targettype */
+            targetType?: ("skill" | "agent" | "knowledge") | null;
+            /** Targetversion */
+            targetVersion?: string | null;
+            /** To */
+            to?: string | null;
+        };
+        /**
          * ProbeHitSummary
          * @description Hit statistics shown by wizard step 2 before the probe table.
          */
@@ -5444,13 +5491,19 @@ export interface components {
         /**
          * ReplayTriggerRequest
          * @description Administrator-selected root sessions that must leave the waiver set.
+         *
+         *     Exactly one selector is required: ``rootIds`` replays the named roots and
+         *     ``workspaceId`` first unwaives every reported root of that workspace, then
+         *     limits the replay to those roots.
          */
         ReplayTriggerRequest: {
             /**
              * Rootids
              * @description Root session ids to unwaive before the next replay batch.
              */
-            rootIds: string[];
+            rootIds?: string[];
+            /** Workspaceid */
+            workspaceId?: string | null;
         };
         /** ReportFeedback */
         ReportFeedback: {
@@ -7031,7 +7084,7 @@ export interface components {
         };
         /**
          * TargetDetailStats
-         * @description The detail card's four counters.
+         * @description The detail card's four counters plus the unmatched instance count.
          */
         TargetDetailStats: {
             /** Distinctcases */
@@ -7040,6 +7093,11 @@ export interface components {
             potential: number;
             /** Sessions */
             sessions: number;
+            /**
+             * Unmatchedversions
+             * @default 0
+             */
+            unmatchedVersions: number;
             /** Versions */
             versions: number;
         };
@@ -7059,6 +7117,8 @@ export interface components {
              * @enum {string}
              */
             objectType: "skill" | "agent" | "knowledge";
+            /** Separator */
+            separator?: string | null;
             /** Targetid */
             targetId: string;
             /** Versionoptions */
@@ -7077,14 +7137,62 @@ export interface components {
             commit?: string | null;
             /** Nontarget */
             nonTarget: number;
+            /**
+             * Occurrences
+             * @default 1
+             */
+            occurrences: number;
             /** Potential */
             potential: number;
             /** Ref */
             ref?: string | null;
+            /**
+             * Template
+             * @default false
+             */
+            template: boolean;
             /** Unanalyzed */
             unanalyzed: number;
             /** Version */
             version: string;
+        };
+        /**
+         * TargetHintMember
+         * @description One member's template diagnostics behind the wizard separator callout.
+         */
+        TargetHintMember: {
+            /** Edgeseparator */
+            edgeSeparator: boolean;
+            /**
+             * Emptyblocks
+             * @default 0
+             */
+            emptyBlocks: number;
+            /** Hasseparator */
+            hasSeparator: boolean;
+            /** Matchbyname */
+            matchByName: boolean;
+            /** Objectname */
+            objectName: string;
+            /**
+             * Objecttype
+             * @enum {string}
+             */
+            objectType: "skill" | "agent" | "knowledge";
+            /** Resolved */
+            resolved: boolean;
+        };
+        /**
+         * TargetHintResult
+         * @description Read-only separator hint for one selected target version.
+         */
+        TargetHintResult: {
+            /** Members */
+            members: components["schemas"]["TargetHintMember"][];
+            /** Separator */
+            separator: string;
+            /** Suggestnamematch */
+            suggestNameMatch: boolean;
         };
         /**
          * TargetOverviewDisabledItem
@@ -7294,12 +7402,24 @@ export interface components {
          *     ``version`` stays the filter and match key (the body digest when known);
          *     ``ref`` and ``commit`` only feed the V2 prototype's ``ref + short commit``
          *     rendering. Historical versions without ref evidence keep ``ref`` null.
+         *     ``occurrences`` counts the trigger events that fell into this version and
+         *     ``template`` marks a version whose body is a resolved template bucket.
          */
         TargetVersionOption: {
             /** Commit */
             commit?: string | null;
+            /**
+             * Occurrences
+             * @default 0
+             */
+            occurrences: number;
             /** Ref */
             ref?: string | null;
+            /**
+             * Template
+             * @default false
+             */
+            template: boolean;
             /** Version */
             version: string;
         };
@@ -12878,6 +12998,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionPreviewResult"];
+                };
+            };
+            /** @description Authentication is required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Password change is required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Workspace is unknown or invisible to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Target is not configured, or no Session/potential matched */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Window, policy, version, or engine is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_target_hint_api_workspaces__wid__evolution_preview_target_hint_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewCondition"];
+            };
+        };
+        responses: {
+            /** @description Read-only template separator diagnostics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetHintResult"];
                 };
             };
             /** @description Authentication is required */

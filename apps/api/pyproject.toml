@@ -57,7 +57,7 @@ strict = true
 files = ["app", "tests"]
 # Hyphenated test directories map every conftest to the same top-level module.
 # These files only declare pytest fixtures; keep the surrounding suite checked.
-exclude = '(^|/)tests/(m10-02-potential-matcher|m12-02-external-contract-live|m12-04-clustering-upgrade|m13-01-body-hash-attribution)/conftest\.py$'
+exclude = '(^|/)tests/(m10-02-potential-matcher|m12-02-external-contract-live|m12-04-clustering-upgrade|m13-01-body-hash-attribution|bugfix-unified-fingerprint)/conftest\.py$'
 
 [tool.pytest.ini_options]
 addopts = "-q --strict-markers --strict-config"
@@ -93,6 +93,7 @@ ignore = ["S104"]
 "tests/bugfix-11-prepare-resume/**" = ["ASYNC221", "S603", "S607"]
 "tests/m5-11-evolution-recovery/**" = ["ASYNC221", "ASYNC240", "RUF001", "S105", "S603", "S607"]
 "tests/m12-03-real-patch-eval/**" = ["ASYNC221", "ASYNC240", "B017", "RUF001", "S105", "S106", "S603", "S607"]
+"tests/bugfix-unified-fingerprint/**" = ["RUF001"]
 "tests/evolution/**" = ["S105", "S108"]
 "tests/test_cli_seed.py" = ["S106"]
 "scripts/export_openapi.py" = ["S106"]

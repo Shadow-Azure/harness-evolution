@@ -331,6 +331,9 @@ def _apply_agent_revisions(
                     event,
                     definition_hash=event.definition_hash or transcript.agent_definition_hash,
                     object_revision=revision,
+                    body_fingerprints=(
+                        event.body_fingerprints or transcript.agent_body_fingerprints
+                    ),
                 )
             events.append(event)
         nodes[owner.id] = replace(owner, events=tuple(events))

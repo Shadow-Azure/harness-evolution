@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Query, Request, Response, Security
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.api.deps import authorize_workspace, visible_workspace_ids
 from app.api.security import BEARER_AUTH
@@ -129,13 +129,28 @@ class SyncTriggerResponse(IdentityModel):
 
 
 class ReplayTriggerRequest(IdentityModel):
-    """Administrator-selected root sessions that must leave the waiver set."""
+    """Administrator-selected root sessions that must leave the waiver set.
+
+    Exactly one selector is required: ``rootIds`` replays the named roots and
+    ``workspaceId`` first unwaives every reported root of that workspace, then
+    limits the replay to those roots.
+    """
 
     root_ids: list[Annotated[str, Field(min_length=1, max_length=36)]] = Field(
-        min_length=1,
+        default_factory=list,
         max_length=100,
         description="Root session ids to unwaive before the next replay batch.",
     )
+    workspace_id: Annotated[str | None, Field(alias="workspaceId", min_length=1, max_length=36)] = (
+        None
+    )
+
+    @model_validator(mode="after")
+    def validate_selector(self) -> "ReplayTriggerRequest":
+        """Require exactly one of ``rootIds`` or ``workspaceId``."""
+        if bool(self.root_ids) == (self.workspace_id is not None):
+            raise ValueError("exactly one of rootIds or workspaceId is required")
+        return self
 
 
 class PullResponse(IdentityModel):
@@ -340,18 +355,26 @@ async def trigger_replay(
     response: Response,
     body: ReplayTriggerRequest,
 ) -> SyncTriggerResponse:
-    """Unwaive explicit roots and queue one bounded replay for them.
+    """Unwaive explicit roots (or one workspace) and queue a replay limited to them.
 
     The manual sync endpoint intentionally does not unwaive anything; this
     administrator path is the explicit escape hatch for an old root that was
-    skipped by a parser version bump.
+    skipped by a parser version bump, and the way to backfill a whole
+    workspace after a parser bump that derives a new column.
     """
     principal = request.state.principal
     coordinator = sync_from(request)
-    await coordinator.waiver.unwaive(body.root_ids)
+    root_ids = list(body.root_ids)
+    if body.workspace_id is not None:
+        root_ids = await coordinator.waiver.unwaive_workspace(body.workspace_id)
+    else:
+        await coordinator.waiver.unwaive(root_ids)
     result = await coordinator.trigger(
         "manual",
         created_by=principal.user_id,
+        # An empty workspace selection is an empty replay, not a global one:
+        # `trigger` counts zero pending roots and stays idle.
+        root_ids=root_ids,
     )
     if result.status == "idle":
         response.status_code = 200

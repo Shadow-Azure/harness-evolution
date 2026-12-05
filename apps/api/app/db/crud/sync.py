@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -64,15 +65,29 @@ class SyncLockRepository:
         source: str,
         created_by: str | None,
         ttl_seconds: int,
+        root_ids: Sequence[str] | None = None,
     ) -> LockedSyncJob:
-        """Create one queued sync job and lock row in a single transaction."""
+        """Create one queued sync job and lock row in a single transaction.
+
+        Args:
+            owner: Identity of the process that holds the lock.
+            source: Who asked for the sync; stored in the job payload.
+            created_by: The principal that triggered the job, if authenticated.
+            ttl_seconds: Lifetime of the lock row before it is considered stale.
+            root_ids: Optional root limit frozen into the payload as ``rootIds``
+                so the worker replays only these roots.
+        """
         job_id = new_id()
         now = now_shanghai()
         expires_at = now + timedelta(seconds=ttl_seconds)
+        payload: dict[str, object] = {"source": source}
+        roots = list(dict.fromkeys(root_ids or ()))
+        if roots:
+            payload["rootIds"] = roots
         values = queued_job_values(
             job_id=job_id,
             kind="sync",
-            payload={"source": source},
+            payload=payload,
             ref_id=job_id,
             created_by=created_by,
         )

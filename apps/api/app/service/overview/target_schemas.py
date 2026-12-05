@@ -51,11 +51,15 @@ class TargetVersionOption(IdentityModel):
     ``version`` stays the filter and match key (the body digest when known);
     ``ref`` and ``commit`` only feed the V2 prototype's ``ref + short commit``
     rendering. Historical versions without ref evidence keep ``ref`` null.
+    ``occurrences`` counts the trigger events that fell into this version and
+    ``template`` marks a version whose body is a resolved template bucket.
     """
 
     version: str = Field(max_length=128)
     ref: str | None = Field(default=None, max_length=128)
     commit: str | None = Field(default=None, max_length=40)
+    occurrences: int = Field(default=0, ge=0)
+    template: bool = False
 
 
 class TargetOverviewItem(IdentityModel):
@@ -231,15 +235,17 @@ class TargetDetailTarget(IdentityModel):
     versions: list[str]
     version_options: list[TargetVersionOption] = Field(default_factory=list)
     members: list[TargetOverviewMember] = Field(default_factory=list)
+    separator: str | None = Field(default=None, max_length=64)
 
 
 class TargetDetailStats(IdentityModel):
-    """The detail card's four counters."""
+    """The detail card's four counters plus the unmatched instance count."""
 
     sessions: int = Field(ge=0)
     potential: int = Field(ge=0)
     distinct_cases: int = Field(ge=0)
     versions: int = Field(ge=0)
+    unmatched_versions: int = Field(default=0, ge=0)
 
 
 class TargetDetailVersion(IdentityModel):
@@ -256,6 +262,8 @@ class TargetDetailVersion(IdentityModel):
         ge=0,
     )
     unanalyzed: int = Field(ge=0)
+    occurrences: int = Field(default=1, ge=0)
+    template: bool = False
 
 
 class TargetDetailSource(IdentityModel):
