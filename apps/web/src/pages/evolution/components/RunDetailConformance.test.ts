@@ -814,7 +814,7 @@ describe("run detail conformance", () => {
     expect(wrapper.text()).toContain("新增");
     expect(wrapper.text()).toContain("82%");
 
-    const sourceLinks = wrapper.findAll("td.id a");
+    const sourceLinks = wrapper.findAll(".af-case-head .idlink");
     expect(sourceLinks).toHaveLength(2);
     expect(sourceLinks[0]?.attributes("href")).toBe(
       "/workspaces/ws-test/sessions/session-1/errors?case=case-1&tab=desc",
@@ -825,7 +825,7 @@ describe("run detail conformance", () => {
       "来源问题 case-1，在新窗口打开问题描述",
     );
 
-    const reportLinks = wrapper.findAll("td.report-id a");
+    const reportLinks = wrapper.findAll(".af-report-id a");
     expect(reportLinks).toHaveLength(2);
     expect(reportLinks[0]?.attributes("href")).toBe(
       "/workspaces/ws-test/sessions/session-1/errors?case=case-1&tab=attr&at=attr-1",

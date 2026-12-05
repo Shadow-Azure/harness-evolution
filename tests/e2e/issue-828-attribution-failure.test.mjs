@@ -251,7 +251,7 @@ test("issue #828: partial attribution failure is visible and never blocks the ru
     );
     await waitForDocument(
       page.session,
-      `document.querySelectorAll("tr.attr-failure-row").length === 1`,
+      `document.querySelectorAll("[data-testid='attribution-report-row'].is-failed").length === 1`,
       "step 4 failure row",
     );
 
@@ -283,9 +283,11 @@ test("issue #828: partial attribution failure is visible and never blocks the ru
     const failureRow = await evaluate(
       page,
       `(() => {
-        const row = document.querySelector("tr.attr-failure-row");
+        const row = document.querySelector("[data-testid='attribution-report-row'].is-failed");
+        const group = row?.closest("[data-testid='attribution-case-group']");
         return row ? {
           text: row.innerText,
+          groupText: group?.innerText ?? "",
           badge: row.querySelector("[data-testid='attribution-failure-badge']")?.innerText ?? "",
           memberChips: row.querySelectorAll(".member-chip").length,
         } : null;
@@ -293,7 +295,7 @@ test("issue #828: partial attribution failure is visible and never blocks the ru
     );
     assert.ok(failureRow, "the failed case must have its own 归因失败 row");
     assert.equal(failureRow.memberChips, 1, "failure row must not duplicate the member chip");
-    includes(failureRow.text, failedCaseId, "failure row case id");
+    includes(failureRow.groupText, failedCaseId, "failure row case id");
     includes(failureRow.text, failedMember, "failure row member");
     includes(failureRow.text, "归因失败", "failure row badge label");
     includes(failureRow.text, "归因执行超时（上限 1200 秒）", "failure row reason");
@@ -303,12 +305,17 @@ test("issue #828: partial attribution failure is visible and never blocks the ru
     const successRow = await evaluate(
       page,
       `(() => {
-        const row = Array.from(document.querySelectorAll("tbody tr")).find((item) => !item.classList.contains("attr-failure-row"));
-        return row ? { text: row.innerText, reportId: row.querySelector(".report-id a")?.textContent?.trim() ?? "" } : null;
+        const row = Array.from(document.querySelectorAll("[data-testid='attribution-report-row']")).find((item) => !item.classList.contains("is-failed"));
+        const group = row?.closest("[data-testid='attribution-case-group']");
+        return row ? {
+          text: row.innerText,
+          groupText: group?.innerText ?? "",
+          reportId: row.querySelector(".af-report-id a")?.textContent?.trim() ?? "",
+        } : null;
       })()`,
     );
     assert.ok(successRow, "the successful report row must still exist");
-    includes(successRow.text, successCaseId, "success row case id");
+    includes(successRow.groupText, successCaseId, "success row case id");
     includes(successRow.text, "code-generator", "success row member");
     includes(successRow.text, "提示词问题", "success row category");
     assert.ok(successRow.reportId, "success row keeps its attribution report id");
@@ -341,7 +348,7 @@ test("issue #828: partial attribution failure is visible and never blocks the ru
     const detailsLayout = await evaluate(
       page,
       `(() => {
-        const cell = document.querySelector("tr.attr-failure-row td.desc");
+        const cell = document.querySelector("[data-testid='attribution-report-row'].is-failed");
         const detail = document.querySelector("[data-testid='attribution-failure-details'] .attr-failure-detail");
         if (!cell || !detail) return null;
         const cellRect = cell.getBoundingClientRect();
@@ -367,7 +374,7 @@ test("issue #828: partial attribution failure is visible and never blocks the ru
       `failure details collapse into vertical text at 1440: ${detailsLayout.detailHeight}px tall`,
     );
 
-    await scrollDetailPageTo(page, "tr.attr-failure-row");
+    await scrollDetailPageTo(page, "[data-testid='attribution-report-row'].is-failed");
     await captureShot(page, "02-step4-failure-details");
 
     await evaluate(page, `document.querySelector("[data-testid='logs-tab']").click()`);

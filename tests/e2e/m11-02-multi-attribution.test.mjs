@@ -230,7 +230,7 @@ test("attribution-feedback shares a report vote across Session and run, restores
     await installCookie(page, auth.cookie);
     const run = "/workspaces/ws-default/evolution/runs/e2e-attribution-feedback-review?step=attribution";
     const dialog = "dialog.feedback-drawer[open]";
-    const row = "tbody tr:has(.feedback-tools)";
+    const row = ".af-report:has(.feedback-tools)";
     const click = async (container, label) => {
       const selector = JSON.stringify(container);
       const button = `Array.from(document.querySelectorAll(${selector} + ' button')).find(b => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled)`;
@@ -251,7 +251,7 @@ test("attribution-feedback shares a report vote across Session and run, restores
     await waitForDocument(page.session, `document.querySelector(".review-bar")?.textContent.includes("0 条参与")`, "excluded input persisted");
     await click(row, "恢复");
     await waitForDocument(page.session, `document.querySelector(".review-bar")?.textContent.includes("1 条参与")`, "restored input");
-    const href = await evaluate(page, `document.querySelector("${row} .report-id a").getAttribute("href")`);
+    const href = await evaluate(page, `document.querySelector("${row} .af-report-id a").getAttribute("href")`);
     await clientNavigate(page, href);
     await waitForDocument(page.session, `document.querySelector(".report-feedback .down")?.getAttribute("aria-pressed") === "true"`, "same vote in Session");
     await click(".report-feedback", "有误");

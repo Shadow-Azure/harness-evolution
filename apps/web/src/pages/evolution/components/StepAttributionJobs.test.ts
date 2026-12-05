@@ -335,8 +335,11 @@ describe("attribution job observability", () => {
       global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]] },
     });
     await flushPromises();
-    expect(wrapper.findAll("tbody .type-chip").map((chip) => chip.text()))
-      .toEqual(cases.map(([, , label]) => label));
+    expect(
+      wrapper
+        .findAll("[data-testid='attribution-report-row'] .type-chip")
+        .map((chip) => chip.text()),
+    ).toEqual(cases.map(([, , label]) => label));
     wrapper.unmount();
   });
 
@@ -609,8 +612,10 @@ describe("attribution job observability", () => {
     expect(
       wrapper.get("[data-testid='attribution-object-level-note']").text(),
     ).toContain("对象级 case 按进化对象关联");
-    expect(wrapper.get("td.membership").text()).toBe("未归因");
-    expect(wrapper.get("td.report-id").text()).toBe("—");
+    expect(
+      wrapper.get("[data-testid='attribution-report-membership']").text(),
+    ).toContain("未归因");
+    expect(wrapper.get(".af-report-id").text()).toBe("—");
 
     queryClient.clear();
     wrapper.unmount();
