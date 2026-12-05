@@ -477,15 +477,28 @@ def _with_version_stats(
         identity = _record_identity(record)
         if identity is None:
             continue
-        key, aliases, _ref, _digest = identity
-        target = next(
-            (
-                version
-                for version in versions
-                if version == key or not labels[version].aliases.isdisjoint(aliases)
-            ),
-            None,
-        )
+        key, aliases, _ref, digest = identity
+        if digest is not None:
+            # A digest is the canonical version key: two instance digests may
+            # share the same ref without being the same version, so the ref
+            # aliases must not merge them for occurrence counting.
+            target = next(
+                (
+                    version
+                    for version in versions
+                    if version == key or labels[version].digest == digest
+                ),
+                None,
+            )
+        else:
+            target = next(
+                (
+                    version
+                    for version in versions
+                    if version == key or not labels[version].aliases.isdisjoint(aliases)
+                ),
+                None,
+            )
         if target is not None:
             occurrences[target] = occurrences.get(target, 0) + 1
     return {
@@ -1494,11 +1507,19 @@ class TargetOverviewService:
         known = templates or {}
         if label.digest is not None and label.ref is not None:
             template = known.get(label.digest)
+            if template is not None:
+                return ResolvedTargetVersion(
+                    target_version=label.ref,
+                    target_revision=label.digest,
+                    blocks=template.blocks,
+                    has_separator=template.has_separator,
+                )
+            # An unmatched instance digest has to stay pinned to that digest:
+            # passing the shared ref would let the legacy revision filter accept
+            # every event recorded on the ref instead of this one instance.
             return ResolvedTargetVersion(
-                target_version=label.ref,
+                target_version=label.version,
                 target_revision=label.digest,
-                blocks=template.blocks if template is not None else None,
-                has_separator=template.has_separator if template is not None else False,
             )
         resolved = await self._resolve_version(target, label.version, deadline=deadline)
         template = known.get(resolved.target_revision) if resolved is not None else None
