@@ -10,10 +10,14 @@ const props = defineProps<{
   cases: StepClusterCase[];
   wid?: string;
   caseSessions?: Record<string, string>;
+  /** Run-level grain; keeps V2 fallback rows in the report table. */
+  sourceGrain?: "report" | "case";
 }>();
 
 const hasReports = computed(() =>
-  props.cases.some((item) => Boolean(item.attributionId)),
+  props.sourceGrain
+    ? props.sourceGrain === "report"
+    : props.cases.some((item) => Boolean(item.attributionId)),
 );
 
 function typeLabel(type: string): string {

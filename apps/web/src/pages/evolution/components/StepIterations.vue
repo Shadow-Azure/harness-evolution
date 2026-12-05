@@ -76,6 +76,10 @@ function roundHasReports(round: StepRound): boolean {
   return round.cases.some((item) => Boolean(item.attributionId));
 }
 
+const hasReports = computed(() =>
+  rounds.value.some((round) => roundHasReports(round)),
+);
+
 function delta(round: StepRound): number | null {
   if (round.eval.current === null || round.eval.candidate === null) return null;
   return round.eval.candidate - round.eval.current;
@@ -247,6 +251,7 @@ function toggleCommit(roundId: string): void {
             :cases="round.cases"
             :wid="wid"
             :case-sessions="caseSessions"
+            :source-grain="hasReports ? 'report' : 'case'"
           />
         </section>
 

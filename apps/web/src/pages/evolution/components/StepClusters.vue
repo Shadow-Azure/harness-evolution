@@ -341,6 +341,7 @@ watch(
             :cases="cluster.cases"
             :wid="wid"
             :case-sessions="caseSessions"
+            :source-grain="hasReports ? 'report' : 'case'"
           />
         </section>
       </div>
