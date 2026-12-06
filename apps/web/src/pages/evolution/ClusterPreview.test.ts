@@ -110,7 +110,7 @@ function runDetail(status: RunStatus, options: RunDetailOptions = {}) {
         : "第 5/5 步 · 聚类与严重度排序中…";
   return {
     runId,
-    title: "synthetic-review 问题聚类",
+    title: "synthetic-review synthetic-1 自进化",
     mode: "cluster_only",
     target: {
       type: "skill",
@@ -370,7 +370,7 @@ describe("cluster preview page", () => {
     expect(requests).not.toContain("clusters");
     expect(requests).not.toContain("attribution");
     expect(wrapper.get("[data-testid='cluster-status']").text()).toBe("准备中");
-    expect(wrapper.text()).toContain("synthetic-review 问题聚类");
+    expect(wrapper.text()).toContain("synthetic-review synthetic-1 自进化");
     expect(wrapper.text()).toContain("目标与输入");
     expect(wrapper.text()).toContain("时间段内当前空间上报的 bad case 是本次聚类分析的候选集");
     expect(wrapper.text()).toContain("关联 Session");
@@ -436,6 +436,14 @@ describe("cluster preview page", () => {
       wrapper.get("[data-testid='cluster-launch-full']").attributes("disabled"),
     ).toBeDefined();
     expect(wrapper.text()).not.toContain("第 6/7");
+    const detailRequestsBeforeRefresh = requests.filter(
+      (request) => request === "detail",
+    ).length;
+    await wrapper.get("[data-testid='cluster-waiting-refresh']").trigger("click");
+    await flushPromises();
+    expect(
+      requests.filter((request) => request === "detail").length,
+    ).toBeGreaterThan(detailRequestsBeforeRefresh);
     wrapper.unmount();
   });
 
@@ -582,6 +590,124 @@ describe("cluster preview page", () => {
     wrapper.unmount();
   });
 
+  it.each([
+    {
+      status: "blocked" as const,
+      badge: "已阻塞",
+      headline: "聚类等待恢复",
+      banner: ".blocked-banner",
+      control: null,
+    },
+    {
+      status: "interrupted" as const,
+      badge: "已中断",
+      headline: "聚类等待恢复",
+      banner: ".interrupted-banner",
+      control: null,
+    },
+    {
+      status: "running" as const,
+      badge: "暂停中",
+      headline: "聚类已暂停",
+      banner: null,
+      control: "暂停中…",
+    },
+  ])("renders the $status recovery state in the header and waiting card", async ({ status, badge, headline, banner, control }) => {
+    server.use(
+      http.get(detailPath, () =>
+        HttpResponse.json(
+          runDetail(status, {
+            controlState: status === "running" ? "pause_requested" : "running",
+            canPause: status === "running",
+            forcedActive: ["clusters"],
+          }),
+        ),
+      ),
+      http.get(rangePath, () => HttpResponse.json(rangeStep())),
+      http.get(attributionPath, () => HttpResponse.json(attributionStep())),
+      http.get(clustersPath, () => HttpResponse.json(waitingClustersStep())),
+    );
+
+    const { wrapper } = await mountPage();
+
+    expect(wrapper.get("[data-testid='cluster-status']").text()).toBe(badge);
+    if (banner) {
+      expect(wrapper.find(banner).exists()).toBe(true);
+    }
+    const waiting = wrapper.get("[data-testid='cluster-waiting']");
+    expect(waiting.text()).toContain(headline);
+    if (status !== "running") {
+      expect(waiting.classes()).toContain("is-paused");
+    }
+    if (control) {
+      expect(wrapper.text()).toContain(control);
+    }
+    wrapper.unmount();
+  });
+
+  it("surfaces the attribution review badge for cluster runs", async () => {
+    server.use(
+      http.get(detailPath, () =>
+        HttpResponse.json({
+          ...runDetail("running", { unit: 3 }),
+          attributionReview: { phase: "review", version: 1 },
+        }),
+      ),
+      http.get(rangePath, () => HttpResponse.json(rangeStep())),
+      http.get(attributionPath, () => HttpResponse.json(attributionStep())),
+    );
+
+    const { wrapper } = await mountPage();
+
+    expect(wrapper.get("[data-testid='cluster-status']").text()).toBe(
+      "待人工复核 · 对象归因",
+    );
+    expect(wrapper.get(".stepper .xstep.active").attributes("data-step-key")).toBe(
+      "attribution",
+    );
+    wrapper.unmount();
+  });
+
+  it("marks an empty attribution review as completed", async () => {
+    server.use(
+      http.get(detailPath, () =>
+        HttpResponse.json({
+          ...runDetail("completed", { clusters: 0 }),
+          attributionReview: { phase: "empty", version: 1 },
+        }),
+      ),
+      http.get(rangePath, () => HttpResponse.json(rangeStep())),
+      http.get(attributionPath, () => HttpResponse.json(attributionStep())),
+      http.get(clustersPath, () => HttpResponse.json(clustersStep(0))),
+    );
+
+    const { wrapper } = await mountPage();
+
+    const badge = wrapper.get("[data-testid='cluster-status']");
+    expect(badge.text()).toBe("已完成 · 复核名单为空");
+    expect(badge.classes()).toContain("accepted");
+    wrapper.unmount();
+  });
+
+  it("redirects a full run opened through the cluster route", async () => {
+    server.use(
+      http.get(detailPath, () =>
+        HttpResponse.json({ ...runDetail("running"), mode: "full" }),
+      ),
+      http.get(`${detailPath}/steps/:step`, () =>
+        new HttpResponse(null, { status: 404 }),
+      ),
+      http.get(`${detailPath}/*`, () => new HttpResponse(null, { status: 404 })),
+    );
+
+    const { wrapper, router } = await mountPage();
+
+    expect(router.currentRoute.value.path).toBe(
+      `/workspaces/${workspaceId}/evolution/runs/${runId}`,
+    );
+    wrapper.unmount();
+  });
+
   it("renders the run failure banner and the failed cluster state", async () => {
     server.use(
       http.get(detailPath, () =>
@@ -641,6 +767,25 @@ describe("cluster preview page", () => {
     wrapper.unmount();
   });
 
+  it("hides the blocked retry from a read-only member", async () => {
+    server.use(
+      http.get(detailPath, () =>
+        HttpResponse.json(
+          runDetail("blocked", { forcedActive: ["clusters"] }),
+        ),
+      ),
+      http.get(rangePath, () => HttpResponse.json(rangeStep())),
+      http.get(attributionPath, () => HttpResponse.json(attributionStep())),
+      http.get(clustersPath, () => HttpResponse.json(waitingClustersStep())),
+    );
+
+    const { wrapper } = await mountPage("member");
+
+    expect(wrapper.find(".blocked-banner").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='run-retry']").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("opens the execution log tab without the iteration and final steps", async () => {
     server.use(
       http.get(detailPath, () => HttpResponse.json(runDetail("completed"))),
@@ -656,12 +801,24 @@ describe("cluster preview page", () => {
               createdAt: "2026-11-17T08:00:00+08:00",
               level: "info",
               stage: "prepare",
-              eventType: "run_accepted",
+              eventType: "step_advanced",
               message: "运行已受理",
+              stepIndex: 0,
+              payload: {},
+            },
+            {
+              seq: 2,
+              runId,
+              createdAt: "2026-11-17T08:01:00+08:00",
+              level: "info",
+              stage: "iteration",
+              eventType: "patch_generated",
+              message: "隐藏步骤事件",
+              stepIndex: 5,
               payload: {},
             },
           ],
-          nextSeq: 1,
+          nextSeq: 2,
           hasMore: false,
         }),
       ),
@@ -671,6 +828,9 @@ describe("cluster preview page", () => {
 
     expect(wrapper.find("[data-testid='run-log-panel']").exists()).toBe(true);
     expect(wrapper.text()).toContain("运行已受理");
+    expect(wrapper.text()).toContain("隐藏步骤事件");
+    expect(wrapper.findAll(".jump")).toHaveLength(1);
+    expect(wrapper.text()).not.toContain("step 6");
     expect(wrapper.findAll(".stepper")).toHaveLength(0);
     wrapper.unmount();
   });

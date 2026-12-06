@@ -282,7 +282,6 @@ const cacheLabel = computed(() =>
 
 table.rep {
   width: 100%;
-  table-layout: fixed;
   border-collapse: collapse;
   font-size: 12px;
 }
@@ -293,7 +292,6 @@ table.rep td {
   border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
-  overflow-wrap: anywhere;
 }
 
 table.rep th {
@@ -310,12 +308,11 @@ table.rep tr:last-child td {
 
 .chip {
   display: inline-block;
-  max-width: 100%;
   padding: 1px 9px;
   border: 1px solid var(--border);
   border-radius: 999px;
   font-size: 10.5px;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .chip.kind {
@@ -333,7 +330,7 @@ table.rep tr:last-child td {
   border-radius: 999px;
   color: var(--orange);
   font-size: 10.5px;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .policy-badge.default {
@@ -397,11 +394,5 @@ table.rep tr:last-child td {
   color: var(--text-faint);
   font-family: inherit;
   font-size: 11.5px;
-}
-
-@media (max-width: 560px) {
-  table.rep th {
-    width: 96px;
-  }
 }
 </style>

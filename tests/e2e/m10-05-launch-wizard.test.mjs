@@ -518,8 +518,7 @@ test("m10-05 four-step wizard previews and exits into both run routes", async ()
 
     await evaluate(
       page,
-      `[...document.querySelectorAll("button")]
-        .find((button) => button.textContent.includes("返回运行列表")).click()`,
+      `document.querySelector("[data-testid='evolution-cluster-preview'] .back").click()`,
     );
     try {
       await waitForDocument(

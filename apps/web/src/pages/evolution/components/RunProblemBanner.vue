@@ -11,6 +11,8 @@ import { formatLocalDateTime } from "../runDetail";
 const props = defineProps<{
   wid: string;
   run: EvolutionRunDetail;
+  /** Workspace managers may retry; read-only members see the cause only. */
+  canManage?: boolean;
 }>();
 const emit = defineEmits<{
   "open-logs": [];
@@ -149,6 +151,7 @@ async function retryBlockedRun(): Promise<void> {
       class="mono muted"
     >{{ formatLocalDateTime(run.error.at) }}</span>
     <button
+      v-if="canManage !== false"
       type="button"
       class="retry-run"
       data-testid="run-retry"

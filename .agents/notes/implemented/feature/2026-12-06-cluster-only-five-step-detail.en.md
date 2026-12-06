@@ -10,7 +10,7 @@ The production cluster-only page was a separate simplified layout: while prepari
 
 ## Decision
 
-`ClusterPreview.vue` reuses the run detail's header, target-and-input panel, stepper, step content, problem banner, and execution log, truncating `run.steps` to the first five (range, sessions, potential, attribution, clusters); `iteration` / `final` are neither rendered, selectable, nor requested. The contract keeps the seven-step `run.steps`; the page slices by `mode=cluster_only` and adds no API field, contract, or SSE event.
+`ClusterPreview.vue` reuses the run detail's header, target-and-input panel, stepper, step content, problem banner, and execution log, truncating `run.steps` to the first five (range, sessions, potential, attribution, clusters); `iteration` / `final` are neither rendered, selectable, nor requested. The contract keeps the seven-step `run.steps`; the page serves only `mode=cluster_only` and unconditionally slices the first five, adding no API field, contract, or SSE event.
 
 The header keeps run-detail status colors: preparing, running · step X/5, paused, blocked, failed, interrupted, with the completed state reading "✓ 已完成 · 仅聚类"; the workspace disclosure is hidden because cluster-only generates no patch, push, or evaluation. Tabs are "五步详情 / 执行日志", and log jumps only target clickable first-five steps. A compact neutral mode note and "以这批问题启动自进化 →" sit below the header; the action is disabled until completion, then creates a full run with the same object, version, window, policy, and cache switch.
 

@@ -455,6 +455,7 @@ function clearMissingClusterFocus(): void {
       <RunProblemBanner
         :wid="workspaceId"
         :run="run"
+        :can-manage="canManage"
         @open-logs="openTab('logs')"
       />
 

@@ -92,7 +92,7 @@ function runDetail(status, options = {}) {
         : "第 5/5 步 · 聚类与严重度排序中…";
   return {
     runId,
-    title: "synthetic cluster preview",
+    title: "synthetic-review synthetic-1 自进化",
     mode: "cluster_only",
     target: {
       type: "skill",
@@ -310,6 +310,9 @@ function responseFor(pathname) {
   if (pathname === `${runApi}/steps/range`) return fixture.range ?? null;
   if (pathname === `${runApi}/steps/clusters`) return fixture.clusters ?? null;
   if (pathname === `${runApi}/steps/attribution`) return fixture.attribution ?? null;
+  if (pathname === `${runApi}/attribution-jobs`) {
+    return fixture.attributionJobs ?? { items: [] };
+  }
   return null;
 }
 
@@ -451,7 +454,14 @@ const snapshotExpression = (token, expectedClusters) => `(() => {
   };
 })()`;
 
-async function open(page, viewport, token, expectedClusters, mobile = false) {
+async function open(
+  page,
+  viewport,
+  token,
+  expectedClusters,
+  mobile = false,
+  extraQuery = "",
+) {
   await page.session.send("Emulation.setDeviceMetricsOverride", {
     width: viewport.width,
     height: viewport.height,
@@ -468,7 +478,7 @@ async function open(page, viewport, token, expectedClusters, mobile = false) {
     "blank document",
   );
   await page.session.send("Page.navigate", {
-    url: `${baseUrl}/evolution/cluster/${runId}?geometry=${token}`,
+    url: `${baseUrl}/evolution/cluster/${runId}?geometry=${token}${extraQuery}`,
   });
   try {
     return await waitForDocument(
@@ -919,35 +929,62 @@ test("issue-842 cluster preview reuses the five-step run detail and keeps the wa
     );
     await screenshot(page, `${evidencePrefix}-completed-1366x1080.png`);
 
-    // A run that completes while the page is open must show clusters without a
-    // reload: the 15s REST poll advances the shell, then the clusters step is
-    // invalidated and refetched.
+    // The stale-cache path the progress-unit invalidation exists for: open step
+    // 5 while waiting (caching an empty payload), switch to step 4, let the run
+    // complete through the 15s poll, then open step 5 again. Without the
+    // invalidation the cached empty payload is still within staleTime and the
+    // page would keep showing the waiting card.
     fixture = {
       detail: runDetail("running"),
       range: rangeStep(),
       attribution: attributionStep(4),
       clusters: clustersStep(0),
     };
-    await open(page, { width: 1366, height: 768 }, "live", 0);
-    const live = await waitForWaiting(page, "live");
-    check(live.waiting !== null, "live run must start in the waiting state", failures);
+    await open(page, { width: 1366, height: 768 }, "stale-cache", 0);
+    await waitForWaiting(page, "stale-cache");
+    await evaluate(
+      page,
+      `document.querySelector(".stepper [data-step-key='attribution']").click()`,
+    );
+    const step4 = await waitForDocument(
+      page.session,
+      `document.querySelector(".stepper [data-step-key='attribution']")?.classList.contains("selected") &&
+        document.body.innerText.includes("第 4 步 · 对象归因")`,
+      "step 4 attribution content",
+    );
+    check(step4 === true, "the user must be able to sit on step 4", failures);
     fixture = {
       detail: runDetail("completed", { clusters: clusterCount }),
       range: rangeStep(),
       clusters: clustersStep(clusterCount),
       attribution: attributionStep(clusterCount),
     };
-    const advanced = await waitForDocument(
+    const completedWhileAway = await waitForDocument(
       page.session,
-      `(() => {
-        const badge = document.querySelector("[data-testid='cluster-status']");
-        const clusters = [...document.querySelectorAll(".cluster")];
-        return badge?.textContent?.includes("已完成") && clusters.length === ${clusterCount};
-      })()`,
-      "clusters after the run completes while the page is open",
+      `document.querySelector("[data-testid='cluster-status']")?.textContent?.includes("已完成")`,
+      "completed run shell while step 4 is open",
       40_000,
     );
-    check(advanced === true, "the page must refresh into the completed detail", failures);
+    check(
+      completedWhileAway === true,
+      "the run shell must advance while step 4 is open",
+      failures,
+    );
+    await evaluate(
+      page,
+      `document.querySelector(".stepper [data-step-key='clusters']").click()`,
+    );
+    const advanced = await waitForDocument(
+      page.session,
+      `[...document.querySelectorAll(".cluster")].length === ${clusterCount}`,
+      "clusters after returning to step 5",
+      10_000,
+    );
+    check(
+      advanced === true,
+      "returning to step 5 must refetch the completed clusters instead of the cached empty payload",
+      failures,
+    );
     await screenshot(page, `${evidencePrefix}-completed-auto-refresh-1366x768.png`);
 
     check(

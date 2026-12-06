@@ -64,6 +64,20 @@ const workspaceName = computed(
 const launching = ref(false);
 const launchError = ref("");
 
+// A full run opened through the cluster route would be mislabelled and would
+// hide steps 6/7; send it to its own detail route.
+watch(
+  () => run.value?.mode,
+  (mode) => {
+    if (mode !== "full") return;
+    void router.replace(
+      workspacePath(
+        workspaceId.value,
+        `evolution/runs/${encodeURIComponent(runId.value)}`,
+      ),
+    );
+  },
+);
 const activeTab = computed<"steps" | "logs">(() =>
   route.query.tab === "logs" ? "logs" : "steps",
 );
@@ -101,14 +115,18 @@ const { data: rangeData, error: rangeError, refetch: refetchRange } =
     workspaceId,
     runId,
     "range",
-    computed(() => rangeStep.value?.clickable === true),
+    computed(
+      () => activeTab.value === "steps" && rangeStep.value?.clickable === true,
+    ),
   );
 const { data: attributionData, refetch: refetchAttribution } =
   useEvolutionRunStep(
     workspaceId,
     runId,
     "attribution",
-    computed(() => attributionStep.value?.clickable === true),
+    computed(
+      () => activeTab.value === "steps" && attributionStep.value?.clickable === true,
+    ),
   );
 
 const runMembers = computed(() => (run.value ? runTargets(run.value) : []));
@@ -139,6 +157,7 @@ const {
   data: stepData,
   error: stepError,
   isPending: stepPending,
+  isFetching: stepFetching,
   refetch: refetchStep,
 } = useEvolutionRunStep(
   workspaceId,
@@ -216,6 +235,12 @@ const statusLabel = computed(() => {
   const snapshot = run.value;
   if (snapshot?.controlState === "paused") return "已暂停";
   if (snapshot?.controlState === "pause_requested") return "暂停中";
+  if (snapshot?.attributionReview?.phase === "review") {
+    return "待人工复核 · 对象归因";
+  }
+  if (snapshot?.attributionReview?.phase === "empty") {
+    return "已完成 · 复核名单为空";
+  }
   switch (snapshot?.status) {
     case "preparing":
       return "准备中";
@@ -241,6 +266,7 @@ const statusClass = computed(() => {
   ) {
     return "blocked";
   }
+  if (run.value?.attributionReview?.phase === "empty") return "accepted";
   switch (run.value?.status) {
     case "completed":
       return "accepted";
@@ -377,7 +403,16 @@ function retryStep(): void {
   void refetchStep();
 }
 
+/** Manual refresh keeps the run shell and the visible clusters step in one beat. */
+function refreshClustersStep(): void {
+  void refetch();
+  void refetchStep({ cancelRefetch: false });
+}
+
 function clearMissingClusterFocus(): void {
+  // A stale empty cache refetches while the deep link is being restored; only
+  // clear the query once the clusters query has settled without the target.
+  if (stepFetching.value) return;
   if (!("cluster" in route.query)) return;
   const query: LocationQueryRaw = { ...route.query };
   delete query.cluster;
@@ -443,6 +478,7 @@ function backToList(): void {
       <RunProblemBanner
         :wid="workspaceId"
         :run="run"
+        :can-manage="canManage"
         @open-logs="openTab('logs')"
       />
 
@@ -487,6 +523,10 @@ function backToList(): void {
             v-if="!completed && !launching"
             class="mode-hint"
           >聚类完成后可启动完整自进化。</span>
+          <span
+            v-else-if="!launching && launchDisabledReason"
+            class="mode-hint"
+          >{{ launchDisabledReason }}</span>
           <span class="mode-spacer" />
           <button
             class="btn primary"
@@ -571,7 +611,7 @@ function backToList(): void {
           @page-change="stepPage = $event"
           @missing-cluster-focus="clearMissingClusterFocus"
           @open-logs="openTab('logs')"
-          @refresh-step="refetchStep"
+          @refresh-step="refreshClustersStep"
           @goto-attribution="selectStep('attribution')"
         />
 
@@ -645,10 +685,12 @@ function backToList(): void {
 }
 
 .detail-head h1 {
+  min-width: 0;
   margin: 0;
   color: var(--text);
   font-size: 17px;
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 .detail-head :deep(.run-control) {
@@ -878,6 +920,31 @@ function backToList(): void {
 
   .mode-note .btn {
     margin-left: 0;
+  }
+}
+
+/* The cluster page includes the shared StepRange card, whose four-column
+   table and nowrap chips overflow a 390px document. Keep the fix local to
+   this page so the full run detail step 1 is not re-laid out. */
+@media (max-width: 560px) {
+  .cluster-preview-page :deep(table.rep) {
+    table-layout: fixed;
+  }
+
+  .cluster-preview-page :deep(table.rep th) {
+    width: 96px;
+  }
+
+  .cluster-preview-page :deep(table.rep th),
+  .cluster-preview-page :deep(table.rep td) {
+    overflow-wrap: anywhere;
+  }
+
+  .cluster-preview-page :deep(.chip),
+  .cluster-preview-page :deep(.policy-badge) {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 </style>

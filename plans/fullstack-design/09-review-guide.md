@@ -86,7 +86,7 @@
 | 第 7 步：分支名、push 状态、blocked 阶段与重试 | F13 | [05 §4.10](05-api-design.md)（`workspace/pushStatus`）· [08 §10.2](08-frontend-implementation.md) |
 | 执行日志：准备/候选/push/eval/阻塞/重试事件时间线、异常详情 | F20 | [05 §4.15](05-api-design.md) · [08 §10.4](08-frontend-implementation.md) |
 | 失败/中断：状态徽章、错误摘要、刷新后仍可查 | F20 | [06 §5.7](06-database-design.md) · [08 §10.2](08-frontend-implementation.md) |
-| 仅聚类页：banner、输入概况、聚类列表、一键转完整自进化 | F12 | [05 §4.12](05-api-design.md) · [08 §11](08-frontend-implementation.md) |
+| 仅聚类页：banner、目标与输入面板、聚类列表、一键转完整自进化 | F12 | [05 §4.12](05-api-design.md) · [08 §11](08-frontend-implementation.md) |
 | 进度实时更新（SSE） | F14 | [04 §7.3](04-backend-architecture.md) · [05 §4.14](05-api-design.md) · [08 §2.6](08-frontend-implementation.md) |
 ## 2. 已决设计问题（按原讨论顺序）
 

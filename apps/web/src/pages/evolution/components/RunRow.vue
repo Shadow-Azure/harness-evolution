@@ -307,6 +307,10 @@ function toggleError(): void {
 </template>
 
 <style scoped>
+.mono {
+  font-family: var(--mono);
+}
+
 .run-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 344px;

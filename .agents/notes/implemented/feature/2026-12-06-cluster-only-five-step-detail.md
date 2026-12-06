@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-`ClusterPreview.vue` 复用运行详情的页头、目标与输入面板、stepper、步骤内容、错误横幅与执行日志，只把 `run.steps` 截为前五步（选择范围、Session 关联、潜在 bad case、对象归因、聚类与严重度）；`iteration` / `final` 不渲染、不可选、不请求。契约中的 `run.steps` 仍是七步，页面按 `mode=cluster_only` 截取，不新增 API 字段、契约或 SSE 事件。
+`ClusterPreview.vue` 复用运行详情的页头、目标与输入面板、stepper、步骤内容、错误横幅与执行日志，只把 `run.steps` 截为前五步（选择范围、Session 关联、潜在 bad case、对象归因、聚类与严重度）；`iteration` / `final` 不渲染、不可选、不请求。契约中的 `run.steps` 仍是七步；该页面只服务 `mode=cluster_only`，无条件截取前五项，不新增 API 字段、契约或 SSE 事件。
 
 页头沿用运行详情状态色：准备中、正在执行 · 第 X/5 步、暂停、阻塞、失败、中断，完成态写「✓ 已完成 · 仅聚类」；工作区折叠区隐藏，因为仅聚类不生成 patch、不推送、不评测。页签为「五步详情 / 执行日志」，日志只跳转到前五步中可点击的节点。页头下方保留紧凑的中性模式说明与「以这批问题启动自进化 →」，完成前禁用并提示，完成后用同一对象、版本、时间段、策略与缓存开关创建完整 run。
 
