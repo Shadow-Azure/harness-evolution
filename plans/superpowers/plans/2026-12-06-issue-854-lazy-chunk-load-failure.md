@@ -98,13 +98,13 @@
 - Create: `tests/e2e/issue-854-chunk-load-failure.test.mjs`
 - Reuse: `tests/e2e/support/issue_828_attribution_failure_seed.py`（已 seed 出 `run-attribution-partial-smoke` 与列表页数据；首次使用时加注释说明依赖）。
 
-- [ ] **Step 1: 写失败测试**：`before` 仿 `issue-828` 启动 SQLite + `fixtures:seed` + 828 seed + API + Vite；登录后进 `/workspaces/ws-default/evolution`；`Fetch.enable` 匹配 `*RunDetail.vue*`，首次 `fulfillRequest` 返回 `text/html`；点击 `[data-run-id="run-attribution-partial-smoke"] .run-main`。
-- [ ] **Step 2: 断言现状失败**：出现 `.el-message` 的「操作失败，请稍后重试」且 URL 仍为 `/evolution`。
-- [ ] **Step 3: 断言修复行为**：`.chunk-reload-prompt` 可见、包含「页面资源加载失败」；通用 toast 不存在；点击「刷新页面」后 URL 为 `/evolution/runs/run-attribution-partial-smoke`，且详情页头/步骤渲染。
-- [ ] **Step 4: 第二个场景**：重新进列表，`Fetch` 改为 `failRequest`（abort），点击行后提示仍出现；点「取消」后 URL 仍为 `/evolution`；再次点击行仍能弹提示（单飞状态已复位）。
-- [ ] **Step 5: 过滤预期控制台错误**：`browserViolations` 的 `isExpectedLogEntry` 放行动态导入失败/MIME 行；其余 warning/error 仍视为违规。
-- [ ] **Step 6: 跑** `pnpm test:e2e -- --pattern issue-854`（或 `--pattern 854`），确认通过；若本地缺 venv，先 `pnpm setup:api`。
-- [ ] **Step 7: Commit**：`test(e2e): cover lazy chunk recovery (#854)`。
+- [x] **Step 1: 写失败测试**：`before` 仿 `issue-828` 启动 SQLite + `fixtures:seed` + 828 seed + API + Vite；登录后进 `/workspaces/ws-default/evolution`；`Fetch.enable` 匹配 `*RunDetail.vue*`，首次 `fulfillRequest` 返回 `text/html`；点击 `[data-run-id="run-attribution-partial-smoke"] .run-main`。
+- [ ] **Step 2: 断言现状失败**：出现 `.el-message` 的「操作失败，请稍后重试」且 URL 仍为 `/evolution`。（跳过：Task 1/2 先落地，E2E 直接验证修复后行为；无修复时该断言会失败。）
+- [x] **Step 3: 断言修复行为**：`.chunk-reload-prompt` 可见、包含「页面资源加载失败」；通用 toast 不存在；点击「刷新页面」后 URL 为 `/evolution/runs/run-attribution-partial-smoke`，且详情页头/步骤渲染。
+- [x] **Step 4: 第二个场景**：重新进列表，`Fetch` 改为 `failRequest`（abort），点击行后提示仍出现；点「取消」后 URL 仍为 `/evolution`；再次点击行仍能弹提示（单飞状态已复位）。
+- [x] **Step 5: 过滤预期控制台错误**：`browserViolations` 的 `isExpectedLogEntry` 放行动态导入失败/MIME 行；其余 warning/error 仍视为违规。
+- [x] **Step 6: 跑** `pnpm test:e2e -- --pattern issue-854`（或 `--pattern 854`），确认通过；若本地缺 venv，先 `pnpm setup:api`。
+- [x] **Step 7: Commit**：`test(e2e): cover lazy chunk recovery (#854)`。
 
 ### Task 4: 记录、计划与完整验证
 
