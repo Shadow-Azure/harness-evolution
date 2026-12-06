@@ -29,7 +29,7 @@ github:
 
 对照 V2 原型可以确认这不是「结果没渲染出来」的单一偶发问题：
 
-- 上一版 V2 原型的仅聚类结果页（`plans/14-15-ui-prototype/evolution.html#/cluster`）有「输入概况」与「聚类列表」两块主体，但它只建模了完成态，没有等待态。
+- `plans/14-15-ui-prototype` 中的仅聚类结果页（`plans/14-15-ui-prototype/evolution.html#/cluster`）有「输入概况」与「聚类列表」两块主体，但它只建模了完成态，没有等待态。
 - 当前 V2 原型（`plans/ui-prototype-v2/harness-evolution.html`）没有独立仅聚类页；运行详情第 4 步展示对象归因内容，第 5 步有 `cluster-waiting` 等待态（#722），等待时仍显示运行进度、三阶段清单、问题簇骨架与日志/刷新入口。
 - 生产 `ClusterPreview.vue` 把输入概况、聚类列表和 step 查询全部 gate 在 `status=completed` 之后，准备/归因/聚类等待期间没有等价内容，只剩 `progress.stageLabel` 一行。这个「单一状态区」来自 #674 为避免重复准备提示卡的决定；用户反馈该形态在数分钟的准备阶段仍像卡死，也没有说明后台在做什么。
 
@@ -45,7 +45,7 @@ github:
 - [08 §11 仅聚类页](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/08-frontend-implementation.md#11-仅聚类页pagesevolutionclusterpreviewvue)：输入概况、聚类列表、状态区与页级滚动契约。
 - [08 §10.1 运行详情结构](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/08-frontend-implementation.md#101-结构)：第 4/5 步的内容层级与等待态。
 - [08 §10.2 进度实时更新](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/08-frontend-implementation.md#102-交互)：`run.progress` 的轮询/SSE 口径，页面不伪造后台进度。
-- [V2 原型仅聚类结果页](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/14-15-ui-prototype/evolution.html)：输入概况与聚类列表的完成态视觉基准。
+- [早期融合原型的仅聚类结果页](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/14-15-ui-prototype/evolution.html)：输入概况与聚类列表的完成态视觉基准。
 - [V2 原型运行详情](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/harness-evolution.html)：`demo=clustering` 的 `cluster-waiting` 信息结构。
 - [#722](https://github.com/Shadow-Azure/harness-evolution/issues/722)：第 5 步聚类等待态已实现的状态分工与组件，本 issue 复用而非重造。
 
@@ -57,9 +57,9 @@ github:
 | --- | --- |
 | [![V2 原型第 4 步对象归因：统计条、归因成员分布与来源 case 结果表](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-step4-active.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-step4-active.png) | [![V2 原型第 5 步等待态：运行进度 67%、三阶段清单、问题簇骨架与刷新入口](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-waiting.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-waiting.png) |
 
-| V2 原型 · 仅聚类完成态（上一版原型） | 生产现状 · 复现截图（第 4/5 步 · 对象归因中…） |
+| 早期融合原型 · 仅聚类完成态 | 生产现状 · 复现截图（第 4/5 步 · 对象归因中…） |
 | --- | --- |
-| [![V2 原型仅聚类完成态：输入概况与按严重程度降序的簇卡](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-only.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-only.png) | [![生产复现截图：仅聚类页只有一条状态行，其余整页空白](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/production-waiting.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/production-waiting.png) |
+| [![早期融合原型仅聚类完成态：输入概况与按严重程度降序的簇卡](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-only.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-only.png) | [![生产复现截图：仅聚类页只有一条状态行，其余整页空白](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/production-waiting.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/production-waiting.png) |
 
 生产现状（用户提供的截图，同一运行、同一阶段）：
 

@@ -29,7 +29,7 @@ On 2026-12-06 a `mode=cluster_only` run was started in the production workspace 
 
 Comparing with the V2 prototypes shows this is not a one-off "results failed to render" problem:
 
-- The previous V2 prototype's cluster-only result page (`plans/14-15-ui-prototype/evolution.html#/cluster`) has an input summary and a cluster list, but only models the completed state, not a waiting state.
+- The `plans/14-15-ui-prototype` cluster-only result page (`plans/14-15-ui-prototype/evolution.html#/cluster`) has an input summary and a cluster list, but only models the completed state, not a waiting state.
 - The current V2 prototype (`plans/ui-prototype-v2/harness-evolution.html`) has no standalone cluster-only page; its run detail shows the attribution content at step 4 and a `cluster-waiting` state at step 5 (#722), including progress, a three-stage checklist, cluster skeletons and log/refresh actions.
 - Production `ClusterPreview.vue` gates the input summary, cluster list and step queries on `status=completed`; during preparation/attribution/cluster waiting there is no equivalent content, only the `progress.stageLabel` line. That single status area came from #674 to avoid a duplicate preparation card; the user reports that it still looks stuck during several minutes of preparation and does not say what the backend is doing.
 
@@ -45,7 +45,7 @@ Comparing with the V2 prototypes shows this is not a one-off "results failed to 
 - [08 §11 Cluster-only page](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/08-frontend-implementation.md#11-仅聚类页pagesevolutionclusterpreviewvue): input summary, cluster list, status area and page-scroll contract.
 - [08 §10.1 Run detail structure](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/08-frontend-implementation.md#101-结构): content hierarchy and waiting states for steps 4/5.
 - [08 §10.2 Live progress](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/08-frontend-implementation.md#102-交互): polling/SSE contract for `run.progress`; the page must not fake background progress.
-- [V2 prototype cluster-only result page](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/14-15-ui-prototype/evolution.html): visual baseline for the completed input summary and cluster list.
+- [Earlier merged prototype's cluster-only result page](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/14-15-ui-prototype/evolution.html): visual baseline for the completed input summary and cluster list.
 - [V2 prototype run detail](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/harness-evolution.html): information structure of the `demo=clustering` `cluster-waiting` state.
 - [#722](https://github.com/Shadow-Azure/harness-evolution/issues/722): step-5 cluster waiting state already implemented; this issue reuses it rather than rebuilding it.
 
@@ -57,9 +57,9 @@ Same 1408×788 CSS viewport, 2× DPR, light theme; production is a real run, pro
 | --- | --- |
 | [![V2 prototype step 4 attribution: stat strip, member distribution and source-case result table](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-step4-active.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-step4-active.png) | [![V2 prototype step 5 waiting: 67% run progress, three-stage checklist, cluster skeletons and refresh action](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-waiting.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-waiting.png) |
 
-| V2 prototype · cluster-only completed (previous prototype) | Production · reproduction (step 4/5, 对象归因中…) |
+| Earlier merged prototype · cluster-only completed | Production · reproduction (step 4/5, 对象归因中…) |
 | --- | --- |
-| [![V2 prototype cluster-only completed: input summary and severity-sorted cluster cards](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-only.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-only.png) | [![Production reproduction: cluster-only page with one status line and the rest blank](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/production-waiting.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/production-waiting.png) |
+| [![Earlier merged prototype cluster-only completed: input summary and severity-sorted cluster cards](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-only.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-only.png) | [![Production reproduction: cluster-only page with one status line and the rest blank](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/production-waiting.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/production-waiting.png) |
 
 Production state (screenshot provided by the user, same run and stage):
 
