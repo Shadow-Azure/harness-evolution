@@ -786,20 +786,21 @@ test("m11-05 v2 cross-stack smoke walks auth, workspace, ingest, overview, sessi
       page.session,
       `(() => {
         const badge = document.querySelector("[data-testid='cluster-status']");
-        const detail = document.querySelector("[data-testid='cluster-status-detail']");
-        if (!badge || !detail) return null;
-        const statusText = (badge.textContent || "") + " " + (detail.textContent || "");
+        const steps = [...document.querySelectorAll(".stepper [data-step-key]")];
+        if (!badge || !badge.textContent.includes("仅聚类")) return null;
+        if (steps.length !== 5) return null;
         const cards = [...document.querySelectorAll(".cluster")];
         const text = document.body.textContent || "";
-        if (!statusText.includes("聚类完成") || cards.length === 0) return null;
+        if (cards.length === 0) return null;
         return {
           cardCount: cards.length,
-          hasSummary: text.includes("输入概况"),
-          hasHeading: text.includes("聚类出的"),
+          hasSummary: text.includes("目标与输入"),
+          hasHeading: text.includes("第 5 步 · 聚类与严重度"),
           hasLaunch: Boolean(
             document.querySelector("[data-testid='cluster-launch-full']")
           ),
-          statusText,
+          hasWorkspace: Boolean(document.querySelector("[data-testid='run-workspace']")),
+          statusText: badge.textContent || "",
           text,
         };
       })()`,
@@ -809,6 +810,7 @@ test("m11-05 v2 cross-stack smoke walks auth, workspace, ingest, overview, sessi
     assert.equal(clusterPage.hasSummary, true, JSON.stringify(clusterPage));
     assert.equal(clusterPage.hasHeading, true, JSON.stringify(clusterPage));
     assert.equal(clusterPage.hasLaunch, true, JSON.stringify(clusterPage));
+    assert.equal(clusterPage.hasWorkspace, false, JSON.stringify(clusterPage));
     assert.doesNotMatch(clusterPage.statusText, /迭代|第 6\/7|completed/);
     assert.match(clusterPage.text, /严重程度/);
     assert.match(clusterPage.text, /来源归因报告/);
@@ -842,7 +844,8 @@ test("m11-05 v2 cross-stack smoke walks auth, workspace, ingest, overview, sessi
       "cluster-only list card stage",
     );
     assert.equal(clusterCard.badge, "✓ 已完成 · 仅聚类");
-    assert.match(clusterCard.text, /仅聚类分析 · 未执行 patch 生成与评测迭代/);
+    assert.match(clusterCard.text, /聚类完成 · \d+ 个簇/);
+    assert.match(clusterCard.text, /未执行 patch \/ 评测迭代/);
     assert.doesNotMatch(clusterCard.text, /已跑轮次|第 6\/7/);
     await screenshot(page, "09b-cluster-run-card.png");
 

@@ -15,7 +15,7 @@ const props = defineProps<{
   title?: string;
   subtitle?: string;
   caseSessions?: Record<string, string>;
-  /** Run shell behind the step; absent on the cluster-preview page. */
+  /** Run shell behind the step; absent for callers without one. */
   run?: EvolutionRunCard;
   /** Ready attribution conclusions (step-4 rows); falls back to run stats. */
   attributedCount?: number;
@@ -158,7 +158,7 @@ const failurePolicyLabel = computed(() =>
  * a prototype-unmodeled extension for runs stopped before clustering ends.
  * `null` means clusters exist or the payload failure banner already explains
  * the emptiness; `legacy` keeps the historical one-line copy for callers
- * without a run shell (cluster preview).
+ * without a run shell.
  */
 type ClustersEmptyState =
   | "legacy"

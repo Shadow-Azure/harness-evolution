@@ -17,13 +17,12 @@ import {
 
 const root = process.cwd();
 const apiDir = path.join(root, "apps/api");
-const python = path.join(apiDir, ".venv", "bin", "python");
 const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
-const initialPassword = "issue-674-initial-password";
-const finalPassword = "issue-674-final-password";
-const secret = "issue-674-signing-secret-with-sufficient-length";
+const initialPassword = "issue-842-initial-password";
+const finalPassword = "issue-842-final-password";
+const secret = "issue-842-signing-secret-with-sufficient-length";
 const workspaceId = "ws-default";
-const runId = "run-cluster-layout";
+const runId = "run-cluster-detail";
 const runApi = `/api/workspaces/${workspaceId}/evolution/runs/${runId}`;
 const longTargetName = `synthetic-review-${"long-name-".repeat(10)}`;
 const evidenceDir = process.env.HE_EVIDENCE_DIR ?? "";
@@ -38,17 +37,62 @@ let webLogs = "";
 let fixture = {};
 let mockFailures = [];
 
+const STEP_TITLES = [
+  "选择范围",
+  "Session 关联",
+  "潜在 bad case",
+  "对象归因",
+  "聚类与严重度",
+  "迭代优化",
+  "测试集终评",
+];
+const STEP_KEYS = [
+  "range",
+  "sessions",
+  "potential",
+  "attribution",
+  "clusters",
+  "iteration",
+  "final",
+];
+
+function clusterSteps(unit, status, forcedActive = []) {
+  return STEP_KEYS.map((key, index) => {
+    let stepStatus;
+    if (unit >= index + 1) stepStatus = "done";
+    else if (
+      (status === "preparing" || status === "running") &&
+      index === unit
+    ) {
+      stepStatus = "active";
+    } else if (forcedActive.includes(key)) {
+      stepStatus = "active";
+    } else {
+      stepStatus = "pending";
+    }
+    return {
+      key,
+      index,
+      title: STEP_TITLES[index],
+      status: stepStatus,
+      clickable: stepStatus !== "pending",
+      detail: null,
+    };
+  });
+}
+
 function runDetail(status, options = {}) {
-  const completed = status === "completed";
+  const unit =
+    options.unit ?? (status === "completed" ? 5 : status === "preparing" ? 0 : 4);
   const stageLabel =
     status === "completed"
       ? "第 5/5 步 · 聚类完成"
-      : status === "running"
-        ? "第 2/5 步 · 关联 Session 中…"
-        : "第 1/5 步 · 选择范围中…";
+      : status === "preparing"
+        ? "第 1/5 步 · 选择范围中…"
+        : "第 5/5 步 · 聚类与严重度排序中…";
   return {
     runId,
-    title: "synthetic cluster preview",
+    title: "synthetic-review synthetic-1 自进化",
     mode: "cluster_only",
     target: {
       type: "skill",
@@ -62,9 +106,10 @@ function runDetail(status, options = {}) {
     createdBy: "Administrator",
     createdAt: "2026-11-28T08:00:00+08:00",
     status,
-    controlState: options.controlState ?? null,
-    canPause: status === "preparing" || status === "running",
-    canResume: false,
+    controlState: options.controlState ?? "running",
+    canPause:
+      options.canPause ?? (status === "preparing" || status === "running"),
+    canResume: options.canResume ?? options.controlState === "paused",
     error: options.error ?? null,
     stats: {
       sessions: 4,
@@ -77,9 +122,9 @@ function runDetail(status, options = {}) {
       byCategory: { flow: 0, context: 0, model: 0, prompt: 7, error: 0 },
     },
     progress: {
-      unit: completed ? 5 : status === "running" ? 2 : 0,
+      unit,
       total: 5,
-      percent: completed ? 100 : status === "running" ? 40 : 0,
+      percent: status === "completed" ? 100 : Math.round((unit * 100) / 5),
       stageLabel,
       doneRounds: 0,
       accepted: 0,
@@ -93,6 +138,7 @@ function runDetail(status, options = {}) {
       repoUrl: "https://example.invalid/skills.git",
       pushRepoUrl: "https://example.invalid/fork/skills.git",
       subDir: "skills/synthetic-review",
+      subDirs: ["skills/synthetic-review"],
       repoPath: null,
       baseRef: null,
       baseCommit: null,
@@ -104,7 +150,7 @@ function runDetail(status, options = {}) {
       pushError: null,
     },
     lastEventSeq: 0,
-    steps: [],
+    steps: clusterSteps(unit, status, options.forcedActive ?? []),
   };
 }
 
@@ -143,7 +189,7 @@ function clustersStep(count) {
     key: "clusters",
     index: 4,
     title: "聚类与严重度",
-    status: "done",
+    status: count > 0 ? "done" : "active",
     clickable: true,
     detail: null,
     payload: {
@@ -181,7 +227,13 @@ function attributionStep(count) {
     clickable: true,
     detail: null,
     payload: {
-      summary: { potential: count, reused: 0, fresh: count, nonTarget: 0 },
+      summary: {
+        potential: count,
+        reports: count,
+        reused: 0,
+        fresh: count,
+        nonTarget: 0,
+      },
       rows: Array.from({ length: count }, (_, index) => ({
         badCaseId: `badcase-layout-${index + 1}`,
         sessionId: `session-layout-${index + 1}`,
@@ -258,6 +310,9 @@ function responseFor(pathname) {
   if (pathname === `${runApi}/steps/range`) return fixture.range ?? null;
   if (pathname === `${runApi}/steps/clusters`) return fixture.clusters ?? null;
   if (pathname === `${runApi}/steps/attribution`) return fixture.attribution ?? null;
+  if (pathname === `${runApi}/attribution-jobs`) {
+    return fixture.attributionJobs ?? { items: [] };
+  }
   return null;
 }
 
@@ -320,15 +375,18 @@ async function screenshot(page, filename) {
 const snapshotExpression = (token, expectedClusters) => `(() => {
   if (!location.search.includes(${JSON.stringify(token)})) return null;
   const root = document.querySelector("[data-testid='evolution-cluster-preview']");
-  const status = document.querySelector("[data-testid='cluster-status-detail']");
+  const head = document.querySelector(".detail-head");
   const badge = document.querySelector("[data-testid='cluster-status']");
   const mode = document.querySelector(".mode-note");
-  const head = document.querySelector(".detail-head");
+  const tabs = document.querySelector(".detail-tabs");
+  const info = document.querySelector("[data-testid='run-info-panel']");
+  const stepper = document.querySelector(".stepper");
   const back = document.querySelector(".back");
-  const target = document.querySelector(".target-chip");
-  if (!root || !status || !badge || !mode || !head || !back) return null;
+  const launch = document.querySelector("[data-testid='cluster-launch-full']");
+  if (!root || !head || !badge || !mode || !tabs || !info || !stepper || !back) return null;
   const clusters = [...document.querySelectorAll(".cluster")];
   if (clusters.length !== ${expectedClusters}) return null;
+  const waiting = document.querySelector("[data-testid='cluster-waiting']");
   const box = (node) => {
     if (!node) return null;
     const rect = node.getBoundingClientRect();
@@ -343,11 +401,9 @@ const snapshotExpression = (token, expectedClusters) => `(() => {
   };
   const style = getComputedStyle(root);
   const rootBox = box(root);
-  const statusBox = box(status);
-  const modeBox = box(mode);
-  const headBox = box(head);
   const children = [...root.children].map(box).filter(Boolean);
   const contentBottom = Math.max(...children.map((item) => item.bottom));
+  const stepKeys = [...stepper.querySelectorAll("[data-step-key]")].map((node) => node.getAttribute("data-step-key"));
   return {
     viewport: { width: innerWidth, height: innerHeight },
     root: {
@@ -363,24 +419,38 @@ const snapshotExpression = (token, expectedClusters) => `(() => {
       paddingLeft: Number.parseFloat(style.paddingLeft),
     },
     back: box(back),
-    head: headBox,
-    mode: modeBox,
-    status: statusBox,
-    target: box(target),
-    headToMode: modeBox.top - headBox.bottom,
-    modeToStatus: statusBox.top - modeBox.bottom,
+    head: box(head),
+    tabs: box(tabs),
+    mode: box(mode),
+    modeHeight: box(mode)?.height ?? 0,
+    info: box(info),
+    stepper: box(stepper),
+    headToTabs: box(tabs).top - box(head).bottom,
+    tabsToMode: box(mode).top - box(tabs).bottom,
+    modeToInfo: box(info).top - box(mode).bottom,
     bottomGap: rootBox.bottom - contentBottom,
     document: {
       scrollWidth: document.scrollingElement.scrollWidth,
       clientWidth: document.scrollingElement.clientWidth,
     },
     badge: badge.textContent.trim(),
-    statusText: status.textContent.trim(),
     modeText: mode.textContent.replace(/\\s+/g, " ").trim(),
-    targetText: target.textContent.trim(),
-    targetTitle: target.getAttribute("title"),
+    launchDisabled: launch ? launch.disabled : null,
+    stepKeys,
+    selectedKey: stepper.querySelector(".xstep.selected")?.getAttribute("data-step-key") ?? null,
+    hasWorkspace: Boolean(document.querySelector("[data-testid='run-workspace']")),
+    waiting: waiting
+      ? {
+          text: waiting.textContent.replace(/\\s+/g, " ").trim(),
+          paused: waiting.classList.contains("is-paused"),
+          pulseCount: waiting.querySelectorAll(".pulse").length,
+          skeleton: Boolean(waiting.querySelector(".cw-skeleton")),
+          steps: waiting.querySelectorAll(".cw-step").length,
+          progress: [...waiting.querySelectorAll(".cw-pct")].map((node) => node.textContent.trim()).join(" "),
+        }
+      : null,
     duplicatePreparing: document.body.textContent.includes("正在准备聚类结果"),
-    clusterCount: clusters.length,
+    text: document.body.innerText.slice(0, 2000),
   };
 })()`;
 
@@ -418,11 +488,20 @@ async function open(page, viewport, token, expectedClusters, mobile = false) {
   }
 }
 
+async function waitForWaiting(page, token) {
+  await waitForDocument(
+    page.session,
+    `Boolean(document.querySelector("[data-testid='cluster-waiting']"))`,
+    "cluster waiting panel",
+  );
+  return await evaluate(page, snapshotExpression(token, 0));
+}
+
 function check(condition, message, failures) {
   if (!condition) failures.push(message);
 }
 
-function expectTopAligned(snapshot, label, failures) {
+function expectFiveStepDetail(snapshot, label, failures) {
   check(
     snapshot.root.overflowY === "auto",
     `${label}: page must own page-level scrolling, got ${snapshot.root.overflowY}`,
@@ -438,19 +517,25 @@ function expectTopAligned(snapshot, label, failures) {
     `${label}: back entry must start at the content box top`,
     failures,
   );
-  check(
-    snapshot.headToMode >= 10 && snapshot.headToMode <= 20,
-    `${label}: header-to-mode gap must stay on the 14px detail rhythm, got ${snapshot.headToMode}`,
-    failures,
-  );
-  check(
-    snapshot.modeToStatus >= 10 && snapshot.modeToStatus <= 20,
-    `${label}: mode-to-status gap must stay on the 14px detail rhythm, got ${snapshot.modeToStatus}`,
-    failures,
-  );
+  for (const [name, gap] of [
+    ["header-to-tabs", snapshot.headToTabs],
+    ["tabs-to-mode", snapshot.tabsToMode],
+    ["mode-to-info", snapshot.modeToInfo],
+  ]) {
+    check(
+      gap >= 10 && gap <= 20,
+      `${label}: ${name} gap must stay on the 14px detail rhythm, got ${gap}`,
+      failures,
+    );
+  }
   check(
     snapshot.document.scrollWidth === snapshot.document.clientWidth,
     `${label}: the document must not overflow horizontally`,
+    failures,
+  );
+  check(
+    !snapshot.hasWorkspace,
+    `${label}: cluster-only runs must not show the workspace disclosure`,
     failures,
   );
   check(
@@ -458,14 +543,18 @@ function expectTopAligned(snapshot, label, failures) {
     `${label}: preparing state must not render the duplicate preparation card`,
     failures,
   );
+  check(
+    snapshot.stepKeys.length === 5 &&
+      snapshot.stepKeys.join(",") === "range,sessions,potential,attribution,clusters",
+    `${label}: the stepper must show exactly the first five steps, got ${snapshot.stepKeys.join(",")}`,
+    failures,
+  );
 }
 
 function expectStable(short, tall, label, failures) {
   const pairs = [
-    ["status height", short.status.height, tall.status.height],
-    ["mode height", short.mode.height, tall.mode.height],
-    ["head-to-mode gap", short.headToMode, tall.headToMode],
-    ["mode-to-status gap", short.modeToStatus, tall.modeToStatus],
+    ["mode height", short.modeHeight, tall.modeHeight],
+    ["mode-to-info gap", short.modeToInfo, tall.modeToInfo],
   ];
   for (const [name, first, second] of pairs) {
     check(
@@ -477,10 +566,10 @@ function expectStable(short, tall, label, failures) {
 }
 
 before(async () => {
-  dataDir = await mkdtemp(path.join(tmpdir(), "harness-issue-674-data-"));
+  dataDir = await mkdtemp(path.join(tmpdir(), "harness-issue-842-data-"));
   screenshotsDir = evidenceDir
     ? path.join(evidenceDir)
-    : await mkdtemp(path.join(tmpdir(), "harness-issue-674-screenshots-"));
+    : await mkdtemp(path.join(tmpdir(), "harness-issue-842-screenshots-"));
   await mkdir(screenshotsDir, { recursive: true });
   const env = {
     ...process.env,
@@ -562,7 +651,7 @@ after(async () => {
   }
 });
 
-test("issue-674 cluster preview keeps short states compact and multi-cluster results scrollable", async () => {
+test("issue-842 cluster preview reuses the five-step run detail and keeps the waiting state compact", async () => {
   const page = await createBrowserPage();
   const violations = browserViolations(page.session);
   const failures = [];
@@ -573,34 +662,46 @@ test("issue-674 cluster preview keeps short states compact and multi-cluster res
 
     fixture = {
       detail: runDetail("preparing"),
+      range: rangeStep(),
     };
     const short = await open(page, { width: 1366, height: 768 }, "preparing", 0);
-    expectTopAligned(short, "preparing 1366x768", failures);
+    expectFiveStepDetail(short, "preparing 1366x768", failures);
     check(short.badge === "准备中", `preparing badge: ${short.badge}`, failures);
     check(
-      short.statusText.includes("第 1/5 步 · 选择范围中…"),
-      `preparing status copy must come from progress.stageLabel: ${short.statusText}`,
+      short.selectedKey === "range",
+      `preparing must open step 1, got ${short.selectedKey}`,
       failures,
     );
     check(
-      short.targetTitle === short.targetText,
-      `long object name must expose the full value: ${short.targetTitle}`,
+      short.text.includes("目标与输入") &&
+        short.text.includes("第 1 步 · 选择范围"),
+      "preparing must render the input panel and the current step content",
       failures,
     );
     check(
-      short.bottomGap > 100,
-      `preparing 1366x768: the remaining space must sit below the content, got ${short.bottomGap}`,
+      short.text.includes("时间段内当前空间上报的 bad case 是本次聚类分析的候选集"),
+      "cluster-only input panel must use the cluster-analysis subtitle",
+      failures,
+    );
+    check(
+      short.launchDisabled === true,
+      "the full-run launch must stay disabled until clustering completes",
+      failures,
+    );
+    check(
+      short.modeText.includes("聚类完成后可启动完整自进化"),
+      "the mode note must explain why the launch is disabled",
       failures,
     );
     await screenshot(page, `${evidencePrefix}-preparing-1366x768.png`);
 
     const tall = await open(page, { width: 1366, height: 1080 }, "preparing-tall", 0);
-    expectTopAligned(tall, "preparing 1366x1080", failures);
+    expectFiveStepDetail(tall, "preparing 1366x1080", failures);
     expectStable(short, tall, "preparing 1366x768 vs 1366x1080", failures);
     await screenshot(page, `${evidencePrefix}-preparing-1366x1080.png`);
 
     const wide = await open(page, { width: 1920, height: 1080 }, "preparing-wide", 0);
-    expectTopAligned(wide, "preparing 1920x1080", failures);
+    expectFiveStepDetail(wide, "preparing 1920x1080", failures);
     expectStable(tall, wide, "preparing 1366x1080 vs 1920x1080", failures);
     await screenshot(page, `${evidencePrefix}-preparing-1920x1080.png`);
 
@@ -628,6 +729,109 @@ test("issue-674 cluster preview keeps short states compact and multi-cluster res
     );
     await screenshot(page, `${evidencePrefix}-preparing-390x844.png`);
 
+    fixture = {
+      detail: runDetail("running"),
+      range: rangeStep(),
+      attribution: attributionStep(4),
+      clusters: clustersStep(0),
+    };
+    await open(page, { width: 1366, height: 768 }, "waiting", 0);
+    const waitingShort = await waitForWaiting(page, "waiting");
+    expectFiveStepDetail(waitingShort, "waiting 1366x768", failures);
+    check(
+      waitingShort.badge === "正在执行 · 第 5/5 步",
+      `waiting badge: ${waitingShort.badge}`,
+      failures,
+    );
+    check(
+      waitingShort.selectedKey === "clusters",
+      `waiting must open step 5, got ${waitingShort.selectedKey}`,
+      failures,
+    );
+    check(
+      waitingShort.waiting !== null,
+      "waiting must render the shared cluster-waiting panel",
+      failures,
+    );
+    check(
+      waitingShort.waiting?.text.includes("正在聚类与严重度排序") === true,
+      `waiting headline: ${waitingShort.waiting?.text}`,
+      failures,
+    );
+    check(
+      waitingShort.waiting?.text.includes("归因结论已就绪") === true &&
+        waitingShort.waiting?.text.includes("4 条") === true,
+      `waiting checklist must use the real attribution count: ${waitingShort.waiting?.text}`,
+      failures,
+    );
+    check(
+      waitingShort.waiting?.steps === 3,
+      `waiting must render the three-stage checklist, got ${waitingShort.waiting?.steps}`,
+      failures,
+    );
+    check(
+      waitingShort.waiting?.progress === "运行进度 80%",
+      `waiting progress must come from run.progress: ${waitingShort.waiting?.progress}`,
+      failures,
+    );
+    check(
+      waitingShort.waiting?.skeleton === true,
+      "waiting must render the cluster skeletons",
+      failures,
+    );
+    check(
+      waitingShort.launchDisabled === true,
+      "the full-run launch must stay disabled while clustering",
+      failures,
+    );
+    await screenshot(page, `${evidencePrefix}-waiting-1366x768.png`);
+
+    await open(page, { width: 1500, height: 900 }, "waiting-hero", 0);
+    const waitingHero = await waitForWaiting(page, "waiting-hero");
+    expectFiveStepDetail(waitingHero, "waiting 1500x900", failures);
+    await screenshot(page, `${evidencePrefix}-waiting-1500x900.png`);
+    await evaluate(
+      page,
+      `document.querySelector("[data-testid='cluster-waiting']").scrollIntoView({ block: "start" })`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await screenshot(page, `${evidencePrefix}-waiting-card-1500x900.png`);
+
+    fixture = {
+      detail: runDetail("running", {
+        controlState: "paused",
+        canPause: false,
+        canResume: true,
+      }),
+      range: rangeStep(),
+      attribution: attributionStep(4),
+      clusters: clustersStep(0),
+    };
+    await open(page, { width: 1366, height: 768 }, "paused", 0);
+    const paused = await waitForWaiting(page, "paused");
+    expectFiveStepDetail(paused, "paused 1366x768", failures);
+    check(
+      paused.badge === "已暂停",
+      `paused badge: ${paused.badge}`,
+      failures,
+    );
+    check(
+      paused.waiting?.paused === true,
+      "paused waiting must freeze the panel",
+      failures,
+    );
+    check(
+      paused.waiting?.pulseCount === 0,
+      "paused waiting must stop the pulse animations",
+      failures,
+    );
+    check(
+      paused.waiting?.text.includes("聚类已暂停") === true,
+      `paused waiting copy: ${paused.waiting?.text}`,
+      failures,
+    );
+    await screenshot(page, `${evidencePrefix}-paused-waiting-1366x768.png`);
+
     const clusterCount = 10;
     fixture = {
       detail: runDetail("completed", { clusters: clusterCount }),
@@ -641,15 +845,20 @@ test("issue-674 cluster preview keeps short states compact and multi-cluster res
       "completed",
       clusterCount,
     );
-    expectTopAligned(completed, "completed 1366x768", failures);
+    expectFiveStepDetail(completed, "completed 1366x768", failures);
     check(
-      completed.badge === "已完成",
+      completed.badge === "✓ 已完成 · 仅聚类",
       `completed badge: ${completed.badge}`,
       failures,
     );
     check(
-      completed.statusText.includes("第 5/5 步 · 聚类完成"),
-      `completed status copy: ${completed.statusText}`,
+      completed.selectedKey === "clusters",
+      `completed must open step 5, got ${completed.selectedKey}`,
+      failures,
+    );
+    check(
+      completed.launchDisabled === false,
+      "the full-run launch must be enabled after clustering",
       failures,
     );
     check(
@@ -658,8 +867,8 @@ test("issue-674 cluster preview keeps short states compact and multi-cluster res
       failures,
     );
     check(
-      completed.mode.height <= 48,
-      `mode note must stay a compact strip, got ${completed.mode.height}`,
+      completed.modeHeight <= 64,
+      `mode note must stay a compact strip, got ${completed.modeHeight}`,
       failures,
     );
     await screenshot(page, `${evidencePrefix}-completed-1366x768.png`);
@@ -689,13 +898,22 @@ test("issue-674 cluster preview keeps short states compact and multi-cluster res
     );
     await screenshot(page, `${evidencePrefix}-completed-1366x768-scrolled.png`);
 
+    const completedHero = await open(
+      page,
+      { width: 1500, height: 900 },
+      "completed-hero",
+      clusterCount,
+    );
+    expectFiveStepDetail(completedHero, "completed 1500x900", failures);
+    await screenshot(page, `${evidencePrefix}-completed-1500x900.png`);
+
     const completedTall = await open(
       page,
       { width: 1366, height: 1080 },
       "completed-tall",
       clusterCount,
     );
-    expectTopAligned(completedTall, "completed 1366x1080", failures);
+    expectFiveStepDetail(completedTall, "completed 1366x1080", failures);
     expectStable(
       completed,
       completedTall,
@@ -703,6 +921,64 @@ test("issue-674 cluster preview keeps short states compact and multi-cluster res
       failures,
     );
     await screenshot(page, `${evidencePrefix}-completed-1366x1080.png`);
+
+    // The stale-cache path the progress-unit invalidation exists for: open step
+    // 5 while waiting (caching an empty payload), switch to step 4, let the run
+    // complete through the 15s poll, then open step 5 again. Without the
+    // invalidation the cached empty payload is still within staleTime and the
+    // page would keep showing the waiting card.
+    fixture = {
+      detail: runDetail("running"),
+      range: rangeStep(),
+      attribution: attributionStep(4),
+      clusters: clustersStep(0),
+    };
+    await open(page, { width: 1366, height: 768 }, "stale-cache", 0);
+    await waitForWaiting(page, "stale-cache");
+    await evaluate(
+      page,
+      `document.querySelector(".stepper [data-step-key='attribution']").click()`,
+    );
+    const step4 = await waitForDocument(
+      page.session,
+      `document.querySelector(".stepper [data-step-key='attribution']")?.classList.contains("selected") &&
+        document.body.innerText.includes("第 4 步 · 对象归因")`,
+      "step 4 attribution content",
+    );
+    check(step4 === true, "the user must be able to sit on step 4", failures);
+    fixture = {
+      detail: runDetail("completed", { clusters: clusterCount }),
+      range: rangeStep(),
+      clusters: clustersStep(clusterCount),
+      attribution: attributionStep(clusterCount),
+    };
+    const completedWhileAway = await waitForDocument(
+      page.session,
+      `document.querySelector("[data-testid='cluster-status']")?.textContent?.includes("已完成")`,
+      "completed run shell while step 4 is open",
+      40_000,
+    );
+    check(
+      completedWhileAway === true,
+      "the run shell must advance while step 4 is open",
+      failures,
+    );
+    await evaluate(
+      page,
+      `document.querySelector(".stepper [data-step-key='clusters']").click()`,
+    );
+    const advanced = await waitForDocument(
+      page.session,
+      `[...document.querySelectorAll(".cluster")].length === ${clusterCount}`,
+      "clusters after returning to step 5",
+      10_000,
+    );
+    check(
+      advanced === true,
+      "returning to step 5 must refetch the completed clusters instead of the cached empty payload",
+      failures,
+    );
+    await screenshot(page, `${evidencePrefix}-completed-auto-refresh-1366x768.png`);
 
     check(
       mockFailures.length === 0,

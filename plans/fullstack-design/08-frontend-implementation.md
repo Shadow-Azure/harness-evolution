@@ -883,14 +883,16 @@ RunLogPanel.vue
 
 ## 11. 仅聚类页（`pages/evolution/ClusterPreview.vue`）
 
-- 页面先处理 `preparing`：状态徽标与单一状态区展示 `progress.stageLabel`（准备态为真实的五步流程文案，见 [07 §5.11](07-backend-implementation.md)），轮询 `GET /runs/{rid}` 到 `status=completed`，再拉 `steps/clusters`；不再额外渲染重复的准备提示卡。
-- 顶部模式说明是紧凑的中性信息条："仅聚类分析：未执行 patch 生成与评测迭代" + 「以这批问题启动自进化 →」，不使用大面积警告卡。
-- 输入概况：关联 Session / 潜在 bad case / 聚类数。
-- 聚类列表：每簇展示分类、来源归因报告数、严重程度，簇内来源归因报告表（可展开；报告 ID 可深链归因分析，bad case 仅作来源链接）。簇标题由 `steps/clusters` 的 `description` 单行截断生成，描述是对成员归因结论的根因归纳；降级时为 `{type} 类问题 · {N} 条归因（聚类降级）`，两者都不再取第一个成员 bad case 标题。
-- 来源报告表的深链直接用行内 `sessionId`、`attributionId`、`reportRevision` 拼出 `/workspaces/{wid}/sessions/{sid}/errors?case={badCaseId}&tab=attr&at={attributionId}&revision={reportRevision}`；`steps/clusters` / `steps/iteration` 的 `cases[]` 已携带这些字段，页面不再并行读取 `steps/attribution`。
-- 数据来自 `mode=cluster_only` 的 run（`GET /runs/{rid}/steps/clusters`）；「启动自进化」用同一条件再创建 `mode=full` 的 run（同样 202）。
-- 状态口径由后端给：`cluster_only` 的可见进度是 5 步，完成态 `progress.stageLabel` 为「第 5/5 步 · 聚类完成」，不出现迭代轮次；页面用中文状态徽标，不直接渲染 `completed` 等原始枚举。失败、阻塞、中断的原因并入同一状态区，不另起重复标题。
-- 页面根节点按运行详情的约定承担页级滚动（`height` + `overflow-y: auto`），并设置 `align-content: start`：内容按自身高度从顶部排列，剩余空白留在内容下方，内容长时可以滚到最后一个簇；簇卡直接复用运行详情第 5 步的 `StepClusters`。长对象名在标题区换行，并可通过 `title` 查看完整值。
+仅聚类不是另一套详情页：它复用运行详情的页头、目标与输入面板、stepper 与步骤内容，只把 `run.steps` 收为前五步（选择范围、Session 关联、潜在 bad case、对象归因、聚类与严重度），去掉迭代优化与测试集终评。页头使用「仅聚类」完成态徽标与「五步详情」页签，工作区折叠区不展示；`run.steps` 契约仍是七步，页面按 `mode=cluster_only` 截取前五项并拒绝 `iteration` / `final` 查询。
+
+- 状态徽标沿用运行详情的口径：准备中、正在执行 · 第 X/5 步、待人工复核 · 对象归因、已暂停、暂停中、已阻塞、失败、已中断；完成态写「✓ 已完成 · 仅聚类」，复核名单为空时写「已完成 · 复核名单为空」。失败、阻塞、中断的原因由页头下方的共享错误横幅展示，不另起重复状态区。
+- 页签为「五步详情 / 执行日志」；执行日志复用 `RunLogPanel`，事件只跳转到前五步中可点击的节点。
+- 页签下方是紧凑中性模式说明："仅聚类分析 · 展示该对象在所选条件下识别出的问题，未执行 patch 生成与评测迭代。" 右侧是「以这批问题启动自进化 →」；聚类完成前按钮禁用并提示「聚类完成后可启动完整自进化。」，完成后用同一对象、版本、时间段、策略与缓存开关创建 `mode=full` 的 run。
+- 目标与输入面板复用运行详情的共享组件，副标题改为「本次聚类分析的候选集」，其余对象、版本、Session、bad case、归因结论分布与策略/缓存口径不变；面板数据来自 `run.stats` 与已到达的 `steps/range` / `steps/attribution`。
+- stepper 与步骤内容复用运行详情的组件与取数口径：按 step 的 `clickable` 请求 `steps/{key}`，Session 与潜在 bad case 分别 4 条/页、5 条/页，对象归因直接渲染第 4 步产出。准备中只在当前步骤上方保留一行「已受理，正在准备筛选与聚类」的提示，不恢复已删除的重复准备卡。
+- 第 5 步等待中把 `run` 与第 4 步归因条数传入共享 `StepClusters`，显示运行进度、三阶段清单与问题簇骨架；暂停/暂停中冻结文案与骨架，阻塞/中断不承诺自动刷新。完成后显示簇列表，簇卡、来源报告表与深链口径与运行详情完全一致。
+- 轮询 `GET /runs/{rid}`（`runDetailRefetchInterval`）；每次 `run.progress` 推进都失效 `steps/clusters`，完成时无需手动刷新即可出现簇卡。页面不新增 SSE 事件、API 字段或前端伪造的子进度。
+- 页面根节点按运行详情的约定承担页级滚动（`height` + `overflow-y: auto`），并设置 `align-content: start`：内容按自身高度从顶部排列，剩余空白留在内容下方，内容长时可以滚到最后一个簇；窄屏切换为文档滚动且无横向溢出。长对象名在面板内换行，并可通过 `title` 查看完整值。
 
 ## 12. 样式与视觉实现
 

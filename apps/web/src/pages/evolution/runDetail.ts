@@ -72,7 +72,7 @@ export function memberScopeDir(
 
 /**
  * Select the first active step, otherwise the last completed step.
- * @param steps Seven backend-owned run steps.
+ * @param steps Backend-owned run steps (seven for full runs, five for cluster preview).
  * @returns The stable key to open when no valid query selection exists.
  */
 export function defaultRunStepKey(steps: readonly RunStep[]): EvolutionStepKey {
@@ -85,7 +85,7 @@ export function defaultRunStepKey(steps: readonly RunStep[]): EvolutionStepKey {
 /**
  * Resolve a route query key against backend-derived clickable state.
  * @param value Query-string value.
- * @param steps Seven backend-owned run steps.
+ * @param steps Backend-owned run steps (seven for full runs, five for cluster preview).
  * @returns A valid reached key or the default key.
  */
 export function resolveRunStepKey(
