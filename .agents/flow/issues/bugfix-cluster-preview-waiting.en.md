@@ -1,6 +1,6 @@
 This is by an automated agent, not a human.
 
-# Cluster-only preview goes blank during attribution instead of showing the run-detail waiting state
+# Cluster-only page adopts the full self-evolution detail layout with five steps
 
 English | [中文](bugfix-cluster-preview-waiting.md)
 
@@ -10,7 +10,7 @@ id: bugfix-120
 milestone: bugfix
 depends: []
 priority: P2
-status: backlog
+status: in-progress
 scope:
   - apps/web/**
   - plans/**
@@ -25,66 +25,69 @@ github:
 
 ## Background
 
-On 2026-12-06 a `mode=cluster_only` run was started in the production workspace OpenSpec-cn_SWE-bench for two members (agent:code-generator and skill:codespec-subagent-driven-development). While the run was `status=preparing` at 60% progress (step 4/5, 对象归因中…), the cluster-only page showed only the page header, the compact mode note and one status line; everything below was blank. The input summary, current-step content and cluster list were all absent. A user seeing a blank page during preparation can easily read it as stuck.
+On 2026-12-06 the production cluster-only page was `status=preparing` at step 4/5, 对象归因中, and showed only the page header, the mode note and one status line; everything below was blank. The user screenshot and a reproduction are included below. The user then clarified the design direction: the cluster-only page should match the full self-evolution detail, with the only difference being five steps instead of seven.
 
-Comparing with the V2 prototypes shows this is not a one-off "results failed to render" problem:
-
-- The `plans/14-15-ui-prototype` cluster-only result page (`plans/14-15-ui-prototype/evolution.html#/cluster`) has an input summary and a cluster list, but only models the completed state, not a waiting state.
-- The current V2 prototype (`plans/ui-prototype-v2/harness-evolution.html`) has no standalone cluster-only page; its run detail shows the attribution content at step 4 and a `cluster-waiting` state at step 5 (#722), including progress, a three-stage checklist, cluster skeletons and log/refresh actions.
-- Production `ClusterPreview.vue` gates the input summary, cluster list and step queries on `status=completed`; during preparation/attribution/cluster waiting there is no equivalent content, only the `progress.stageLabel` line. That single status area came from #674 to avoid a duplicate preparation card; the user reports that it still looks stuck during several minutes of preparation and does not say what the backend is doing.
+The current V2 prototype only has the seven-step full self-evolution detail (`plans/ui-prototype-v2/harness-evolution.html`) and no cluster-only page; the production `ClusterPreview.vue` is a separate simplified page that does not match run detail. The V2 prototype now adds the five-step cluster-only detail in this issue's prototype PR, and the production implementation will follow.
 
 ## Goals
 
-- While `preparing` / `running`, the cluster-only page shows the same waiting information as run detail: an input summary (linked Sessions, bad-case reports, potential bad cases, current cluster count) and the current-step waiting state, instead of a blank page.
-- Make the waiting state stage-aware: step 4 explains attribution in progress; step 5 reuses the `cluster-waiting` progress, three-stage checklist and cluster skeletons; running, paused, pause-requested, blocked, interrupted, failed and zero-result remain distinguishable.
-- Do not fake sub-progress; consume only `run.progress`, `run.status`, `run.controlState`, step status and the step-4 attribution count.
-- Keep #674's top-aligned layout, page scrolling, single status area and compact mode note; keep showing the input summary + cluster list after completion, with automatic refresh.
+- Add the cluster-only detail to the V2 prototype by reusing the run-detail header, target/input panel, stepper and step content, keeping only the first five steps (选择范围, Session 关联, 潜在 bad case, 对象归因, 聚类与严重度) and dropping iteration and final evaluation.
+- Use the「仅聚类」status badge and the「五步详情」tab in the cluster-only header; do not show the workspace block (branch / push / eval).
+- Keep a compact neutral mode note and「以这批问题启动自进化 →」below the header; disable it until clustering completes, then create a full run with the same object, version, window and policy.
+- Show the cluster-only state, `第 X/5 步` progress and cluster count on the run-list card; the completed tail reads「聚类完成 · N 个簇 · 未执行 patch / 评测迭代」.
+- Show attribution at step 4 and reuse `cluster-waiting` at step 5: progress, three-stage checklist and cluster skeletons while waiting, cluster list when done; never fake sub-progress.
+- Implement the production `ClusterPreview.vue` with the same five-step design, replacing the current page that renders only one status line until `completed`; keep the input summary and cluster list after completion.
 
 ## Design authority
 
 - [08 §11 Cluster-only page](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/08-frontend-implementation.md#11-仅聚类页pagesevolutionclusterpreviewvue): input summary, cluster list, status area and page-scroll contract.
-- [08 §10.1 Run detail structure](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/08-frontend-implementation.md#101-结构): content hierarchy and waiting states for steps 4/5.
+- [08 §10.1 Run detail structure](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/08-frontend-implementation.md#101-结构): header, target/input panel, stepper and step content.
 - [08 §10.2 Live progress](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/fullstack-design/08-frontend-implementation.md#102-交互): polling/SSE contract for `run.progress`; the page must not fake background progress.
-- [Earlier merged prototype's cluster-only result page](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/14-15-ui-prototype/evolution.html): visual baseline for the completed input summary and cluster list.
-- [V2 prototype run detail](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/harness-evolution.html): information structure of the `demo=clustering` `cluster-waiting` state.
-- [#722](https://github.com/Shadow-Azure/harness-evolution/issues/722): step-5 cluster waiting state already implemented; this issue reuses it rather than rebuilding it.
+- [V2 prototype run detail](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/harness-evolution.html): the seven-step full self-evolution detail that the cluster-only page reuses with five steps.
+- [V2 prototype cluster-only five-step detail](https://github.com/Shadow-Azure/harness-evolution/blob/main/plans/ui-prototype-v2/harness-evolution.html): the `mode=cluster_only` page added by this issue.
+- [#722](https://github.com/Shadow-Azure/harness-evolution/issues/722): step-5 cluster waiting state and its component.
+- [#674](https://github.com/Shadow-Azure/harness-evolution/issues/674): existing decision on cluster-only top alignment and a single status area.
 
-## Prototype and production evidence
+## Prototype before and after
 
-Same 1408×788 CSS viewport, 2× DPR, light theme; production is a real run, prototypes use synthetic fixtures.
+Same 1500×900 CSS viewport, 2× DPR, light theme; prototypes use synthetic fixtures. Before is the main prototype's seven-step full self-evolution detail (example run `EV-20261110-10`); after is the new five-step cluster-only detail (example run `EV-20261206-01`).
 
-| V2 prototype · step 4 attribution (production's step 4/5) | V2 prototype · step 5 cluster waiting |
+| Before · full self-evolution seven-step detail | After · cluster-only five-step detail |
 | --- | --- |
-| [![V2 prototype step 4 attribution: stat strip, member distribution and source-case result table](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-step4-active.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-step4-active.png) | [![V2 prototype step 5 waiting: 67% run progress, three-stage checklist, cluster skeletons and refresh action](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-waiting.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-waiting.png) |
+| [![Before: full self-evolution seven-step detail](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-5-step-prototype-20261206/before-full-7-step.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-5-step-prototype-20261206/before-full-7-step.png) | [![After: cluster-only five-step detail](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-5-step-prototype-20261206/after-cluster-5-step.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-5-step-prototype-20261206/after-cluster-5-step.png) |
 
-| Earlier merged prototype · cluster-only completed | Production · reproduction (step 4/5, 对象归因中…) |
+After · cluster waiting state (same five-step page, step 5; `clusterwait=1`):
+
+[![After: cluster-only five-step detail showing progress, three-stage checklist and cluster skeletons while waiting](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-5-step-prototype-20261206/waiting-cluster-card.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-5-step-prototype-20261206/waiting-cluster-card.png)
+
+Prototype changes: add the `mode=cluster_only` run and run-list card, the five-step stepper, the cluster-only mode note and launch CTA, mode-scoped step indexes and content, and reuse of the waiting state; design notes are in `plans/ui-prototype-v2/design-v2.md` §7.7 and the capture script is `plans/ui-prototype-v2/evidence/cluster-only-5-step/capture.mjs`.
+
+## Production evidence
+
+Production reproduction (step 4/5, 对象归因中…) and the user screenshot: there are no cards below the status area; the input summary and cluster list are rendered only after `status=completed`.
+
+| Production · reproduction | Production · user screenshot |
 | --- | --- |
-| [![Earlier merged prototype cluster-only completed: input summary and severity-sorted cluster cards](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-only.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/v2-cluster-only.png) | [![Production reproduction: cluster-only page with one status line and the rest blank](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/production-waiting.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/production-waiting.png) |
-
-Production state (screenshot provided by the user, same run and stage):
-
-[![Production state: cluster-only page with one status line and the rest blank](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/user-production.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/user-production.png)
-
-The production screenshots show no cards after the status area; the input summary and cluster list are rendered only after `status=completed`, so the whole preparation phase is left blank. The V2 prototype has explicit progress and content structure for the corresponding steps, so the two do not match.
+| [![Production reproduction: cluster-only page with one status line and the rest blank](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/production-waiting.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/production-waiting.png) | [![Production state: cluster-only page with one status line and the rest blank](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/user-production.png)](https://github.com/Shadow-Azure/harness-evolution/releases/download/cluster-only-waiting-evidence-20261206/user-production.png) |
 
 ## Implementation
 
-- `apps/web/src/pages/evolution/ClusterPreview.vue`: replace the "render the whole body only after completed" gate with state-driven rendering; during `preparing` / `running`, render the input summary from `run.stats` and the range condition (cluster count may be 0), and put the waiting state in the same 1720px content column.
-- Step 5: pass `run` and `attributedCount` to `StepClusters` and reuse its `cluster-waiting` branch; step 4: reuse the run-detail attribution step content, or at least show an attribution-in-progress summary (potential cases, done/attributing, failed), without duplicating a second waiting component.
-- Data loading: widen `useEvolutionRunStep`'s `enabled` from `completed` to the steps readable during preparation/running (range / attribution), or load by step status; do not change the API, contract or SSE.
-- Tests and docs: add `ClusterPreview` waiting-state component tests and a focused E2E; update 08 §11's waiting-state contract and add an Agent Note recording why waiting content returns after #674.
+- Prototype (this issue's prototype PR): add the `mode=cluster_only` run and run-list card; make `evStepper` render only five steps in this mode; add the「五步详情」tab and mode note/CTA to the header; render five-step content in `evDetailSteps`; reuse `cluster-waiting` at step 5; sync `design-v2.md` §7.7 and the capture script.
+- Production `ClusterPreview.vue`: stop gating the whole body on `completed`; render the five-step detail or waiting state from `run.status`, read the input summary from `run.stats`, and pass `run` and `attributedCount` to `StepClusters` at the cluster stage to reuse its `cluster-waiting`.
+- Data loading: read `steps/range`, `steps/attribution` and `steps/clusters` by step status, or widen `useEvolutionRunStep`'s `enabled`; do not change the API, contract or SSE.
+- Tests and docs: add `ClusterPreview` five-step/waiting-state component tests and a focused E2E; sync 08 §11 and an Agent Note recording the five-step reuse, mode note and CTA boundaries.
 
 ## Implementation steps
 
-1. First add `ClusterPreview` waiting-state assertions with synthetic run data, covering preparing, running, paused, pause_requested, blocked, interrupted, completed and 0 clusters.
-2. Adjust the `completed` gate and step-query `enabled`, render the input summary and current-step waiting state; reuse `StepClusters`'s `cluster-waiting` at step 5.
-3. Smoke-test: progress and input summary visible while waiting, cluster cards appear automatically after completion, pause/resume copy is correct, no horizontal overflow on narrow screens.
-4. Capture same-viewport Before/After screenshots, update design docs and the Agent Note, and run focused unit tests, typecheck, lint, style, E2E and flow gates.
+1. Prototype PR: add the cluster-only five-step detail, list card, mode note/CTA and waiting state, plus design notes and the capture script; run `pnpm lint:docs` and `pnpm verify:flow`.
+2. Production PR: first add `ClusterPreview` five-step/waiting-state assertions, then change the page and step loading, reusing `StepClusters`' waiting state.
+3. Production verification: five-step detail and input summary visible while waiting, cluster cards appear after completion, pause/resume copy correct, no horizontal overflow on narrow screens.
+4. Capture same-viewport Before/After screenshots and sync design docs, the Agent Note and flow status.
 
 ## Dependencies and boundary
 
 - Dependencies: none blocking; reuses #722's waiting component and #674's page layout.
-- Delivery boundary: only the cluster-only page, the necessary step loading, related tests and docs; do not change the clustering algorithm, severity formula, API, contract, SSE, database or run state machine.
+- Delivery boundary: the prototype PR only changes the prototype, design notes, evidence script and flow files; the production PR only changes the cluster-only page, necessary step loading, related tests and docs; do not change the clustering algorithm, severity formula, API, contract, SSE, database or run state machine.
 - Do not restore the duplicate preparation card removed by #674; keep production screenshots and run information in issue / PR evidence only, not committed as images to the repository.
 
 ## Verification
@@ -99,24 +102,24 @@ pnpm test:e2e -- --pattern cluster
 pnpm verify:flow
 ```
 
-- Component tests cover preparing, running, paused, pause_requested, blocked, interrupted, completed and 0 clusters; the waiting state never shows fabricated progress.
-- E2E covers: input summary and waiting state visible while preparing; cluster cards appear after completion without a manual refresh; waiting copy and skeletons freeze after pause.
-- Screenshots at 1408×788, 2× DPR match the V2 prototype information structure; no horizontal overflow, and page scrolling reaches the last cluster.
+- Prototype: `capture.mjs` produces before, after and waiting images at 1500×900, 2× DPR; browser review covers the five-step stepper, mode note, CTA disabled/enabled and waiting-state switch.
+- Production: component tests cover preparing, running, paused, pause_requested, blocked, interrupted, completed and 0 clusters; the waiting state never shows fabricated progress.
+- E2E covers: five-step detail and input summary visible while preparing; cluster cards appear after completion without a manual refresh; waiting copy and skeletons freeze after pause.
 
 ## Acceptance
 
-- While `preparing` / `running`, the cluster-only page shows the input summary and a readable waiting state, no longer a blank page; the waiting state matches the V2 prototype `cluster-waiting` information structure.
-- Running, paused, pause-requested, blocked, interrupted, zero-result and failed are distinguishable; zero-result is not written as waiting.
-- After completion the input summary + cluster list still show; clustering completion refreshes automatically without re-entering the page.
-- #674's top alignment, page scrolling, single status area and compact mode note are preserved; no horizontal overflow on narrow screens.
-- Before/After screenshots use the same scenario, viewport and theme; production and V2 prototype comparison is clear.
+- The cluster-only page and the full self-evolution detail use the same header, target/input panel, stepper and step content; cluster-only has five steps and full self-evolution has seven.
+- The cluster-only header shows the「仅聚类」state and「五步详情」; the workspace block is hidden; the mode note and CTA position and disabled rules match the design.
+- Step 4 shows attribution; step 5 shows progress, three-stage checklist and skeletons while waiting and the cluster list when done; no fabricated sub-progress.
+- The run-list card shows the cluster-only state, `第 X/5 步` progress and cluster count; the completed tail reads「聚类完成 · N 个簇 · 未执行 patch / 评测迭代」.
+- Production keeps the input summary and cluster list after completion and refreshes automatically; no horizontal overflow on narrow screens; Before/After screenshots use the same scenario, viewport and theme.
 
 ## Gates and CI
 
-- `pnpm test:web` for the cluster-only page and step-component cases.
+- Prototype PR: `pnpm lint:docs`, `pnpm verify:flow`, the browser capture script and a prototype smoke test.
+- Production PR: `pnpm test:web` cases for the cluster-only page and step components.
 - `pnpm typecheck:web`, `pnpm lint:web`, `pnpm verify:web-style`.
 - `pnpm test:e2e -- --pattern cluster`.
-- `pnpm verify:flow`, `pnpm lint:docs`.
 - Merged by the maintainer after GitHub CI passes.
 
 ## Non-goals
@@ -124,4 +127,5 @@ pnpm verify:flow
 - Do not change the clustering algorithm, similarity threshold, severity formula or degradation policy.
 - Do not add API fields, contract changes, SSE events or persisted state.
 - Do not reorder run detail, the evolution list or other steps, and do not change the global shell.
+- Do not change production `apps/web` in the prototype PR; the production implementation is a separate PR.
 - Do not hide waiting behind fake progress, fixed heights or hidden information.

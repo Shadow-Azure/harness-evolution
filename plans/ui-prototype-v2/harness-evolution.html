@@ -1118,6 +1118,13 @@
   .evo-app .banner { border: 1px solid color-mix(in srgb, var(--orange) 40%, transparent); background: color-mix(in srgb, var(--orange) 8%, transparent); border-radius: 10px; padding: 11px 14px; font-size: 12.5px; color: var(--text-dim); display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
 .evo-app .banner .spacer { flex: 1; }
 
+/* 仅聚类页：复用完整自进化详情页，只有五步；模式说明保持紧凑中性。 */
+.evo-app .cluster-mode { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; margin-bottom: 16px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-card); color: var(--text-dim); font-size: 12.5px; }
+.evo-app .cluster-mode .cm-copy { line-height: 1.6; }
+.evo-app .cluster-mode .cm-hint { color: var(--text-faint); font-size: 11.5px; }
+.evo-app .cluster-mode .spacer { flex: 1; }
+.evo-app .cluster-mode .btn { flex: none; }
+
   /* ═════════════════════════ V2 壳层：登录 · 工作空间 · 用户 ═════════════════════════ */
   body.v2-auth { padding-top: 0; }
   /* zoom 下百分比宽度已按缩放坐标解析，不能再除以 zoom（否则整页只占视口的 1/zoom） */
@@ -5722,6 +5729,7 @@ function evAttachReports(run) {
 function evMakeRun(cfg) {
   const run = {
     id: cfg.id, workspace: cfg.workspace, title: cfg.title,
+    mode: cfg.mode || 'full',
     target: cfg.target, targets: cfg.targets || [{ kind: cfg.target.kind, name: cfg.target.name }], window: cfg.window, createdAt: cfg.createdAt || '2026-11-10 09:10',
     policy: cfg.policy || 'default', policyRules: cfg.policyRules || null, candidatePolicy: cfg.candidatePolicy,
     cache: cfg.cache !== false, progress: cfg.progress ?? 0,
@@ -5817,6 +5825,13 @@ function evBuildClusters(run, attributed) {
 }
 
 const EV_RUNS = [
+  /* 仅聚类样例：与完整自进化共用详情页，但只有前五步；第 5 步直接给出问题簇。 */
+  evMakeRun({
+    id: 'EV-20261206-01', mode: 'cluster_only', workspace: 'ws-harness', title: 'agent-skills 2 个对象 v2.4.0 问题聚类',
+    target: { kind: 'skill', name: 'deep-research', version: 'v2.4.0' },
+    targets: [{ kind: 'skill', name: 'deep-research' }, { kind: 'skill', name: 'code-review' }],
+    window: ['2026-10-12', '2026-11-09'], createdAt: '2026-12-06 09:20', progress: 5, cache: false,
+  }),
   evMakeRun({
     id: 'EV-20261119-06', workspace: 'ws-harness', title: 'systematic-debugging v6.4.1 自进化',
     target: { kind: 'skill', name: 'systematic-debugging', version: 'v6.4.1' },
@@ -5920,20 +5935,26 @@ const EV_STATE = { expanded: new Set(), commitOpen: new Set(), selStep: null, la
 const EV_LIST_PAGE_SIZE = 10;
 const EV_LIST = { from: '', to: '', status: 'all', object: 'all', policy: 'all', page: 1 };
 
-function evTotal(run) { return 5 + run.clusters.length + 1; }
+/* 仅聚类 run 复用完整自进化的详情页，只保留前五步：选范围 → Session →
+   潜在 bad case → 对象归因 → 聚类；没有迭代与终评。 */
+function evIsClusterOnly(run) { return run.mode === 'cluster_only'; }
+function evStepCount(run) { return evIsClusterOnly(run) ? 5 : 7; }
+function evTotal(run) { return evIsClusterOnly(run) ? 5 : 5 + run.clusters.length + 1; }
 function evIsDone(run) { return run.failed || run.progress >= evTotal(run); }
 function evDisplayModel(run) {
   if (!run.preparing) return run.model;
   return { cases: [], sessions: [], potentialRows: [], attributed: [], notObject: [], reused: 0, fresh: 0 };
 }
-function evRoundDone(run, i) { return run.progress >= 6 + i; }
-function evRoundActive(run, i) { return run.progress === 5 + i; }
+function evRoundDone(run, i) { return evIsClusterOnly(run) ? false : run.progress >= 6 + i; }
+function evRoundActive(run, i) { return evIsClusterOnly(run) ? false : run.progress === 5 + i; }
 function evStageIndex(run) {
+  if (evIsClusterOnly(run)) return Math.min(4, Math.max(0, run.progress));
   if (run.progress < 5) return run.progress;
   if (run.progress < 5 + run.clusters.length) return 5;
   return 6;
 }
 function evStageDone(run, stage) {
+  if (evIsClusterOnly(run)) return run.progress > stage;
   if (stage === 4) return run.progress >= 5;
   if (stage === 5) return run.progress >= 5 + run.clusters.length;
   if (stage === 6) return evIsDone(run);
@@ -5941,6 +5962,7 @@ function evStageDone(run, stage) {
 }
 function evStageActive(run, stage) {
   if (run.preparing) return stage === 0;
+  if (evIsClusterOnly(run)) return !run.failed && run.progress === stage;
   if (stage === 4) return run.progress === 4;
   if (stage === 5) return run.progress >= 5 && run.progress < 5 + run.clusters.length;
   if (stage === 6) return run.progress === 5 + run.clusters.length && !evIsDone(run);
@@ -5973,7 +5995,7 @@ function evTargetsOfWs() { return (EV_TARGETS[evCurrentWs()] || []).filter(t => 
 
 function evPauseOperation(run) {
   const index = Math.min(Math.max(evStageIndex(run), 0), EV_STEPS.length - 1);
-  return `第 ${index + 1}/7 步 · ${EV_STEPS[index]}`;
+  return `第 ${index + 1}/${evStepCount(run)} 步 · ${EV_STEPS[index]}`;
 }
 function evControlActions(run, compact) {
   if (evIsDone(run) || run.failed) return '';
@@ -5990,7 +6012,8 @@ function evStatusBadge(run, compact) {
   if (run.controlState === 'pause_requested') return `<span class="badge preparing">暂停中</span>`;
   if (run.preparing) return `<span class="badge preparing"><span class="pulse"></span>准备中</span>`;
   if (run.failed) return `<span class="badge failed">失败</span>`;
-  if (!evIsDone(run)) return `<span class="badge running"><span class="pulse"></span>正在执行${compact ? '' : ` · 第 ${evStageIndex(run) + 1}/7 步`}</span>`;
+  if (!evIsDone(run)) return `<span class="badge running"><span class="pulse"></span>正在执行${compact ? '' : ` · 第 ${evStageIndex(run) + 1}/${evStepCount(run)} 步`}</span>`;
+  if (evIsClusterOnly(run)) return '<span class="badge done-ok">✓ 已完成 · 仅聚类</span>';
   return run.final.verdict ? `<span class="badge done-ok">✓ 已完成 · 自进化有效</span>` : `<span class="badge done-no">已完成 · 无收益</span>`;
 }
 
@@ -6100,7 +6123,9 @@ function evRunCard(run) {
   } else if (!evIsDone(run)) {
     const names = ['选择范围', 'Session 关联', '筛选潜在 bad case', '对象归因', '聚类与严重度', '迭代优化', '测试集终评'];
     const stage = evStageIndex(run);
-    tail = `<div class="run-progress"><div class="bar"><div class="fill" style="width:${pct}%"></div></div><span class="txt">第 ${stage + 1}/7 步 · ${names[stage]} · 总进度 ${pct}%</span></div>`;
+    tail = `<div class="run-progress"><div class="bar"><div class="fill" style="width:${pct}%"></div></div><span class="txt">第 ${stage + 1}/${evStepCount(run)} 步 · ${names[stage]} · 总进度 ${pct}%</span></div>`;
+  } else if (evIsClusterOnly(run)) {
+    tail = `<div class="final-line"><span style="color:var(--text-dim)">聚类完成 · <b class="mono">${run.clusters.length}</b> 个簇</span><span style="color:var(--text-faint)">· 未执行 patch / 评测迭代</span></div>`;
   } else {
     tail = `<div class="final-line"><span style="color:var(--text-dim)">best <b class="mono">${run.final.bestScore.toFixed(1)}</b> vs 初始 <b class="mono">${run.final.initScore.toFixed(1)}</b></span>${evDelta(run.final.bestScore - run.final.initScore)}<span style="color:var(--text-faint)">· 接纳 ${accepted}/${run.clusters.length} 个 patch</span></div>`;
   }
@@ -6128,7 +6153,7 @@ function evRunCard(run) {
         <span class="st"><b>${m.potentialRows.length}</b><span>潜在 bad case</span></span>
         <span class="st"><b>${m.attributed.length}</b><span>可归因</span></span>
         <span class="st"><b>${m.reused}</b><span>复用归因</span></span>
-        <span class="st"><b>${doneRounds}/${run.clusters.length}</b><span>已跑轮次</span></span>
+        ${evIsClusterOnly(run) ? `<span class="st"><b>${run.clusters.length}</b><span>聚类数</span></span>` : `<span class="st"><b>${doneRounds}/${run.clusters.length}</b><span>已跑轮次</span></span>`}
       </div>
     </div>
   </div>`;
@@ -6220,7 +6245,7 @@ function evInfoPanel(run) {
   const bar = entries.map(([t, n]) => `<span style="width:${(n / total * 100).toFixed(1)}%;background:${evTypeColor(t)}"></span>`).join('');
   const legend = entries.map(([t, n]) => `<span><span class="dot" style="background:${evTypeColor(t)}"></span>${evEsc(t)} <b>${n}</b></span>`).join('');
   return `<div class="card panel">
-    <div class="sec-title">目标与输入 <span class="sub">时间段内当前空间上报的 bad case 是本次进化的候选集</span></div>
+    <div class="sec-title">目标与输入 <span class="sub">${evIsClusterOnly(run) ? '时间段内当前空间上报的 bad case 是本次聚类分析的候选集' : '时间段内当前空间上报的 bad case 是本次进化的候选集'}</span></div>
     <div class="kv-grid">
       <div class="kv"><div class="k">进化对象 · ${evEsc(evRunGroupName(run))}</div><div class="v">${evTargetChips(run)}</div></div>
       <div class="kv"><div class="k">版本</div><div class="v mono">${run.target.version}</div></div>
@@ -6239,7 +6264,7 @@ function evInfoPanel(run) {
       <span class="v2-badge ${run.cache ? 'ok' : 'warn'}">${run.cache ? '复用缓存归因' : '不复用缓存'}</span>
       ${run.policy !== 'default' ? `<span class="v2-note">${evEsc(JSON.stringify(run.candidatePolicy?.rules || run.policyRules || {}))}</span>` : ''}
     </div>
-    ${evWorkspaceDetail(run)}
+    ${evIsClusterOnly(run) ? '' : evWorkspaceDetail(run)}
   </div>`;
 }
 
@@ -6264,11 +6289,12 @@ function evWorkspaceDetail(run) {
 
 const EV_STEPS = ['选择范围', 'Session 关联', '潜在 bad case', '对象归因', '聚类与严重度', '迭代优化', '测试集终评'];
 function evStepper(run, sel) {
-  return `<div class="stepper">` + EV_STEPS.map((s, i) => {
+  const steps = evIsClusterOnly(run) ? EV_STEPS.slice(0, 5) : EV_STEPS;
+  return `<div class="stepper">` + steps.map((s, i) => {
     const done = evStageDone(run, i), active = evStageActive(run, i);
     const clickable = done || active;
     const ico = done ? '✓' : (active ? (run.controlState === 'paused' ? 'Ⅱ' : '<span class="pulse" style="width:8px;height:8px"></span>') : i + 1);
-    return `${i ? `<div class="conn ${evStageDone(run, i - 1) ? 'done' : ''}"></div>` : ''}<div class="xstep ${done ? 'done' : active ? 'active' : ''}${clickable ? ' clickable' : ''}${sel === i ? ' selected' : ''}"${clickable ? ` data-action="ev-sel-step" data-step="${i}"` : ''}><span class="ico">${ico}</span><span class="lbl">${evEsc(s)}${i === 5 && !afAwaiting(run) ? `（${run.clusters.length} 轮）` : ''}</span></div>`;
+    return `${i ? `<div class="conn ${evStageDone(run, i - 1) ? 'done' : ''}"></div>` : ''}<div class="xstep ${done ? 'done' : active ? 'active' : ''}${clickable ? ' clickable' : ''}${sel === i ? ' selected' : ''}"${clickable ? ` data-action="ev-sel-step" data-step="${i}"` : ''}><span class="ico">${ico}</span><span class="lbl">${evEsc(s)}${!evIsClusterOnly(run) && i === 5 && !afAwaiting(run) ? `（${run.clusters.length} 轮）` : ''}</span></div>`;
   }).join('') + `</div>`;
 }
 
@@ -6698,7 +6724,7 @@ function evClusterEmptyState(run) {
     return `<div class="cw-empty" data-ev-cluster-empty>
       <div class="ico">◌</div>
       <h4>聚类完成，没有生成问题簇</h4>
-      <p>本次运行没有可聚类的归因结论，第 6 步不会进入迭代。可回到第 4 步检查归因结论，或调整时间段后重新启动。</p>
+      <p>${evIsClusterOnly(run) ? '本次运行没有可聚类的归因结论，不会进入迭代。可回到第 4 步检查归因结论，或调整时间段后重新启动。' : '本次运行没有可聚类的归因结论，第 6 步不会进入迭代。可回到第 4 步检查归因结论，或调整时间段后重新启动。'}</p>
       <div class="actions"><button type="button" class="btn sm" data-action="ev-sel-step" data-step="3">查看第 4 步归因</button>${evClusterLogButton()}</div>
     </div>`;
   }
@@ -6786,7 +6812,7 @@ function evStepCluster(run) {
   return `<div class="card panel">
     <div class="sec-title">第 5 步 · 归因聚类与严重度排序 <span class="sub">按（归因成员 × 根因）聚类，同成员内按严重程度降序；不同成员的问题不合并</span></div>
     ${body}
-    <p class="v2-note" style="margin-top:9px">严重程度 = 置信度 × 影响面 × 来源频次加权（0–10）；非该对象问题不进入聚类。一个 bad case 若同时归因到多个成员，会分别进入各自成员的簇，不会被合并。第 6 步按成员簇逐轮生成只改该成员的 patch。</p>
+    <p class="v2-note" style="margin-top:9px">严重程度 = 置信度 × 影响面 × 来源频次加权（0–10）；非该对象问题不进入聚类。一个 bad case 若同时归因到多个成员，会分别进入各自成员的簇，不会被合并。${evIsClusterOnly(run) ? '启动完整自进化后，会按成员簇逐轮生成只改该成员的 patch。' : '第 6 步按成员簇逐轮生成只改该成员的 patch。'}</p>
   </div>`;
 }
 
@@ -6817,11 +6843,15 @@ function evStepFinal(run) {
 }
 
 function evStepContent(run, sel) {
-  return [evStepScope, evStepAssoc, evStepPotential, evStepAttr, evStepCluster, evStepIter, evStepFinal][sel](run);
+  const steps = evIsClusterOnly(run)
+    ? [evStepScope, evStepAssoc, evStepPotential, evStepAttr, evStepCluster]
+    : [evStepScope, evStepAssoc, evStepPotential, evStepAttr, evStepCluster, evStepIter, evStepFinal];
+  return steps[Math.min(sel, steps.length - 1)](run);
 }
 function evDefaultStep(run) {
-  for (let i = 0; i < 7; i++) if (evStageActive(run, i)) return i;
-  return 6;
+  const count = evStepCount(run);
+  for (let i = 0; i < count; i++) if (evStageActive(run, i)) return i;
+  return count - 1;
 }
 
 const EV_LOG_EVENTS = [
@@ -6864,8 +6894,20 @@ function evLogPanel(run) {
     <div class="ev-log-more"><button type="button" class="btn sm" data-action="ev-log-refresh">加载更多</button></div>
   </div>`;
 }
+/* 仅聚类页头和完整自进化共用，但只有五步；模式说明保持紧凑中性，
+   不与页头状态徽标重复，聚类完成后才允许以同一条件启动完整自进化。 */
+function evClusterModeNote(run) {
+  const done = evIsDone(run);
+  return `<div class="cluster-mode" data-ev-cluster-mode>
+    <span class="cm-copy">仅聚类分析 · 展示该对象在所选条件下识别出的问题，未执行 patch 生成与评测迭代。</span>
+    <span class="spacer"></span>
+    ${done ? '' : '<span class="cm-hint">聚类完成后可启动完整自进化。</span>'}
+    <button type="button" class="btn primary" data-action="ev-cluster-launch" data-id="${run.id}" ${done ? '' : 'disabled'}>以这批问题启动自进化 →</button>
+  </div>`;
+}
 function evDetailSteps(run, sel) {
   return `<div data-ev-detail-steps>
+    ${evIsClusterOnly(run) ? evClusterModeNote(run) : ''}
     ${evInfoPanel(run)}
     <div class="card panel" data-ev-progress>
       <div class="sec-title">流程进度 <span class="sub">当前查看：第 ${sel + 1} 步 · ${EV_STEPS[sel]}</span></div>
@@ -6885,18 +6927,19 @@ function evRenderDetail(id) {
     const ai = run.clusters.findIndex((c, i) => evRoundActive(run, i));
     if (run.clusters[ai >= 0 ? ai : 0]) EV_STATE.expanded.add(id + ':' + run.clusters[ai >= 0 ? ai : 0].id);
   }
-  const sel = Math.min(6, Math.max(0, EV_STATE.selStep));
+  const sel = Math.min(evStepCount(run) - 1, Math.max(0, EV_STATE.selStep));
   const tab = EV_STATE.detailTab === 'logs' ? 'logs' : 'steps';
+  const clusterOnly = evIsClusterOnly(run);
   const wsName = (WORKSPACES.find(w => w.id === run.workspace) || {}).name || run.workspace;
   evApp.innerHTML = `<div class="wrap">
     <a class="back" href="#/runs">← 返回自进化列表</a>
     <div class="detail-head">
       <h1>${evEsc(run.title)}</h1>${evStatusBadge(run)}<span class="v2-badge">${evEsc(wsName)}</span><span class="spacer"></span>
       ${evControlActions(run)}
-      ${!afAwaiting(run) && !run.preparing && !evIsDone(run) && (!run.controlState || run.controlState === 'running') ? `<button class="btn primary" data-action="ev-advance" data-id="${run.id}">▶ 模拟推进一轮</button>` : ''}
+      ${!afAwaiting(run) && !run.preparing && !evIsDone(run) && (!run.controlState || run.controlState === 'running') ? `<button class="btn primary" data-action="ev-advance" data-id="${run.id}">▶ ${clusterOnly ? '模拟推进' : '模拟推进一轮'}</button>` : ''}
     </div>
     <div class="detail-tabs" role="tablist" aria-label="运行详情视图">
-      <button type="button" role="tab" data-action="ev-detail-tab" data-tab="steps" aria-selected="${tab === 'steps'}" class="${tab === 'steps' ? 'active' : ''}">七步详情</button>
+      <button type="button" role="tab" data-action="ev-detail-tab" data-tab="steps" aria-selected="${tab === 'steps'}" class="${tab === 'steps' ? 'active' : ''}">${clusterOnly ? '五步详情' : '七步详情'}</button>
       <button type="button" role="tab" data-action="ev-detail-tab" data-tab="logs" aria-selected="${tab === 'logs'}" class="${tab === 'logs' ? 'active' : ''}">执行日志 <span class="tab-count">≤ ${evLogAllEvents(run).length}</span></button>
     </div>
     ${tab === 'logs' ? evLogPanel(run) : evDetailSteps(run, sel)}
@@ -7437,6 +7480,19 @@ document.addEventListener('click', async e => {
       EV_STATE.selStep = null;
       evRenderDetail(run.id);
     }
+  }
+  else if (a === 'ev-cluster-launch') {
+    const src = EV_RUNS.find(r => r.id === el.dataset.id);
+    if (!src || !evIsClusterOnly(src) || !evIsDone(src)) return;
+    const launch = evMakeRun({
+      id: 'EV-' + Date.now().toString(36), workspace: src.workspace,
+      title: src.title.replace(/问题聚类|仅聚类/, '自进化'),
+      target: src.target, targets: src.targets, window: src.window,
+      createdAt: '2026-12-06 09:40', progress: 0, cache: src.cache, policy: src.policy,
+    });
+    EV_RUNS.unshift(launch);
+    EV_STATE.lastDetailId = null;
+    location.hash = '#/run/' + launch.id;
   }
   else if (a === 'ev-launch') evWizardOpen(null);
   else if (a === 'ev-targets') { evRoute(); }
@@ -10269,6 +10325,15 @@ function v2Boot() {
       const run = rm && window.EV_RUNS && window.EV_RUNS.find(r => r.id === rm[1]);
       if (run) {
         run.progress = Math.max(0, Math.min(evTotal(run), Number(q.get('runprogress')) || 0));
+        window.evRenderDetail(run.id);
+      }
+    }
+    if (q.has('clusterwait') && window.evRenderDetail) {
+      const rm = location.hash.match(/#\/run\/([^/?]+)/);
+      const run = rm && window.EV_RUNS && window.EV_RUNS.find(r => r.id === rm[1]);
+      if (run && run.mode === 'cluster_only') {
+        if (!run.waitingClusters) { run.waitingClusters = run.clusters; run.clusters = []; }
+        run.progress = 4;
         window.evRenderDetail(run.id);
       }
     }
