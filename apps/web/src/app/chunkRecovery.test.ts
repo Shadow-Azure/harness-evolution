@@ -34,6 +34,12 @@ const chunkError = () =>
     "Failed to fetch dynamically imported module: http://127.0.0.1:5173/src/pages/evolution/RunDetail.vue",
   );
 
+function preloadEvent(payload?: unknown): Event {
+  const event = new Event("vite:preloadError", { cancelable: true });
+  (event as Event & { payload?: unknown }).payload = payload;
+  return event;
+}
+
 describe("installChunkLoadRecovery", () => {
   const cleanups: Array<() => void> = [];
 
@@ -97,7 +103,7 @@ describe("installChunkLoadRecovery", () => {
 
     install(fake.router, { prompt, assign });
     fake.emit(chunkError(), { fullPath: "/workspaces/ws-default/evolution/runs/run-1" });
-    window.dispatchEvent(new Event("vite:preloadError", { cancelable: true }));
+    window.dispatchEvent(preloadEvent(chunkError()));
     await vi.runAllTimersAsync();
 
     expect(prompt).toHaveBeenCalledTimes(1);
@@ -114,7 +120,7 @@ describe("installChunkLoadRecovery", () => {
     const currentUrl = vi.fn(() => "/workspaces/ws-default/evolution");
 
     install(fake.router, { prompt, assign, currentUrl });
-    window.dispatchEvent(new Event("vite:preloadError", { cancelable: true }));
+    window.dispatchEvent(preloadEvent(chunkError()));
     fake.emit(chunkError(), {
       fullPath: "/workspaces/ws-default/evolution/runs/run-1",
     });
@@ -126,7 +132,7 @@ describe("installChunkLoadRecovery", () => {
     );
   });
 
-  it("falls back to the current URL for a standalone preload failure", async () => {
+  it("lets Vite rethrow a preload-only chunk failure and falls back to the current URL", async () => {
     const fake = fakeRouter();
     const prompt = vi.fn().mockResolvedValue(true);
     const assign = vi.fn();
@@ -135,17 +141,36 @@ describe("installChunkLoadRecovery", () => {
     );
 
     install(fake.router, { prompt, assign, currentUrl });
-    const event = new Event("vite:preloadError", { cancelable: true });
+    const event = preloadEvent(chunkError());
     window.dispatchEvent(event);
     await vi.runAllTimersAsync();
 
-    expect(event.defaultPrevented).toBe(true);
+    // Not cancelled so Vite rethrows the chunk error to the router; the
+    // current URL only backs a preload that never reaches a navigation error.
+    expect(event.defaultPrevented).toBe(false);
     expect(prompt).toHaveBeenCalledWith(
       "/workspaces/ws-default/evolution?tab=all#top",
     );
     expect(assign).toHaveBeenCalledWith(
       "/workspaces/ws-default/evolution?tab=all#top",
     );
+  });
+
+  it("ignores non-chunk preload failures such as a CSS preload error", async () => {
+    const fake = fakeRouter();
+    const prompt = vi.fn().mockResolvedValue(true);
+    const assign = vi.fn();
+
+    install(fake.router, { prompt, assign });
+    const event = preloadEvent(
+      new Error("Unable to preload CSS for /assets/RunDetail-abc123.css"),
+    );
+    window.dispatchEvent(event);
+    await vi.runAllTimersAsync();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(prompt).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it("stays on the page when the user cancels", async () => {
@@ -203,6 +228,77 @@ describe("installChunkLoadRecovery", () => {
     expect(prompt).toHaveBeenCalledTimes(2);
   });
 
+  it("prefers a newer target that arrives while the prompt is open", async () => {
+    const fake = fakeRouter();
+    let resolvePrompt: ((confirmed: boolean) => void) | undefined;
+    const prompt = vi.fn().mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolvePrompt = resolve;
+        }),
+    );
+    const assign = vi.fn();
+
+    install(fake.router, { prompt, assign });
+    fake.emit(chunkError(), {
+      fullPath: "/workspaces/ws-default/evolution/runs/run-1",
+    });
+    await vi.runAllTimersAsync();
+    expect(prompt).toHaveBeenCalledTimes(1);
+    expect(prompt).toHaveBeenCalledWith(
+      "/workspaces/ws-default/evolution/runs/run-1",
+    );
+
+    // The authoritative navigation target arrives after the prompt opened.
+    fake.emit(chunkError(), {
+      fullPath: "/workspaces/ws-default/evolution/runs/run-2",
+    });
+    await vi.runAllTimersAsync();
+    expect(prompt).toHaveBeenCalledTimes(1);
+
+    resolvePrompt?.(true);
+    await vi.runAllTimersAsync();
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith(
+      "/workspaces/ws-default/evolution/runs/run-2",
+    );
+  });
+
+  it("drops a late target when the prompt is cancelled", async () => {
+    const fake = fakeRouter();
+    const resolvers: Array<(confirmed: boolean) => void> = [];
+    const prompt = vi.fn().mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+    const assign = vi.fn();
+    const currentUrl = vi.fn(() => "/workspaces/ws-default/evolution");
+
+    install(fake.router, { prompt, assign, currentUrl });
+    fake.emit(chunkError(), {
+      fullPath: "/workspaces/ws-default/evolution/runs/run-1",
+    });
+    await vi.runAllTimersAsync();
+    fake.emit(chunkError(), {
+      fullPath: "/workspaces/ws-default/evolution/runs/run-2",
+    });
+    await vi.runAllTimersAsync();
+
+    resolvers[0]?.(false);
+    await vi.runAllTimersAsync();
+    expect(assign).not.toHaveBeenCalled();
+
+    // The discarded late target must not leak into a later fallback.
+    window.dispatchEvent(preloadEvent(chunkError()));
+    await vi.runAllTimersAsync();
+    expect(prompt).toHaveBeenCalledTimes(2);
+    expect(prompt).toHaveBeenLastCalledWith(
+      "/workspaces/ws-default/evolution",
+    );
+  });
+
   it("removes listeners and resets single-flight state on cleanup", async () => {
     const fake = fakeRouter();
     const prompt = vi.fn().mockResolvedValue(true);
@@ -212,7 +308,7 @@ describe("installChunkLoadRecovery", () => {
     cleanup();
 
     expect(fake.removed).toBe(true);
-    window.dispatchEvent(new Event("vite:preloadError", { cancelable: true }));
+    window.dispatchEvent(preloadEvent(chunkError()));
     fake.emit(chunkError());
     await vi.runAllTimersAsync();
     expect(prompt).not.toHaveBeenCalled();

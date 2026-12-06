@@ -59,6 +59,14 @@ function defaultCurrentUrl(): string {
  * One failed navigation opens at most one confirm prompt; confirming performs a
  * full-page load of the route the user wanted, so the new build replaces the
  * stale hashed chunk. Other errors are left untouched.
+ *
+ * Production builds wrap dynamic imports in Vite's `__vitePreload`, which
+ * dispatches `vite:preloadError` and then rethrows the original import failure
+ * unless the event is cancelled. Chunk payloads are therefore classified, not
+ * cancelled: the current URL is scheduled only as a fallback, Vite rethrows the
+ * chunk `TypeError`, and `router.onError` replaces the fallback with the real
+ * `to.fullPath`. Non-chunk preload failures (for example `Unable to preload
+ * CSS`) keep Vite's default handling and the previous global error path.
  * @param router Application router whose navigation errors are observed.
  * @param options Injectable prompt/assign/current-URL seams for tests.
  * @returns Cleanup that removes both listeners and resets single-flight state.
@@ -83,12 +91,19 @@ export function installChunkLoadRecovery(
     void prompt(target)
       .then((confirmed) => {
         promptOpen = false;
+        // A newer target may arrive while the prompt is open; it is more
+        // specific than the one captured above, so prefer it when the user
+        // confirms. Clearing either way keeps a cancelled target from leaking
+        // into the next failure.
+        const destination = pendingTarget || target;
+        pendingTarget = "";
         if (confirmed && !disposed) {
-          assign(target);
+          assign(destination);
         }
       })
       .catch(() => {
         promptOpen = false;
+        pendingTarget = "";
       });
   }
 
@@ -125,9 +140,15 @@ export function installChunkLoadRecovery(
   }
 
   function handlePreloadError(event: Event): void {
-    event.preventDefault();
-    // The timeout inside schedule defers target capture, so a router error from
-    // the same navigation can win over this current-URL fallback.
+    const payload = (event as Event & { payload?: unknown }).payload;
+    if (!isChunkLoadError(payload)) {
+      // CSS and other non-chunk preload failures are not this recovery path;
+      // leave Vite's default handling and the previous global error behavior.
+      return;
+    }
+    // Do not preventDefault: Vite must rethrow the original chunk error so
+    // router.onError observes the failed navigation and supplies to.fullPath.
+    // The current-URL fallback only applies when no navigation error follows.
     schedule(currentUrl(), false);
   }
 
