@@ -261,7 +261,12 @@ function toggleError(): void {
         v-else-if="run.mode === 'cluster_only'"
         class="final-line unavailable"
       >
-        仅聚类分析 · 未执行 patch 生成与评测迭代
+        <template v-if="run.status === 'completed'">
+          聚类完成 · <b class="mono">{{ run.stats.clusters }}</b> 个簇 · 未执行 patch / 评测迭代
+        </template>
+        <template v-else>
+          仅聚类分析 · 未执行 patch 生成与评测迭代
+        </template>
       </div>
       <div
         v-else-if="run.status === 'completed'"

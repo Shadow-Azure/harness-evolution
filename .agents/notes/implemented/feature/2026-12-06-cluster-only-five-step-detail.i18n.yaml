@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/notes/implemented/feature/2026-12-06-cluster-only-five-step-detail.md
+2026-12-06-cluster-only-five-step-detail.md: f79447e9221ff923f78c22a2f0a9d02ed1b808cd
+2026-12-06-cluster-only-five-step-detail.en.md: 6716ebaf3e31840c76d63674890cae21b8aa49f5

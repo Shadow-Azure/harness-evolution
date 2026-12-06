@@ -1,18 +1,15 @@
 <script setup lang="ts">
 import type {
-  EvolutionRunDetail,
   EvolutionRunEvent,
   EvolutionStepKey,
 } from "@harness/contracts";
 import { useQueryClient } from "@tanstack/vue-query";
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { type LocationQueryRaw, useRoute, useRouter } from "vue-router";
 
 import ErrorState from "../../components/ui/ErrorState.vue";
 import LoadingSkeleton from "../../components/ui/LoadingSkeleton.vue";
-import { retryEvolutionRun } from "../../api/evolutionRuns";
 import { queryKeys } from "../../api/queryKeys";
-import { formatApiError } from "../../app/apiError";
 import { mergeRunEvents } from "../../composables/useEvolutionRunEventLog";
 import {
   runDetailRefetchInterval,
@@ -24,20 +21,14 @@ import { useEvolutionTargets } from "../../composables/useEvolutionTargets";
 import { useWorkspaceId } from "../../composables/useWorkspaceId";
 import { workspacePath } from "../../router/workspace";
 import { useAuthStore } from "../../stores/auth";
-import { attributionCategory } from "../../utils/attributionCategory";
 import { canManageWorkspace } from "../../utils/workspaceDisplay";
 import RunControl from "./components/RunControl.vue";
+import RunInfoPanel from "./components/RunInfoPanel.vue";
+import RunProblemBanner from "./components/RunProblemBanner.vue";
 import RunStepContent from "./components/RunStepContent.vue";
 import RunStepper from "./components/RunStepper.vue";
 import RunLogPanel from "./components/RunLogPanel.vue";
-import {
-  caseSessionMap,
-  formatLocalDateTime,
-  resolveRunStepKey,
-  runTargetLabel,
-  runTargets,
-  workspacePushStatusLabel,
-} from "./runDetail";
+import { caseSessionMap, resolveRunStepKey, runTargets } from "./runDetail";
 
 defineOptions({ name: "EvolutionRunDetailPage" });
 
@@ -91,11 +82,6 @@ const sharedProject = computed(() => {
     primaryMetricKey: config.primaryMetricKey,
   };
 });
-const changeScope = computed(() => {
-  const workspace = run.value?.workspace;
-  if (!workspace) return [];
-  return workspace.subDirs?.length ? workspace.subDirs : [workspace.subDir];
-});
 const loadedSeq = ref(0);
 /**
  * Seed the SSE cursor once from the run snapshot's high-water mark.
@@ -116,50 +102,6 @@ watch(
 );
 const liveEvents = ref<EvolutionRunEvent[]>([]);
 const logResetToken = ref(0);
-const isRetrying = ref(false);
-const retryAccepted = ref(false);
-const retryError = ref("");
-/** Blocked facts captured when a retry was accepted. */
-const retryAcceptedFacts = ref<{ errorAt: string; nextRetryAt: string }>({
-  errorAt: "",
-  nextRetryAt: "",
-});
-let retryAcceptedTimer: ReturnType<typeof setTimeout> | null = null;
-
-/** Accepted retries expire on their own so a fast failure never freezes the button. */
-const RETRY_ACCEPTED_FALLBACK_MS = 10_000;
-
-function currentBlockedFacts(): { errorAt: string; nextRetryAt: string } {
-  const snapshot = queryClient.getQueryData<EvolutionRunDetail>(
-    queryKeys.evolutionRun(workspaceId.value, runId.value),
-  );
-  return {
-    errorAt: snapshot?.error?.at ?? "",
-    nextRetryAt: snapshot?.nextRetryAt ?? "",
-  };
-}
-
-function stopRetryAcceptedTimer(): void {
-  if (retryAcceptedTimer !== null) {
-    clearTimeout(retryAcceptedTimer);
-    retryAcceptedTimer = null;
-  }
-}
-
-function forgetRetryAccepted(): void {
-  stopRetryAcceptedTimer();
-  retryAccepted.value = false;
-}
-
-function markRetryAccepted(): void {
-  stopRetryAcceptedTimer();
-  retryAcceptedFacts.value = currentBlockedFacts();
-  retryAccepted.value = true;
-  retryAcceptedTimer = setTimeout(forgetRetryAccepted, RETRY_ACCEPTED_FALLBACK_MS);
-}
-
-onUnmounted(stopRetryAcceptedTimer);
-
 function appendLiveEvent(event: EvolutionRunEvent): void {
   liveEvents.value = mergeRunEvents(liveEvents.value, [event]);
 }
@@ -236,21 +178,6 @@ useRunEvents(workspaceId, runId, loadedSeq, isActive, {
   onReset: resetRunSnapshot,
 });
 
-watch(
-  () => [run.value?.status ?? "", run.value?.error?.at ?? "", run.value?.nextRetryAt ?? ""] as const,
-  ([status, errorAt, nextRetryAt]) => {
-    if (status !== "blocked") {
-      forgetRetryAccepted();
-      return;
-    }
-    if (!retryAccepted.value) return;
-    const accepted = retryAcceptedFacts.value;
-    if (accepted.errorAt !== errorAt || accepted.nextRetryAt !== nextRetryAt) {
-      forgetRetryAccepted();
-    }
-  },
-);
-
 const stepPage = ref(1);
 const steps = computed(() => run.value?.steps ?? []);
 const selectedKey = computed(() => resolveRunStepKey(route.query.step, steps.value));
@@ -267,7 +194,6 @@ watch(selectedKey, () => {
 const focusCluster = computed(() =>
   typeof route.query.cluster === "string" ? route.query.cluster : undefined,
 );
-const branchCopied = ref(false);
 const activeTab = computed<"steps" | "logs">(() =>
   route.query.tab === "logs" ? "logs" : "steps",
 );
@@ -401,151 +327,9 @@ const statusClass = computed(() => {
   return "running";
 });
 
-const blockedStageLabel = computed(() => {
-  switch (run.value?.blockedStage ?? run.value?.error?.stage) {
-    case "patch":
-      return "补丁生成（patch）阶段";
-    case "push":
-      return "推送（push）阶段";
-    case "eval":
-      return "评测（eval）阶段";
-    case "attribution":
-      return "归因（attribution）阶段";
-    default:
-      return "未知阶段";
-  }
-});
-
-const windowLabel = computed(() => {
-  const value = run.value?.window;
-  if (!value) return "—";
-  if (value.from && value.to) return `${value.from} ~ ${value.to}`;
-  if (value.from) return `${value.from} ~ 至今`;
-  if (value.to) return `起始未知 ~ ${value.to}`;
-  return "时间窗未设置";
-});
-
 const workspaceName = computed(
   () => auth.workspaceById(workspaceId.value)?.name ?? "—",
 );
-
-const rangeCondition = computed(() => {
-  const step = rangeData.value;
-  return step?.key === "range" ? step.payload.condition : null;
-});
-
-const isDefaultPolicy = computed(() => {
-  const policy = rangeCondition.value?.policy;
-  if (!policy || typeof policy !== "object") return false;
-  return (policy as { preset?: unknown }).preset === "default";
-});
-
-// Attribution rows are report grain (one row per member report), while the
-// panel headline stays case grain. Keep the two apart: `reported` exposes the
-// summary's report count, every conclusion bucket dedupes by bad case, and the
-// pending count compares case counts instead of subtractive report rows.
-const reportCounts = computed(() => {
-  const step = attributionData.value;
-  if (step?.key !== "attribution") return null;
-  const { rows, summary } = step.payload;
-  const byCategory = { error: 0, prompt: 0, flow: 0, context: 0, model: 0 };
-  const reportedCases = new Set<string>();
-  const attributedCases = new Set<string>();
-  const attributedCategory = new Map<string, keyof typeof byCategory>();
-  const nonTargetCases = new Set<string>();
-  const inconclusiveCases = new Set<string>();
-  const reusedCases = new Set<string>();
-  for (const row of rows) {
-    if (row.attributionId) reportedCases.add(row.badCaseId);
-    const attributed =
-      row.conclusion === "attributed" ||
-      (!row.conclusion && row.category !== null);
-    if (attributed) {
-      attributedCases.add(row.badCaseId);
-      if (row.category && !attributedCategory.has(row.badCaseId)) {
-        attributedCategory.set(row.badCaseId, row.category);
-      }
-      if (row.source === "cached") reusedCases.add(row.badCaseId);
-      continue;
-    }
-    if (row.conclusion === "non_target") {
-      nonTargetCases.add(row.badCaseId);
-    } else if (row.conclusion === "inconclusive") {
-      inconclusiveCases.add(row.badCaseId);
-    } else if (!row.conclusion && row.category === null && row.attributionId) {
-      // Legacy rows carry no conclusion; a report with no category was the
-      // old non-target signal. Skipped rows have no report id and stay pending.
-      nonTargetCases.add(row.badCaseId);
-    }
-  }
-  for (const category of attributedCategory.values()) byCategory[category] += 1;
-  for (const badCaseId of attributedCases) {
-    nonTargetCases.delete(badCaseId);
-    inconclusiveCases.delete(badCaseId);
-  }
-  return {
-    total: summary.potential,
-    reported: summary.reports,
-    reportedCases: reportedCases.size,
-    attributed: attributedCases.size,
-    nonTarget: nonTargetCases.size,
-    inconclusive: inconclusiveCases.size,
-    reused: reusedCases.size,
-    fresh: attributedCases.size - reusedCases.size,
-    byCategory,
-  };
-});
-
-const distributionTotal = computed(
-  () => reportCounts.value?.total ?? run.value?.stats.potential ?? 0,
-);
-const panelAttributed = computed(
-  () => reportCounts.value?.attributed ?? run.value?.stats.attributed ?? 0,
-);
-const pendingCount = computed(() =>
-  Math.max(
-    0,
-    distributionTotal.value -
-      (reportCounts.value?.reportedCases ?? panelAttributed.value),
-  ),
-);
-
-const distribution = computed(() => {
-  const stats = reportCounts.value?.byCategory ?? run.value?.stats.byCategory;
-  if (!stats) return [];
-  const items = [
-    { key: "error", label: attributionCategory("error"), value: stats.error, color: "var(--red)" },
-    { key: "prompt", label: attributionCategory("prompt"), value: stats.prompt, color: "var(--orange)" },
-    { key: "flow", label: attributionCategory("flow"), value: stats.flow ?? 0, color: "var(--blue)" },
-    { key: "context", label: attributionCategory("context"), value: stats.context ?? 0, color: "var(--green)" },
-    { key: "model", label: attributionCategory("model"), value: stats.model, color: "var(--purple)" },
-  ];
-  if (reportCounts.value) {
-    items.push({
-      key: "nonTarget",
-      label: "非该对象",
-      value: reportCounts.value.nonTarget,
-      color: "var(--text-faint)",
-    });
-  }
-  if (reportCounts.value?.inconclusive) {
-    items.push({
-      key: "inconclusive",
-      label: "证据不足",
-      value: reportCounts.value.inconclusive,
-      color: "var(--text-dim)",
-    });
-  }
-  if (pendingCount.value > 0) {
-    items.push({
-      key: "pending",
-      label: "未归因",
-      value: pendingCount.value,
-      color: "var(--border)",
-    });
-  }
-  return items;
-});
 
 const stepErrorCode = computed(() => {
   const error = stepError.value;
@@ -602,52 +386,8 @@ function retryRun(): void {
   void refetchRun();
 }
 
-function retryErrorMessage(error: unknown): string {
-  const code =
-    error && typeof error === "object" && "code" in error
-      ? String(error.code)
-      : "";
-  if (code === "RUN_NOT_RETRYABLE") {
-    return "运行状态已变化，当前不可重试，请稍后刷新。";
-  }
-  if (code === "RUN_NOT_FOUND") {
-    return "运行不存在或已被删除。";
-  }
-  return formatApiError(error, "重试请求失败").message;
-}
-
-async function retryBlockedRun(): Promise<void> {
-  if (isRetrying.value || retryAccepted.value) return;
-  isRetrying.value = true;
-  retryError.value = "";
-  let accepted = false;
-  try {
-    await retryEvolutionRun(workspaceId.value, runId.value);
-    accepted = true;
-    await queryClient.invalidateQueries({
-      queryKey: queryKeys.evolutionRun(workspaceId.value, runId.value),
-    });
-  } catch (caught) {
-    if (!accepted) retryError.value = retryErrorMessage(caught);
-  } finally {
-    isRetrying.value = false;
-    if (accepted) markRetryAccepted();
-  }
-}
-
 function retryStep(): void {
   void refetchStep();
-}
-
-async function copyBranch(): Promise<void> {
-  const branch = run.value?.workspace.branchName;
-  if (!branch) return;
-  try {
-    await navigator.clipboard.writeText(branch);
-    branchCopied.value = true;
-  } catch {
-    branchCopied.value = false;
-  }
 }
 
 function clearMissingClusterFocus(): void {
@@ -712,90 +452,11 @@ function clearMissingClusterFocus(): void {
         />
       </header>
 
-      <div
-        v-if="run.status === 'blocked'"
-        class="blocked-banner"
-        data-testid="blocked-banner"
-        role="alert"
-      >
-        <span class="blocked-title">运行在{{ blockedStageLabel }}阻塞</span>
-        <span>{{ run.error?.message ?? "错误详情暂不可用" }}</span>
-        <span class="mono muted">自动重试 {{ run.retryAttempts }} 次</span>
-        <span
-          v-if="run.nextRetryAt"
-          class="retry-copy mono muted"
-          data-testid="next-retry-at"
-        >等待自动重试 · {{ formatLocalDateTime(run.nextRetryAt) }}</span>
-        <span
-          v-else-if="run.retryAttempts >= 3"
-          class="mono muted"
-        >自动重试次数已用尽</span>
-        <span
-          v-if="run.error"
-          class="mono muted"
-        >{{ formatLocalDateTime(run.error.at) }}</span>
-        <button
-          type="button"
-          class="retry-run"
-          data-testid="run-retry"
-          :disabled="isRetrying || retryAccepted"
-          @click="retryBlockedRun"
-        >
-          {{ isRetrying ? "提交中…" : retryAccepted ? "已提交重试" : "重试" }}
-        </button>
-        <span
-          v-if="retryAccepted"
-          class="retry-note"
-          data-testid="retry-accepted"
-        >重试任务已受理，等待运行推进。</span>
-        <span
-          v-if="retryError"
-          class="retry-error"
-          data-testid="retry-error"
-        >{{ retryError }}</span>
-        <button
-          type="button"
-          class="log-jump"
-          data-testid="open-error-log"
-          @click="openTab('logs')"
-        >
-          查看执行日志
-        </button>
-      </div>
-      <div
-        v-else-if="run.status === 'interrupted'"
-        class="interrupted-banner"
-        data-testid="interrupted-banner"
-        role="status"
-      >
-        <span class="blocked-title">任务被中断，系统将自动恢复；可查看最后事件</span>
-        <span v-if="run.error">{{ run.error.message }}</span>
-        <button
-          type="button"
-          class="log-jump"
-          data-testid="open-error-log"
-          @click="openTab('logs')"
-        >
-          查看执行日志
-        </button>
-      </div>
-      <div
-        v-else-if="run.error"
-        class="error-banner"
-        role="alert"
-      >
-        <b>{{ run.error.stage }}</b>
-        <span>{{ run.error.message }}</span>
-        <span class="mono muted">{{ run.error.at }}</span>
-        <button
-          type="button"
-          class="log-jump"
-          data-testid="open-error-log"
-          @click="openTab('logs')"
-        >
-          查看执行日志
-        </button>
-      </div>
+      <RunProblemBanner
+        :wid="workspaceId"
+        :run="run"
+        @open-logs="openTab('logs')"
+      />
 
       <div
         class="detail-tabs"
@@ -829,295 +490,13 @@ function clearMissingClusterFocus(): void {
       </div>
 
       <template v-if="activeTab === 'steps'">
-        <article
-          class="card panel info-panel"
-          data-testid="run-info-panel"
-        >
-          <h2 class="sec-title">
-            目标与输入
-            <span class="sub">时间段内当前空间上报的 bad case 是本次进化的候选集</span>
-          </h2>
-          <div class="kv-grid">
-            <div class="kv">
-              <div class="k">
-                进化对象 · {{ runTargetLabel(run) }}
-              </div>
-              <div
-                class="v target-chips"
-                data-testid="run-target-members"
-              >
-                <span
-                  v-for="member in runMembers"
-                  :key="`${member.type}:${member.name}`"
-                  class="chip kind"
-                  :title="member.subDir || undefined"
-                >{{ member.type }}:{{ member.name }}</span>
-              </div>
-            </div>
-            <div class="kv">
-              <div class="k">
-                版本
-              </div>
-              <div class="v mono">
-                <span>{{ run.target.version }}</span>
-                <span
-                  v-if="run.target.targetRevision"
-                  class="revision"
-                  data-testid="run-target-revision"
-                  :title="run.target.targetRevision"
-                >{{ run.target.targetRevision }}</span>
-                <span
-                  v-else
-                  class="revision muted"
-                  data-testid="run-target-revision-missing"
-                >历史运行未记录 revision</span>
-                <span
-                  v-if="runMembers.length > 1"
-                  class="muted"
-                > · 全部成员共用</span>
-              </div>
-            </div>
-            <div
-              v-if="sharedProject"
-              class="kv"
-              data-testid="run-test-project"
-            >
-              <div class="k">
-                测试工程
-              </div>
-              <div class="v">
-                <span class="mono">验证集 {{ sharedProject.validationProjectId || "—" }} · 测试集 {{ sharedProject.testProjectId || "—" }} · 主指标 {{ sharedProject.primaryMetricKey || "—" }}</span>
-                <span class="muted"> · 成员共用</span>
-              </div>
-            </div>
-            <div class="kv">
-              <div class="k">
-                时间段（bad case 上报）
-              </div>
-              <div class="v mono">
-                {{ windowLabel }}
-              </div>
-            </div>
-            <div class="kv">
-              <div class="k">
-                工作空间
-              </div>
-              <div class="v">
-                {{ workspaceName }}
-              </div>
-            </div>
-            <div class="kv">
-              <div class="k">
-                关联 Session
-              </div>
-              <div class="v big">
-                {{ run.stats.sessions }}
-                <span class="muted">/ 版本未知 {{ run.stats.versionUnresolvedSessions }}</span>
-              </div>
-            </div>
-            <div class="kv">
-              <div class="k">
-                时间段内 bad case
-              </div>
-              <div class="v big">
-                {{ run.stats.badCases }}
-              </div>
-            </div>
-            <div class="kv">
-              <div class="k">
-                潜在 bad case
-              </div>
-              <div class="v big accent">
-                {{ distributionTotal }}
-              </div>
-            </div>
-            <div class="kv">
-              <div class="k">
-                可归因 / 非该对象
-              </div>
-              <div class="v big">
-                {{ panelAttributed }} <span class="muted">/ {{ reportCounts?.nonTarget ?? "—" }}</span>
-              </div>
-            </div>
-            <div
-              v-if="run.attributionSkill"
-              class="kv"
-              data-testid="run-attribution-skill"
-            >
-              <div class="k">
-                归因 Skill 快照
-              </div>
-              <div class="v">
-                <span class="mono">{{ run.attributionSkill.key }}@r{{ run.attributionSkill.revision }}</span>
-                <span class="muted"> · {{ run.attributionSkill.engine }}</span>
-                <span
-                  class="mono muted"
-                  :title="run.attributionSkill.contentHash"
-                > · sha256:{{ run.attributionSkill.contentHash.slice(0, 12) }}</span>
-              </div>
-            </div>
-          </div>
-          <p class="cb-label">
-            潜在 bad case 的归因结论分布（{{ distributionTotal }} 条）
-          </p>
-          <div
-            class="typebar"
-            aria-label="潜在 bad case 的归因结论分布"
-          >
-            <span
-              v-for="item in distribution"
-              :key="item.key"
-              :style="{
-                width: `${distributionTotal ? (item.value / distributionTotal) * 100 : 0}%`,
-                background: item.color,
-              }"
-            />
-          </div>
-          <div class="legend">
-            <span
-              v-for="item in distribution"
-              :key="item.key"
-            >
-              <span
-                class="dot"
-                :style="{ background: item.color }"
-              />
-              {{ item.label }} <b>{{ item.value }}</b>
-            </span>
-            <span class="muted">＝ 归因 {{ panelAttributed }} · 报告 {{ reportCounts?.reported ?? "—" }} · 复用缓存 {{ reportCounts?.reused ?? "—" }} · 本次新增 {{ reportCounts?.fresh ?? "—" }}</span>
-          </div>
-          <div
-            v-if="rangeCondition"
-            class="f-inline policy-row"
-            data-testid="run-policy-cache"
-          >
-            <span
-              class="v2-badge"
-              :class="{ ok: isDefaultPolicy }"
-            >{{ isDefaultPolicy ? "默认策略 · 对象自身 self 上报 或 触发点在其后" : "自定义策略" }}</span>
-            <span
-              class="v2-badge"
-              :class="rangeCondition.cacheEnabled ? 'ok' : 'warn'"
-            >{{ rangeCondition.cacheEnabled ? "复用缓存归因" : "不复用缓存" }}</span>
-          </div>
-          <details
-            class="workspace-detail"
-            data-testid="run-workspace"
-          >
-            <summary>
-              工作区
-              <span class="sub">分支 / 基线 / 仓库 / 推送与评测状态</span>
-            </summary>
-            <div class="workspace-grid">
-              <div class="kv">
-                <div class="k">
-                  run 分支
-                </div>
-                <div class="v">
-                  <button
-                    v-if="run.workspace.branchName"
-                    class="branch-copy mono"
-                    type="button"
-                    data-testid="copy-branch"
-                    :title="`点击复制分支名 ${run.workspace.branchName}`"
-                    @click="copyBranch"
-                  >
-                    {{ run.workspace.branchName }}
-                    <span aria-live="polite">{{ branchCopied ? " · 已复制" : " · 复制" }}</span>
-                  </button>
-                  <span
-                    v-else
-                    class="muted"
-                  >尚未创建</span>
-                </div>
-              </div>
-              <div class="kv">
-                <div class="k">
-                  基线 ref / commit
-                </div>
-                <div class="v mono">
-                  {{ run.workspace.baseRef ?? "—" }} /
-                  {{ run.workspace.baseCommit?.slice(0, 12) ?? "—" }}
-                </div>
-              </div>
-              <div class="kv">
-                <div class="k">
-                  仓库
-                </div>
-                <div class="v mono workspace-path">
-                  {{ run.workspace.repoUrl }}
-                </div>
-              </div>
-              <div class="kv">
-                <div class="k">
-                  改动范围
-                </div>
-                <div
-                  class="v mono"
-                  data-testid="run-change-scope"
-                >
-                  <div
-                    v-for="dir in changeScope"
-                    :key="dir"
-                  >
-                    {{ dir }}/**
-                  </div>
-                </div>
-              </div>
-              <div class="kv">
-                <div class="k">
-                  推送状态
-                </div>
-                <div class="v mono">
-                  {{ workspacePushStatusLabel(run.workspace.pushStatus) }}
-                </div>
-              </div>
-              <div class="kv">
-                <div class="k">
-                  推送时间
-                </div>
-                <div class="v mono">
-                  {{ run.workspace.pushedAt?.replace("T", " ").slice(0, 16) ?? "尚未推送" }}
-                </div>
-              </div>
-              <div class="kv">
-                <div class="k">
-                  评测状态
-                </div>
-                <div class="v mono">
-                  {{ run.evalStatus }}
-                </div>
-              </div>
-              <div class="kv">
-                <div class="k">
-                  推送目标
-                </div>
-                <div
-                  class="v mono workspace-path"
-                  data-testid="run-push-repo"
-                >
-                  {{ run.workspace.pushRepoUrl }}
-                </div>
-              </div>
-            </div>
-            <p
-              v-if="run.workspace.pushError"
-              class="workspace-error"
-            >
-              推送错误：{{ run.workspace.pushError }}
-            </p>
-            <details
-              v-if="run.workspace.workspacePath || run.workspace.repoPath"
-              class="workspace-paths"
-            >
-              <summary>查看本地路径</summary>
-              <p class="mono">
-                workspace: {{ run.workspace.workspacePath ?? "—" }}<br>
-                repo: {{ run.workspace.repoPath ?? "—" }}
-              </p>
-            </details>
-          </details>
-        </article>
+        <RunInfoPanel
+          :run="run"
+          :range-step="rangeData"
+          :attribution-step="attributionData"
+          :workspace-name="workspaceName"
+          :shared-project="sharedProject"
+        />
 
         <article
           class="card panel"
