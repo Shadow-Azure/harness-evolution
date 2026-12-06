@@ -60,8 +60,8 @@ The screenshot was taken at 23:03-23:04. Production was released at 21:47, 22:14
 
 - [03 §6 Routing and deep links](../../../plans/fullstack-design/03-frontend-architecture.md#6-路由与深链设计): History routing, `/:pathMatch(.*)*` fallback, and page three-state handling.
 - [08 §13 Three states, errors and loading](../../../plans/fullstack-design/08-frontend-implementation.md#13-三态错误与加载): error states carry an actionable retry instead of an uninformative generic notice.
-- [deploy/nginx-harness.conf](../../../deploy/nginx-harness.conf): SPA fallback to `index.html` and the `/opt/harness/current/web` root.
-- [deploy/release.sh](../../../deploy/release.sh): releases atomically switch the `current` symlink and keep only the latest five releases.
+- [deploy/nginx-harness.conf](https://github.com/Shadow-Azure/harness-evolution/blob/main/deploy/nginx-harness.conf): SPA fallback to `index.html` and the `/opt/harness/current/web` root.
+- [deploy/release.sh](https://github.com/Shadow-Azure/harness-evolution/blob/main/deploy/release.sh): releases atomically switch the `current` symlink and keep only the latest five releases.
 
 ## Implementation
 

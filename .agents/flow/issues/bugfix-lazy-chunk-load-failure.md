@@ -60,8 +60,8 @@ github:
 
 - [03 §6 路由与深链设计](../../../plans/fullstack-design/03-frontend-architecture.md#6-路由与深链设计)：History 路由、`/:pathMatch(.*)*` 兜底与页面三态。
 - [08 §13 三态、错误与加载](../../../plans/fullstack-design/08-frontend-implementation.md#13-三态错误与加载)：错误态用可执行的重试，不用无信息的通用提示。
-- [deploy/nginx-harness.conf](../../../deploy/nginx-harness.conf)：SPA 回退到 `index.html` 与 `/opt/harness/current/web` root。
-- [deploy/release.sh](../../../deploy/release.sh)：发布原子切换 `current` 软链，只保留最近 5 个 release。
+- [deploy/nginx-harness.conf](https://github.com/Shadow-Azure/harness-evolution/blob/main/deploy/nginx-harness.conf)：SPA 回退到 `index.html` 与 `/opt/harness/current/web` root。
+- [deploy/release.sh](https://github.com/Shadow-Azure/harness-evolution/blob/main/deploy/release.sh)：发布原子切换 `current` 软链，只保留最近 5 个 release。
 
 ## 实现内容
 
