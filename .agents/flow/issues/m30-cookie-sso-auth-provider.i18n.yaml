@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/m30-cookie-sso-auth-provider.md
-m30-cookie-sso-auth-provider.md: e57278d9b76cdf38d9fba200ea5ccbc0dc635031
-m30-cookie-sso-auth-provider.en.md: 4d9e46c26ada2601132e1da1009a76fbd7b31556
+m30-cookie-sso-auth-provider.md: b31394143f0842d1e4dd5d2b5e82a19153bb3bf8
+m30-cookie-sso-auth-provider.en.md: 465ba0f21ccf4f9f1cc8db28c410c2e96a46ab50

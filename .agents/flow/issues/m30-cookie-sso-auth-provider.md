@@ -107,6 +107,24 @@ pnpm lint:docs
 - E2E：受保护页 → 桩登录页输入工号 → 回跳后页面加载。
 - `contract:check`、`verify:flow`、`lint:docs` 全绿。
 
+## 冒烟截图
+
+桩 `cookie-stub` 在真实 Chrome 中走完整条链路（`HE_AUTH_PROVIDER=cookie-stub`、`HE_AUTH_ADMIN_SUBJECT=A001`）；截图由 [capture.mjs](../../../reports/2026-12-06/issue-851/capture.mjs) 生成，同一次运行的事实数据见 [report-data.json](../../../reports/2026-12-06/issue-851/report-data.json)。
+
+**步骤 1 · 未登录访问受保护页，经 `GET /api/auth/login` 302 到内置桩登录页**
+
+![桩登录页](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/325f5b2476f80293629357a5097d302031a90380/reports/2026-12-06/issue-851/screenshots/01-stub-login-page.png)
+
+**步骤 2 · 输入工号 `A001` → 签发 cookie → 302 回跳原页面，顶栏显示 `A001`**
+
+![回跳后的已登录外壳](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/325f5b2476f80293629357a5097d302031a90380/reports/2026-12-06/issue-851/screenshots/02-after-return-shell.png)
+
+**步骤 3 · 用户菜单：`A001` 为全局管理员，没有「退出登录」**
+
+![用户菜单无退出入口](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/325f5b2476f80293629357a5097d302031a90380/reports/2026-12-06/issue-851/screenshots/03-user-menu-no-logout.png)
+
+同一次运行的接口事实：`GET /api/app-config` → `authMode=cookie`；匿名 `GET /api/auth/session` → `401 AUTH_REQUIRED`；`POST /api/auth/login` → `403 AUTH_LOCAL_LOGIN_DISABLED`。
+
 ## 验收标准
 
 - 未配置 `HE_AUTH_PROVIDER`：现有鉴权测试逐字通过，OpenAPI 只新增可选字段。

@@ -107,6 +107,24 @@ pnpm lint:docs
 - E2E: protected page → stub login page with an employee number → the page loads after returning.
 - `contract:check`, `verify:flow`, and `lint:docs` are all green.
 
+## Smoke screenshots
+
+The `cookie-stub` stub walks the whole chain in a real Chrome (`HE_AUTH_PROVIDER=cookie-stub`, `HE_AUTH_ADMIN_SUBJECT=A001`); [capture.mjs](../../../reports/2026-12-06/issue-851/capture.mjs) produced the screenshots and [report-data.json](../../../reports/2026-12-06/issue-851/report-data.json) holds the facts of the same run.
+
+**Step 1 · an unauthenticated visit is sent through `GET /api/auth/login` to the built-in stub login page**
+
+![Stub login page](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/325f5b2476f80293629357a5097d302031a90380/reports/2026-12-06/issue-851/screenshots/01-stub-login-page.png)
+
+**Step 2 · entering employee number `A001` issues the cookie and returns to the page; the top bar shows `A001`**
+
+![Authenticated shell after returning](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/325f5b2476f80293629357a5097d302031a90380/reports/2026-12-06/issue-851/screenshots/02-after-return-shell.png)
+
+**Step 3 · user menu: `A001` is the global administrator and there is no sign-out entry**
+
+![User menu without sign-out](https://raw.githubusercontent.com/Shadow-Azure/harness-evolution/325f5b2476f80293629357a5097d302031a90380/reports/2026-12-06/issue-851/screenshots/03-user-menu-no-logout.png)
+
+API facts of the same run: `GET /api/app-config` → `authMode=cookie`; anonymous `GET /api/auth/session` → `401 AUTH_REQUIRED`; `POST /api/auth/login` → `403 AUTH_LOCAL_LOGIN_DISABLED`.
+
 ## Acceptance
 
 - Without `HE_AUTH_PROVIDER`: every existing authentication test passes unchanged and the OpenAPI contract only gains optional fields.
