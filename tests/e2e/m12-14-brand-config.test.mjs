@@ -236,6 +236,7 @@ test("m12-14 serves the configured brand pair without authentication", async () 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     brand: { name: brandName, subtitle: brandSubtitle },
+    authMode: "password",
   });
 });
 

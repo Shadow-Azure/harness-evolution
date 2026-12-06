@@ -5,13 +5,13 @@
   "attribute/README.md": 1500,
   "docs/AGENTS.md": 800,
   "docs/README.md": 500,
-  "docs/architecture.md": 1300,
+  "docs/architecture.md": 1380,
   "docs/ai-agent.md": 1000,
   "docs/compatibility.md": 780,
   "docs/roadmap.md": 540,
   "docs/charter.md": 680,
   "docs/development.md": 760,
-  "docs/deployment.md": 2228,
+  "docs/deployment.md": 2340,
   "docs/git-proxy.md": 1650,
   "docs/git-workspace.md": 1200,
   "docs/claude-code.md": 520,
@@ -23,7 +23,7 @@
   "docs/i18n/translation-prompt.md": 320,
   ".agents/notes/README.md": 1000,
   ".agents/flow/README.md": 980,
-  ".agents/flow/roadmap.md": 1250,
+  ".agents/flow/roadmap.md": 1350,
   ".agents/flow/milestones/m1-milestone.md": 500,
   ".agents/flow/milestones/m2-milestone.md": 500,
   ".agents/flow/milestones/m3-milestone.md": 500,
@@ -51,5 +51,6 @@
   ".agents/flow/milestones/bugfix-milestone.md": 500,
   ".agents/flow/milestones/m25-milestone.md": 500,
   ".agents/flow/milestones/m27-milestone.md": 500,
-  ".agents/flow/milestones/m28-milestone.md": 500
+  ".agents/flow/milestones/m28-milestone.md": 500,
+  ".agents/flow/milestones/m30-milestone.md": 500
 }

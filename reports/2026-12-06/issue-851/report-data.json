@@ -1,0 +1,44 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "file": "reports/2026-12-06/issue-851/screenshots/01-stub-login-page.png",
+      "url": "/api/auth/stub-login?redirect=%2Fworkspaces%2Fws-default%2Fsessions",
+      "expected": "/api/auth/stub-login?redirect=%2Fworkspaces%2Fws-default%2Fsessions"
+    },
+    {
+      "step": 2,
+      "file": "reports/2026-12-06/issue-851/screenshots/02-after-return-shell.png",
+      "path": "/workspaces/ws-default/sessions",
+      "user": "A001",
+      "logout": false,
+      "expected": {
+        "path": "/workspaces/ws-default/sessions",
+        "user": "A001",
+        "logout": false
+      }
+    },
+    {
+      "step": 3,
+      "file": "reports/2026-12-06/issue-851/screenshots/03-user-menu-no-logout.png",
+      "identity": "A001 · A001",
+      "buttons": [
+        "立即处理"
+      ],
+      "expected": {
+        "logoutButton": false
+      }
+    }
+  ],
+  "api": {
+    "authMode": "cookie",
+    "anonymousSession": {
+      "status": 401,
+      "code": "AUTH_REQUIRED"
+    },
+    "localPasswordLogin": {
+      "status": 403,
+      "code": "AUTH_LOCAL_LOGIN_DISABLED"
+    }
+  }
+}

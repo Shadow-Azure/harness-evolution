@@ -8,6 +8,7 @@ from app.db.base import Database
 from app.db.crud.users import UserRepository
 from app.db.models.users import UserRecord
 from app.errors import AppError, ErrorCode
+from app.service.identity.auth_provider import AuthProviderFactory, BaseAuthProvider
 from app.service.identity.callback import CallbackService
 from app.service.identity.providers import Credentials, ProviderRegistry
 from app.service.identity.revocations import RefreshRevocationStore
@@ -29,12 +30,15 @@ class IdentityService:
         self.users = UserRepository(database)
         self._hasher = PasswordHasher()
         self.revocations = RefreshRevocationStore()
-        self.providers = ProviderRegistry.from_settings(settings, self.users)
+        self.provider: BaseAuthProvider = AuthProviderFactory.from_settings(settings, self.users)
+        self.providers = ProviderRegistry(password=self.provider.password_exchanger())
         self.bridge = SessionBridge(self.users, self.tokens)
         self.callback = CallbackService(settings, self.providers, self.bridge)
 
     async def seed_admin_if_empty(self) -> None:
-        """Create one forced-change administrator only for a brand-new deployment."""
+        """Create one forced-change administrator only for a brand-new password deployment."""
+        if self._settings.uses_browser_login:
+            return
         if await self.users.count() > 0:
             return
         username = self._settings.admin_username

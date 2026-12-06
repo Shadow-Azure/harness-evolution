@@ -16,17 +16,26 @@ import {
   logout as logoutRequest,
   refresh as refreshRequest,
 } from "../api/auth";
+import { useAppConfigStore } from "./appConfig";
 
 type SessionInput = Pick<LoginResponse, "accessToken" | "expiresIn" | "user">;
 
-/** In-memory authentication state; refresh credentials stay in the httpOnly cookie. */
+/**
+ * In-memory authentication state.
+ *
+ * Password deployments keep the refresh credential in an httpOnly cookie and
+ * the access token in memory; cookie deployments carry their session cookie on
+ * every request and never rotate a token.
+ */
 export const useAuthStore = defineStore("auth", () => {
+  const appConfig = useAppConfigStore();
   const accessToken = ref<string | null>(null);
   const user = ref<PublicUser | null>(null);
   const workspaces = ref<SessionWorkspace[]>([]);
   const sessionTruncated = ref(false);
   const isBootstrapped = ref(false);
-  const isAuthenticated = computed(() => Boolean(accessToken.value && user.value));
+  const usesCookieAuth = computed(() => appConfig.isCookieAuth);
+  const isAuthenticated = computed(() => Boolean(user.value));
   let bootstrapPromise: Promise<boolean> | null = null;
 
   /**
@@ -140,6 +149,18 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   async function restoreSession(): Promise<boolean> {
+    if (usesCookieAuth.value) {
+      // Cookie deployments send their session cookie on every request; there is
+      // no refresh cookie to rotate, so the canonical session read is the probe.
+      try {
+        await loadSession();
+        return true;
+      } catch {
+        clear();
+        isBootstrapped.value = true;
+        return false;
+      }
+    }
     const refreshed = await refresh();
     if (!refreshed) {
       isBootstrapped.value = true;
@@ -209,6 +230,7 @@ export const useAuthStore = defineStore("auth", () => {
     workspaces,
     sessionTruncated,
     isBootstrapped,
+    usesCookieAuth,
     isAuthenticated,
     setSession,
     setWorkspaceSession,

@@ -140,6 +140,7 @@ async def test_app_config_is_public_and_returns_settings_values() -> None:
             "name": "Acme Diagnostics",
             "subtitle": "Acme Self-Evolution",
         },
+        "authMode": "password",
     }
     assert app.state.settings.brand_name == "Acme Diagnostics"
     assert app.state.settings.brand_subtitle == "Acme Self-Evolution"

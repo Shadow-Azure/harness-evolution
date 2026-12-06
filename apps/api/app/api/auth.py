@@ -2,7 +2,7 @@
 
 from typing import cast
 
-from fastapi import APIRouter, Request, Response, Security, status
+from fastapi import APIRouter, Depends, Request, Response, Security, status
 from fastapi.responses import RedirectResponse
 
 from app.api.security import BEARER_AUTH
@@ -48,6 +48,23 @@ def cookie_secure_for(request: Request) -> bool:
     return request.url.scheme == "https"
 
 
+def require_local_login(request: Request) -> None:
+    """Refuse password-only endpoints on deployments that sign in through a redirect.
+
+    Cookie-style providers provision users from an external system, so local
+    password login, refresh, logout, password change, and local user creation
+    answer one stable ``403`` instead of silently half-working.
+    """
+    settings: Settings = request.app.state.settings
+    if settings.uses_browser_login:
+        raise AppError(
+            status_code=403,
+            code=ErrorCode.AUTH_LOCAL_LOGIN_DISABLED,
+            message="local account sign-in is disabled on this deployment; "
+            "sign in through the unified login",
+        )
+
+
 def set_refresh_cookie(response: Response, request: Request, token: str) -> None:
     """Apply the restricted refresh cookie contract."""
     settings: Settings = request.app.state.settings
@@ -64,9 +81,13 @@ def set_refresh_cookie(response: Response, request: Request, token: str) -> None
 
 @router.post(
     "/login",
+    dependencies=[Depends(require_local_login)],
     responses={
         401: {"model": ErrorResponse, "description": "Invalid username or password"},
-        403: {"model": ErrorResponse, "description": "Account is inactive"},
+        403: {
+            "model": ErrorResponse,
+            "description": "Account is inactive or local sign-in is disabled",
+        },
         422: {"model": ErrorResponse, "description": "Request validation failed"},
         429: {"model": ErrorResponse, "description": "Too many login attempts"},
     },
@@ -91,9 +112,13 @@ async def login(
 
 @router.post(
     "/refresh",
+    dependencies=[Depends(require_local_login)],
     responses={
         401: {"model": ErrorResponse, "description": "Refresh token is invalid or expired"},
-        403: {"model": ErrorResponse, "description": "Account is inactive"},
+        403: {
+            "model": ErrorResponse,
+            "description": "Account is inactive or local sign-in is disabled",
+        },
     },
 )
 async def refresh(request: Request, response: Response) -> RefreshResponse:
@@ -145,8 +170,11 @@ async def callback(
 @router.post(
     "/logout",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Security(BEARER_AUTH)],
-    responses={401: {"model": ErrorResponse, "description": "Authentication is required"}},
+    dependencies=[Security(BEARER_AUTH), Depends(require_local_login)],
+    responses={
+        401: {"model": ErrorResponse, "description": "Authentication is required"},
+        403: {"model": ErrorResponse, "description": "Local sign-in is disabled"},
+    },
 )
 async def logout(request: Request, response: Response) -> Response:
     """Revoke the presented refresh token and clear its restricted cookie."""
@@ -165,10 +193,13 @@ async def logout(request: Request, response: Response) -> Response:
 @router.post(
     "/change-password",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Security(BEARER_AUTH)],
+    dependencies=[Security(BEARER_AUTH), Depends(require_local_login)],
     responses={
         401: {"model": ErrorResponse, "description": "Authentication is required"},
-        403: {"model": ErrorResponse, "description": "Password change is required"},
+        403: {
+            "model": ErrorResponse,
+            "description": "Password change is required or local sign-in is disabled",
+        },
         422: {"model": ErrorResponse, "description": "Request validation failed"},
     },
 )
