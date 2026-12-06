@@ -10,7 +10,7 @@ depends:
   - bugfix-11
   - bugfix-49
 priority: P2
-status: backlog
+status: ready
 scope:
   - apps/api/app/third_party_api/ai_agent/**
   - apps/api/app/service/evolution/**
