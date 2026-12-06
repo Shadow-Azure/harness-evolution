@@ -121,7 +121,7 @@ After the fix:
 
 ```sh
 systemctl show -p KillMode --value harness-api   # expect mixed
-pnpm test:api -- tests/...                        # new signal/recovery cases
+pnpm test:api -- tests/...                        # new signal/recovery tests
 pnpm test:gates
 pnpm verify:flow
 pnpm typecheck:api

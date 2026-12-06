@@ -120,8 +120,8 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 修复后：
 
 ```sh
-systemctl show -p KillMode --value harness-api   # 期望 mixed
-pnpm test:api -- tests/...                        # 新增信号/恢复用例
+systemctl show -p KillMode --value harness-api   # expect mixed
+pnpm test:api -- tests/...                        # new signal/recovery tests
 pnpm test:gates
 pnpm verify:flow
 pnpm typecheck:api
