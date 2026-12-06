@@ -83,14 +83,14 @@
 - `export function installChunkLoadRecovery(router: Router, options?: ChunkRecoveryOptions): () => void`
 - `installGlobalErrorHandler(app, notify)` 内部使用 `isChunkLoadError`。
 
-- [ ] **Step 1: 写失败测试**：假 router（`onError` 捕获回调）触发一次 chunk 错误 → 注入 prompt 被调用一次且 target 正确；紧接着触发 `vite:preloadError` → 仍只调用一次；普通错误 → prompt 不调用。确认 `assign` 收到 `to.fullPath`。`globalError.test.ts` 加「chunk 错误只 console 不 notify」。
-- [ ] **Step 2: 跑测试确认失败。**
-- [ ] **Step 3: 实现 `chunkRecovery.ts`**：`installChunkLoadRecovery(router, options)` 注册 `router.onError` 与 `window.addEventListener("vite:preloadError", ...)`；默认 prompt 用 `ElMessageBox.confirm(..., { customClass: "chunk-reload-prompt", type: "warning", confirmButtonText: "刷新页面", cancelButtonText: "取消" })`；确认后 `assign(target)`，取消吞掉 rejection。返回 cleanup 供测试卸载监听。
-- [ ] **Step 4: 实现 `globalError.ts`**：chunk 错误只 `console.error("[vue]", error, info)`；其余保持 `notify("操作失败，请稍后重试")`。
-- [ ] **Step 5: `main.ts`**：`const router = createAppRouter(); installChunkLoadRecovery(router);` 并把 router 传给 `bootstrapApp`。
-- [ ] **Step 6: CSS**：`.chunk-reload-prompt` 对齐原型 modal（圆角 14px、标题 15px/700、footer 背景 `--bg-panel`、按钮使用现有 token）。
-- [ ] **Step 7: 跑** `pnpm --filter @harness/web test`、`pnpm typecheck:web`、`pnpm lint:web`。
-- [ ] **Step 8: Commit**：`feat(web): recover from lazy chunk load failures (#854)`。
+- [x] **Step 1: 写失败测试**：假 router（`onError` 捕获回调）触发一次 chunk 错误 → 注入 prompt 被调用一次且 target 正确；紧接着触发 `vite:preloadError` → 仍只调用一次；普通错误 → prompt 不调用。确认 `assign` 收到 `to.fullPath`。`globalError.test.ts` 加「chunk 错误只 console 不 notify」。
+- [x] **Step 2: 跑测试确认失败。**
+- [x] **Step 3: 实现 `chunkRecovery.ts`**：`installChunkLoadRecovery(router, options)` 注册 `router.onError` 与 `window.addEventListener("vite:preloadError", ...)`；默认 prompt 用 `ElMessageBox.confirm(..., { customClass: "chunk-reload-prompt", type: "warning", confirmButtonText: "刷新页面", cancelButtonText: "取消" })`；确认后 `assign(target)`，取消吞掉 rejection。返回 cleanup 供测试卸载监听。
+- [x] **Step 4: 实现 `globalError.ts`**：chunk 错误只 `console.error("[vue]", error, info)`；其余保持 `notify("操作失败，请稍后重试")`。
+- [x] **Step 5: `main.ts`**：`const router = createAppRouter(); installChunkLoadRecovery(router);` 并把 router 传给 `bootstrapApp`。
+- [x] **Step 6: CSS**：`.chunk-reload-prompt` 对齐原型 modal（圆角 14px、标题 15px/700、footer 背景 `--bg-panel`、按钮使用现有 token）。
+- [x] **Step 7: 跑** `pnpm --filter @harness/web test`、`pnpm typecheck:web`、`pnpm lint:web`。
+- [x] **Step 8: Commit**：`feat(web): recover from lazy chunk load failures (#854)`。
 
 ### Task 3: 真实浏览器 E2E
 

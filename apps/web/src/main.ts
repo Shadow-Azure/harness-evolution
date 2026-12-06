@@ -8,6 +8,7 @@ import "element-plus/es/components/message/style/css";
 import App from "./App.vue";
 import { createAppQueryClient } from "./api/queryClient";
 import { presentConflict } from "./app/apiError";
+import { installChunkLoadRecovery } from "./app/chunkRecovery";
 import { installGlobalErrorHandler } from "./app/globalError";
 import { bootstrapApp } from "./bootstrap";
 import { createAppRouter } from "./router";
@@ -19,6 +20,8 @@ const notifyError = (message: string) => {
   ElMessage.error(message);
 };
 installGlobalErrorHandler(app, notifyError);
+const router = createAppRouter();
+installChunkLoadRecovery(router);
 
 void bootstrapApp({
   app,
@@ -29,5 +32,5 @@ void bootstrapApp({
       presentConflict(error, notifyError);
     },
   }),
-  router: createAppRouter(),
+  router,
 });
