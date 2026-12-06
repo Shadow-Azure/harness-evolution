@@ -34,7 +34,7 @@
 
 /* Lazy-chunk recovery prompt, aligned with the prototype `.modal` system. */
 .el-message-box.chunk-reload-prompt {
-  width: 460px;
+  width: 520px;
   max-width: calc(100vw - 32px);
   padding: 0;
   border: 1px solid var(--border);
