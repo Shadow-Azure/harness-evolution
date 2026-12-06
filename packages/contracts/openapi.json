@@ -145,6 +145,15 @@
         "additionalProperties": false,
         "description": "Public runtime configuration shared by the login page and the shell.",
         "properties": {
+          "authMode": {
+            "default": "password",
+            "enum": [
+              "password",
+              "cookie"
+            ],
+            "title": "Authmode",
+            "type": "string"
+          },
           "brand": {
             "$ref": "#/components/schemas/AppConfigBrand"
           }
@@ -3848,6 +3857,7 @@
           "AUTH_STATE_INVALID",
           "AUTH_PROVIDER_ERROR",
           "AUTH_NO_MAPPING",
+          "AUTH_LOCAL_LOGIN_DISABLED",
           "TICKET_INVALID",
           "TICKET_EXPIRED",
           "FORBIDDEN",
@@ -14328,7 +14338,7 @@
     },
     "/api/app-config": {
       "get": {
-        "description": "Report the brand resolved from the API environment at startup.",
+        "description": "Report the brand and sign-in mode resolved from the API environment at startup.",
         "operationId": "app_config_api_app_config_get",
         "responses": {
           "200": {
@@ -14493,7 +14503,7 @@
                 }
               }
             },
-            "description": "Password change is required"
+            "description": "Password change is required or local sign-in is disabled"
           },
           "422": {
             "content": {
@@ -14518,6 +14528,57 @@
       }
     },
     "/api/auth/login": {
+      "get": {
+        "description": "Redirect the browser to the configured login page with a sanitized return path.",
+        "operationId": "login_entry_api_auth_login_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "redirect",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Redirect"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to the deployment's login page"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No browser login entry is configured"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login Entry",
+        "tags": [
+          "auth"
+        ]
+      },
       "post": {
         "description": "Exchange a username and password for a short-lived access token.",
         "operationId": "login_api_auth_login_post",
@@ -14560,7 +14621,7 @@
                 }
               }
             },
-            "description": "Account is inactive"
+            "description": "Account is inactive or local sign-in is disabled"
           },
           "422": {
             "content": {
@@ -14606,6 +14667,16 @@
               }
             },
             "description": "Authentication is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Local sign-in is disabled"
           }
         },
         "security": [
@@ -14689,7 +14760,7 @@
                 }
               }
             },
-            "description": "Account is inactive"
+            "description": "Account is inactive or local sign-in is disabled"
           }
         },
         "summary": "Refresh",
@@ -17853,7 +17924,7 @@
                 }
               }
             },
-            "description": "Administrator role is required"
+            "description": "Administrator role is required or local user creation is disabled"
           },
           "409": {
             "content": {

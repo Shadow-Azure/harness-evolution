@@ -1,6 +1,7 @@
 """Auth-provider seam, callback failure codes, and the single-admin boundary."""
 
 from pathlib import Path
+from typing import ClassVar
 
 import httpx
 import pytest
@@ -32,7 +33,7 @@ from tests.identity.helpers import change_admin_password, identity_settings, log
 class StubExternalProvider:
     """Deterministic external provider used to exercise the callback branches."""
 
-    name = AuthProviderName.OIDC
+    name: ClassVar[AuthProviderName] = AuthProviderName.OIDC
 
     def __init__(
         self,

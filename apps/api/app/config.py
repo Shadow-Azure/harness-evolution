@@ -95,6 +95,11 @@ class AuthProviderName(StrEnum):
     PASSWORD = "password"  # noqa: S105 - provider name, not a secret
     COOKIE = "cookie"
     OIDC = "oidc"
+    COOKIE_STUB = "cookie-stub"
+
+
+_EXTERNAL_LOGIN_PROVIDERS = frozenset({AuthProviderName.COOKIE_STUB})
+"""Providers whose unauthenticated browsers must be redirected to a login entry."""
 
 
 class Settings(BaseSettings):
@@ -212,6 +217,9 @@ class Settings(BaseSettings):
     brand_name: str = DEFAULT_BRAND_NAME
     brand_subtitle: str = DEFAULT_BRAND_SUBTITLE
     auth_provider: AuthProviderName = AuthProviderName.PASSWORD
+    auth_login_url: str | None = None
+    auth_login_redirect_param: str = "redirect"
+    auth_admin_subject: str | None = None
     session_cookie_name: str = Field(default="he_session", min_length=1, max_length=64)
     session_ttl_hours: int = Field(default=12, gt=0, le=24 * 30)
     cookie_secure: CookieSecure = None
@@ -370,6 +378,42 @@ class Settings(BaseSettings):
         if not value or any(character not in _COOKIE_TOKEN_CHARS for character in value):
             raise ValueError("HE_SESSION_COOKIE_NAME must be a cookie token")
         return value
+
+    @field_validator("auth_login_url")
+    @classmethod
+    def validate_auth_login_url(cls, value: str | None) -> str | None:
+        """Allow only an explicit HTTP(S) login endpoint without embedded credentials."""
+        return _validate_http_url(value, "HE_AUTH_LOGIN_URL")
+
+    @field_validator("auth_login_redirect_param")
+    @classmethod
+    def validate_auth_login_redirect_param(cls, value: str) -> str:
+        """Keep the return-url query parameter a single RFC 6265 token."""
+        if not value or any(character not in _COOKIE_TOKEN_CHARS for character in value):
+            raise ValueError("HE_AUTH_LOGIN_REDIRECT_PARAM must be a cookie token")
+        return value
+
+    @field_validator("auth_admin_subject")
+    @classmethod
+    def validate_auth_admin_subject(cls, value: str | None) -> str | None:
+        """Treat a blank employee number as unset and forbid whitespace inside it."""
+        if value is None:
+            return None
+        normalized = value.strip()
+        if not normalized:
+            return None
+        if len(normalized) > 64 or any(character.isspace() for character in normalized):
+            raise ValueError(
+                "HE_AUTH_ADMIN_SUBJECT must be a whitespace-free token of at most 64 characters",
+            )
+        return normalized
+
+    @model_validator(mode="after")
+    def require_web_base_for_external_login(self) -> "Settings":
+        """Refuse an external login URL without an absolute site address to return to."""
+        if self.auth_login_url is not None and self.web_base_url is None:
+            raise ValueError("HE_WEB_BASE_URL is required when HE_AUTH_LOGIN_URL is set")
+        return self
 
     @field_validator("oidc_issuer")
     @classmethod
@@ -531,6 +575,11 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         """Return whether transport and operational safeguards are production grade."""
         return self.production
+
+    @property
+    def uses_browser_login(self) -> bool:
+        """Return whether unauthenticated browsers are redirected to a login entry."""
+        return self.auth_provider in _EXTERNAL_LOGIN_PROVIDERS
 
     @property
     def upstream_configured(self) -> bool:

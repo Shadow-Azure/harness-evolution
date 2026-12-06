@@ -52,6 +52,7 @@
 | `PROVISION_SSH_USER` | Variable | 可选，Provision 的 SSH 用户（默认 `root`，必须是 root） |
 | `HE_DATA_DIR` | Variable | 数据目录绝对路径；留空用 `/var/lib/harness-evolution/data` |
 | `XRAY_CONFIG` | Environment Secret | 可选：完整 Xray JSON（VLESS 出站 + 回环 mixed 入站），见 [Git 出网代理](git-proxy.md) |
+| `HE_AUTH_*` | Secret | 可选：统一登录四键，见下文「统一登录」 |
 | `production` | Environment | 发布 job 的保护环境，可配人工审批 |
 
 私钥只存 GitHub，公钥在服务器 `deploy` 的 `authorized_keys`；运行密钥只存 `/opt/harness/shared/.env`，代理配置只存服务器 `0600` 文件。
@@ -59,6 +60,10 @@
 ## 配置注入
 
 Deploy 将 `vars.HE_DATA_DIR` 和评测 Secrets（`HE_EVAL_MODE`/`HE_EVAL_BASE_URL`/`HE_EVAL_API_KEY`）注入 `.env`；三个评测键存在且非空时写入，缺失时显式移除旧值；`apiKeyRef` 只存变量名。`HE_GIT_PUSH_PROVIDER` 总是写入，`HE_GIT_PUSH_TOKEN` 为空时移除旧键，`GIT_ASKPASS` 指向 `/opt/harness/shared/git-askpass.sh`。值经 base64 传输、`inject-config.py` 原子写入并保持 `.env` 0600，注入前备份 `.env.bak.<sha>`；解码失败告警跳过并保留旧值，写盘失败中止发布。操作见 [plans/deploy-aliyun-playbook.md](../plans/deploy-aliyun-playbook.md)，模板见 [.env.example](../.env.example)。
+
+### 统一登录
+
+Secrets `HE_AUTH_PROVIDER`（`password` / `cookie-stub`）、`HE_AUTH_LOGIN_URL`、`HE_AUTH_LOGIN_REDIRECT_PARAM`、`HE_AUTH_ADMIN_SUBJECT` 同通道注入：非空写入，缺失 `--unset`，删光四键即回密码登录；配置外部登录地址时服务器须已有 `HE_WEB_BASE_URL`。内置桩登录页为任意工号签发 cookie，不可当生产登录页；键含义见[模板](../.env.example)。
 
 ### AI Agent 配置
 

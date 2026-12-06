@@ -1,10 +1,9 @@
 """Identity-provider protocol, registry, and provider-neutral credential types."""
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import ClassVar, Protocol
 
-from app.config import AuthProviderName, Settings
-from app.db.crud.users import UserRepository
+from app.config import AuthProviderName
 
 
 class AuthProviderConfigurationError(ValueError):
@@ -31,12 +30,14 @@ class ProviderIdentity:
     provider: AuthProviderName
     subject: str
     email: str | None = None
+    display_name: str | None = None
+    """Profile name fetched by the provider, used when provisioning or refreshing a user."""
 
 
 class AuthProvider(Protocol):
     """The only surface the business layer uses to verify an identity source."""
 
-    name: AuthProviderName
+    name: ClassVar[AuthProviderName]
 
     async def authenticate(self, credentials: Credentials) -> ProviderIdentity | None:
         """Return a verified identity, or ``None`` when the credentials are rejected."""
@@ -44,7 +45,12 @@ class AuthProvider(Protocol):
 
 
 class ProviderRegistry:
-    """Resolve the configured provider set once at startup and fail fast otherwise."""
+    """Hold the password-exchange provider and the optional callback provider.
+
+    Request authentication is chosen by ``AuthProviderFactory``; this registry
+    only serves ``POST /api/auth/login`` and the reserved OIDC callback
+    skeleton, which both talk to the ``AuthProvider`` protocol.
+    """
 
     def __init__(
         self,
@@ -55,18 +61,6 @@ class ProviderRegistry:
         """Store the active providers; construction is the only wiring point."""
         self._password = password
         self._external = external
-
-    @classmethod
-    def from_settings(cls, settings: Settings, users: UserRepository) -> "ProviderRegistry":
-        """Build the registry for ``HE_AUTH_PROVIDER`` and reject reserved values."""
-        if settings.auth_provider is AuthProviderName.PASSWORD:
-            from app.service.identity.password import PasswordProvider
-
-            return cls(password=PasswordProvider(users))
-        raise AuthProviderConfigurationError(
-            f"HE_AUTH_PROVIDER={settings.auth_provider.value} is reserved and not "
-            "implemented; only 'password' is available in this release",
-        )
 
     @property
     def password(self) -> AuthProvider:

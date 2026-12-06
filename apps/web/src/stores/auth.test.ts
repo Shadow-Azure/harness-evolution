@@ -6,6 +6,7 @@ import { http, HttpResponse } from "msw";
 
 import type { LoginResponse, PublicUser, RefreshResponse } from "@harness/contracts";
 import { server } from "../test/server";
+import { useAppConfigStore } from "./appConfig";
 import { useAuthStore } from "./auth";
 
 const initialUser: PublicUser = {
@@ -215,5 +216,50 @@ describe("auth store", () => {
     expect(clear).toHaveBeenCalledOnce();
     expect(store.accessToken).toBeNull();
     expect(store.user).toBeNull();
+  });
+
+  it("restores the session from the request cookie without touching refresh", async () => {
+    const refresh = vi.fn(() =>
+      HttpResponse.json({ accessToken: "never-used", expiresIn: 1_800 }),
+    );
+    server.use(
+      http.post("/api/auth/refresh", refresh),
+      http.get("/api/auth/session", () =>
+        HttpResponse.json({ user: changedUser, workspaces: [], truncated: false }),
+      ),
+    );
+    useAppConfigStore().authMode = "cookie";
+    const store = useAuthStore();
+    expect(store.usesCookieAuth).toBe(true);
+
+    await expect(store.tryRefresh()).resolves.toBe(true);
+
+    expect(refresh).not.toHaveBeenCalled();
+    expect(store.accessToken).toBeNull();
+    expect(store.user).toEqual(changedUser);
+    expect(store.isAuthenticated).toBe(true);
+  });
+
+  it("reports an unauthenticated cookie session without a refresh round-trip", async () => {
+    const refresh = vi.fn(() =>
+      HttpResponse.json({ accessToken: "never-used", expiresIn: 1_800 }),
+    );
+    server.use(
+      http.post("/api/auth/refresh", refresh),
+      http.get("/api/auth/session", () =>
+        HttpResponse.json(
+          { error: { code: "AUTH_REQUIRED", message: "authentication is required" } },
+          { status: 401 },
+        ),
+      ),
+    );
+    useAppConfigStore().authMode = "cookie";
+    const store = useAuthStore();
+
+    await expect(store.tryRefresh()).resolves.toBe(false);
+
+    expect(refresh).not.toHaveBeenCalled();
+    expect(store.user).toBeNull();
+    expect(store.isBootstrapped).toBe(true);
   });
 });

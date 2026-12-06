@@ -507,6 +507,7 @@ onBeforeUnmount(() => {
             {{ actionError }}
           </span>
           <button
+            v-if="!appConfig.isCookieAuth"
             data-testid="logout"
             :disabled="isLoading"
             type="button"

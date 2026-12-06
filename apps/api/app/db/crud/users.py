@@ -113,6 +113,74 @@ class UserRepository:
             raise RuntimeError("created user disappeared before response")
         return created
 
+    async def create_external(
+        self,
+        *,
+        provider: str,
+        subject: str,
+        display_name: str,
+        role: str,
+        password_hash: str,
+    ) -> UserRecord:
+        """Create a user owned by an external identity, or return a concurrently created one.
+
+        Two first requests carrying the same external cookie may race past the
+        lookup; the unique key on ``(auth_provider, external_subject)`` decides
+        the winner and the loser re-reads the winning row instead of failing.
+        """
+        now = now_shanghai()
+        user_id = new_id()
+        try:
+            async with self._database.transaction() as session:
+                await session.execute(
+                    insert(users).values(
+                        id=user_id,
+                        username=subject,
+                        password_hash=password_hash,
+                        display_name=display_name,
+                        role=role,
+                        is_active=True,
+                        must_change_password=False,
+                        created_at=now,
+                        updated_at=now,
+                        auth_provider=provider,
+                        external_subject=subject,
+                    )
+                )
+        except IntegrityError as exc:
+            existing = await self.get_by_provider_subject(provider=provider, subject=subject)
+            if existing is None:
+                raise AppError(
+                    status_code=409,
+                    code=ErrorCode.USERNAME_CONFLICT,
+                    message="username is already registered",
+                ) from exc
+            return existing
+        created = await self.get_by_id(user_id)
+        if created is None:
+            raise RuntimeError("created user disappeared before response")
+        return created
+
+    async def update_external(
+        self,
+        user_id: str,
+        *,
+        display_name: str,
+        role: str,
+    ) -> UserRecord:
+        """Refresh the profile fields an external identity owns on an existing user."""
+        now = now_shanghai()
+        async with self._database.transaction() as session:
+            await session.execute(
+                update(users)
+                .where(users.c.id == user_id)
+                .values(display_name=display_name, role=role, updated_at=now)
+            )
+        updated = await self.get_by_id(user_id)
+        if updated is None:
+            raise RuntimeError("updated user disappeared before response")
+        return updated
+
     async def update_password(self, user_id: str, password_hash: str) -> None:
         """Store a new hash, clear forced change, and record the password time."""
         now = now_shanghai()

@@ -11,6 +11,9 @@ export const DEFAULT_BRAND = {
 /** Brand name and subtitle rendered by every brand surface. */
 export type Brand = AppConfigResponse["brand"];
 
+/** Sign-in mode: a local password form or a redirect to a unified login. */
+export type AuthMode = AppConfigResponse["authMode"];
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -37,8 +40,8 @@ function decodeAppConfig(payload: unknown, status: number): AppConfigResponse {
 }
 
 /**
- * Fetch the public runtime brand configuration.
- * @returns Brand name and subtitle resolved by the API at startup.
+ * Fetch the public runtime brand and sign-in mode.
+ * @returns Brand and authentication mode resolved by the API at startup.
  */
 export async function fetchAppConfig(): Promise<AppConfigResponse> {
   return request<AppConfigResponse>("/api/app-config", undefined, {
