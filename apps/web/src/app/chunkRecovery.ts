@@ -35,7 +35,6 @@ async function defaultPrompt(): Promise<boolean> {
   try {
     await ElMessageBox.confirm(PROMPT_MESSAGE, PROMPT_TITLE, {
       customClass: "chunk-reload-prompt",
-      type: "warning",
       confirmButtonText: "刷新页面",
       cancelButtonText: "取消",
       distinguishCancelAndClose: false,
