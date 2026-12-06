@@ -6,7 +6,7 @@
 kind: milestone
 id: m30
 title: M30 多租户统一登录鉴权
-status: active
+status: done
 github:
   number: 40
   url: https://github.com/Shadow-Azure/harness-evolution/milestone/40

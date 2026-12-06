@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/milestones/m30-milestone.md
-m30-milestone.md: 15fe5c99de61e024b42b765b4a489ded946fb79e
-m30-milestone.en.md: 528a149d48230f1d72ddf31e7bec9acf97d0b41b
+m30-milestone.md: 88eb5e24b2e9bf2d03b2c6e51a69817d81b55f66
+m30-milestone.en.md: 8026943f960b1fb8e483fc4aac02bbea0f480c45

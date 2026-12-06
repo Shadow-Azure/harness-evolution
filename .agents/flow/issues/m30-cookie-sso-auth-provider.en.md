@@ -8,7 +8,7 @@ id: m30-01
 milestone: m30
 depends: []
 priority: P0
-status: in-progress
+status: done
 scope:
   - apps/api/app/config.py
   - apps/api/app/db/crud/users.py
@@ -37,7 +37,7 @@ scope:
   - .agents/notes/**
   - scripts/doc-budgets.manifest.json
 adr:
-  - ../../notes/proposed/feature/2026-12-06-cookie-sso-auth-provider.md
+  - ../../notes/implemented/feature/2026-12-06-cookie-sso-auth-provider.md
 github:
   number: 851
   url: https://github.com/Shadow-Azure/harness-evolution/issues/851

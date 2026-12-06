@@ -1,12 +1,12 @@
 # Agent Note: 鉴权提供方工厂化——父类模板方法与签名 cookie 桩
 
-Status: proposed
+Status: implemented
 
 [English](2026-12-06-cookie-sso-auth-provider.en.md) | 中文
 
 ## Problem
 
-租户要求用自己的统一登录：未登录浏览器跳转登录页，登录后带回 cookie 通过服务端鉴权，用户资料由服务端调鉴权系统接口获取，管理员以工号配置。[鉴权提供方接缝](../../implemented/architecture/2026-11-15-auth-provider-seam.md) 留下的 `AuthProvider` 协议只有 `authenticate(Credentials)`，`ProviderRegistry` 对 `password` 之外的值拒绝启动，`AuthMiddleware` 把 Bearer 解码内联在自己身上，外部身份只能映射到已有用户。要接 cookie 型登录，这三处都得改，而且未来的真实鉴权系统还会再来一遍。现有的 `CallbackService` 是 OIDC 授权码协议（服务端拿 code 换 token），与「浏览器带 cookie 直通」不是一回事，直接复用会把两种协议绑死。完整设计见 [plans/fullstack-design/19](../../../../plans/fullstack-design/19-cookie-sso-auth.md)；本 Note 记录取舍。
+租户要求用自己的统一登录：未登录浏览器跳转登录页，登录后带回 cookie 通过服务端鉴权，用户资料由服务端调鉴权系统接口获取，管理员以工号配置。[鉴权提供方接缝](../architecture/2026-11-15-auth-provider-seam.md) 留下的 `AuthProvider` 协议只有 `authenticate(Credentials)`，`ProviderRegistry` 对 `password` 之外的值拒绝启动，`AuthMiddleware` 把 Bearer 解码内联在自己身上，外部身份只能映射到已有用户。要接 cookie 型登录，这三处都得改，而且未来的真实鉴权系统还会再来一遍。现有的 `CallbackService` 是 OIDC 授权码协议（服务端拿 code 换 token），与「浏览器带 cookie 直通」不是一回事，直接复用会把两种协议绑死。完整设计见 [plans/fullstack-design/19](../../../../plans/fullstack-design/19-cookie-sso-auth.md)；本 Note 记录取舍。
 
 ## Decision
 
@@ -30,10 +30,10 @@ Status: proposed
 - **中间件保留 Bearer 分支，再加一个 cookie 分支**：改动最小，但接缝退化成 switch，第三个提供方就是第三段 if，父类模板方法的价值恰恰是让中间件只认一种调用。否决。
 - **中间件对未认证直接 302**：XHR 会跟随重定向拿到登录页 HTML，JSON 解析失败且 SPA 无法处理；改为 401，由 Web 整页导航到 `GET /api/auth/login`，再由该端点 302，跳转地址的拼装仍在子类。否决。
 - **按凭据缓存 principal**：省一次主键查询，但停用用户在 TTL 内继续通行；缓存身份、重读用户行只贵一次索引查询。否决。
-- **沿用「不自动建号、管理员改库预映射」**：每个租户每位用户手工插库不可运维，且与「工号即身份」的租户模型冲突。否决，并在本 Note 明确记录对 [接缝 Note](../../implemented/architecture/2026-11-15-auth-provider-seam.md) 该项决定的推翻范围。
+- **沿用「不自动建号、管理员改库预映射」**：每个租户每位用户手工插库不可运维，且与「工号即身份」的租户模型冲突。否决，并在本 Note 明确记录对 [接缝 Note](../architecture/2026-11-15-auth-provider-seam.md) 该项决定的推翻范围。
 - **不注册路由来关闭本地登录**：OpenAPI 随模式变化，契约快照与 E2E 的接口面不再稳定；路由保留、回稳定错误码。否决。
 - **桩信任任意非空 cookie**：实现最简，但误配到生产即任意身份可登录；HMAC 签名只多二十行，桩因此可测且安全。否决。
-- **一套部署按域名 / 路径服务多个鉴权系统**：需要租户解析层与每租户配置模型，与 [Git 推送提供者](../../implemented/architecture/2026-11-21-git-push-provider.md)、[bad case 同步源](../../implemented/architecture/2026-11-23-bad-case-sync-source-factory.md) 的「单部署单 provider」不一致；用户诉求是一套部署一个鉴权系统。否决。
+- **一套部署按域名 / 路径服务多个鉴权系统**：需要租户解析层与每租户配置模型，与 [Git 推送提供者](../architecture/2026-11-21-git-push-provider.md)、[bad case 同步源](../architecture/2026-11-23-bad-case-sync-source-factory.md) 的「单部署单 provider」不一致；用户诉求是一套部署一个鉴权系统。否决。
 
 ## Consequences
 

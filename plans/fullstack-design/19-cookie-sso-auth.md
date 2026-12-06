@@ -1,6 +1,6 @@
 # 19 多租户统一登录鉴权：提供方工厂与签名 cookie 桩
 
-> 状态：设计权威（m30-01 实施）。本文定义鉴权提供方的父类 / 子类 / 工厂、cookie 模式的中间件与跳转链路、自动建号、前端行为与部署注入。
+> 状态：已实现（m30-01）。本文定义鉴权提供方的父类 / 子类 / 工厂、cookie 模式的中间件与跳转链路、自动建号、前端行为与部署注入。
 >
 > 关联：[01 架构 §4.4 鉴权链路](01-architecture.md#44-鉴权链路)、[05 接口设计 §4.1](05-api-design.md#41-基础端点健康检查与鉴权)、[08 前端实现 §4.1](08-frontend-implementation.md)、[鉴权提供方接缝 Agent Note](../../.agents/notes/implemented/architecture/2026-11-15-auth-provider-seam.md)、[roadmap](../../.agents/flow/roadmap.md) 的 m30。
 
