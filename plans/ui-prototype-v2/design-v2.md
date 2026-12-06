@@ -280,6 +280,14 @@ OR (bad_case.trigger_line > object.trigger_line)
 
 状态徽标紧贴标题；运行中在列表里只显示「正在执行」，步骤与百分比由进度条文案承担。暂停/继续按钮放在右侧时间行，按钮旁的进度保留说明只出现在详情页头。创建时间筛选按 `run.createdAt` 的自然日闭区间；状态取正在执行（含准备中）、已暂停、已完成、失败；对象按运行快照的成员名匹配，多对象运行命中任一成员；策略取默认/自定义潜在策略。原型用 12 条打桩运行覆盖两页与各筛选组合，生产沿用同一交互，页大小与筛选参数由工作空间运行列表接口 `GET /api/workspaces/{wid}/evolution/runs` 的 `from/to/status/object/policy/page/pageSize` 承接，响应为 `{items,total,page,pageSize,objects}`（详见 05 §3.5 与 08 §8）。前后对照见 [issue #757](https://github.com/Shadow-Azure/harness-evolution/issues/757) 中的截图，截图脚本在同目录 `capture.mjs`。
 
+### 7.7 仅聚类运行详情（五步）
+
+仅聚类是完整自进化的前五步，不是另一套页面：它复用运行详情的页头、目标与输入面板、stepper 与步骤内容，只把 stepper 收为「选择范围 → Session 关联 → 潜在 bad case → 对象归因 → 聚类与严重度」五步，去掉「迭代优化」与「测试集终评」。页头状态徽标显示「仅聚类」，tab 文案为「五步详情」；工作区（分支 / 推送 / 评测）不展示，因为仅聚类不生成 patch、不推送、不评测。
+
+页头下方保留一条紧凑的中性模式说明：「仅聚类分析 · 展示该对象在所选条件下识别出的问题，未执行 patch 生成与评测迭代。」右侧是「以这批问题启动自进化 →」；聚类完成前按钮禁用并提示「聚类完成后可启动完整自进化。」，完成后用同一对象、版本、时间段与策略创建完整 run。运行列表卡为仅聚类运行增加「仅聚类」状态、`第 X/5 步` 进度文案和聚类数统计，完成态写「聚类完成 · N 个簇 · 未执行 patch / 评测迭代」。
+
+第 4 步展示对象归因，第 5 步复用运行详情的 `cluster-waiting`：等待中显示运行进度、三阶段清单与问题簇骨架，完成后再显示簇列表；没有迭代与终评节点。原型入口为 `harness-evolution.html?u=admin&page=evo#/run/EV-20261206-01`，等待态加 `clusterwait=1`，截图脚本在同目录 `evidence/cluster-only-5-step/capture.mjs`。
+
 ## 8. 错误详情：一个 bad case × 多条归因
 
 - 左栏从 V1 的错误卡改为可折叠的 bad case 组：
