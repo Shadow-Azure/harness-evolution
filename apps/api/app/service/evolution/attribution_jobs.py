@@ -20,6 +20,7 @@ from app.service.evolution.attribution import (
     AttributionRunSummary,
     AttributionSkippedCase,
     EvidenceUnavailableReason,
+    attached_attribution_failures,
 )
 from app.service.evolution.attribution_failure import (
     AttributionCaseFailureView,
@@ -351,7 +352,7 @@ class AttributionJobService:
             # A batch can fail after some cases already produced durable
             # failures. Persist those annotations before the job turns into a
             # run-level error; successful reports are already linked.
-            failures = getattr(exc, "attribution_failures", ())
+            failures = attached_attribution_failures(exc)
             if failures:
                 annotated = tuple(
                     replace(item, job_id=job.id, attempt=max(job.attempt, 1)) for item in failures

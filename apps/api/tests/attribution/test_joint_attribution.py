@@ -23,9 +23,9 @@ from app.service.evolution.attribution import (
     AttributionResult,
     AttributionRunner,
     AttributionRunSummary,
+    attached_attribution_failures,
 )
 from app.service.evolution.attribution_contracts import AttributionFinding
-from app.service.evolution.attribution_failure import AttributionCaseFailure
 from app.service.evolution.engine.contracts import RunBlocked
 from app.service.evolution.stages import _v2_attribution_rows
 from tests.attribution.test_object_level_attribution import (
@@ -394,6 +394,6 @@ async def test_batch_error_carries_classified_failures(
     with pytest.raises(RunBlocked) as raised:
         await runner.run(run, _runner_cases(), cache_enabled=True)
 
-    failures: tuple[AttributionCaseFailure, ...] = getattr(raised.value, "attribution_failures", ())
+    failures = attached_attribution_failures(raised.value)
     assert [failure.reason for failure in failures] == ["timeout"]
     assert failures[0].bad_case_id == MEMBER_CASE_ID

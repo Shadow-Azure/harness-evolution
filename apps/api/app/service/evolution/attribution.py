@@ -1195,6 +1195,21 @@ def _attach_attribution_failures(
     exc.__dict__["attribution_failures"] = tuple(failures)
 
 
+def attached_attribution_failures(
+    exc: BaseException,
+) -> tuple[AttributionCaseFailure, ...]:
+    """Return the classified case failures carried by a batch error.
+
+    Args:
+        exc: Exception raised by ``AttributionRunner.run``.
+
+    Returns:
+        The durable failures already classified before the batch aborted.
+    """
+    value = getattr(exc, "attribution_failures", ())
+    return value if isinstance(value, tuple) else tuple(value)
+
+
 def _cached_findings(cached: ProbeCacheRecord) -> tuple[AttributionFinding, ...]:
     """Read the finding list back from a cached joint report payload."""
     payload = cached.report_payload or {}
@@ -1805,17 +1820,20 @@ class AttributionRunner:
             # Build the joint projection before any write: a report-construction
             # failure belongs to this case and must not leave linked member rows
             # behind.
-            joint_report = build_attribution_report(
-                item,
-                normalized,
-                probe_type=run.target_type,
-                probe_object=_object_scope_id(run),
-                object_version=_object_scope_version(_batch_targets(run)),
-                scope="joint",
-                findings=findings,
-                case_summary=result.case_summary,
-                outcome=outcome,
-            ).model_copy(update={"output_id": joint_probe_id})
+            try:
+                joint_report = build_attribution_report(
+                    item,
+                    normalized,
+                    probe_type=run.target_type,
+                    probe_object=_object_scope_id(run),
+                    object_version=_object_scope_version(_batch_targets(run)),
+                    scope="joint",
+                    findings=findings,
+                    case_summary=result.case_summary,
+                    outcome=outcome,
+                ).model_copy(update={"output_id": joint_probe_id})
+            except ValueError as exc:
+                raise AttributionReportInvalid(str(exc)) from exc
             joint_write = make_write(
                 item=item,
                 probe_id=joint_probe_id,
@@ -2123,7 +2141,7 @@ class AttributionRunner:
                         raise
                     except (ConfigError, RunBlocked):
                         raise
-                    except ValueError as exc:
+                    except AttributionReportInvalid as exc:
                         # The joint projection is validated and materialized
                         # before any write; an invalid projection belongs to
                         # this case, not to the whole batch.
@@ -2614,6 +2632,7 @@ __all__ = [
     "EvidenceUnavailableReason",
     "KnowledgeEvidence",
     "RuleBasedEngine",
+    "attached_attribution_failures",
     "build_attribution_report",
     "registered_engine_keys",
     "resolve_attribution_engine",
