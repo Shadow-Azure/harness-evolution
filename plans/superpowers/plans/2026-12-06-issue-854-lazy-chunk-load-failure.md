@@ -85,7 +85,7 @@
 
 - [x] **Step 1: 写失败测试**：假 router（`onError` 捕获回调）触发一次 chunk 错误 → 注入 prompt 被调用一次且 target 正确；紧接着触发 `vite:preloadError` → 仍只调用一次；普通错误 → prompt 不调用。确认 `assign` 收到 `to.fullPath`。`globalError.test.ts` 加「chunk 错误只 console 不 notify」。
 - [x] **Step 2: 跑测试确认失败。**
-- [x] **Step 3: 实现 `chunkRecovery.ts`**：`installChunkLoadRecovery(router, options)` 注册 `router.onError` 与 `window.addEventListener("vite:preloadError", ...)`；默认 prompt 用 `ElMessageBox.confirm(..., { customClass: "chunk-reload-prompt", type: "warning", confirmButtonText: "刷新页面", cancelButtonText: "取消" })`；确认后 `assign(target)`，取消吞掉 rejection。返回 cleanup 供测试卸载监听。
+- [x] **Step 3: 实现 `chunkRecovery.ts`**：`installChunkLoadRecovery(router, options)` 注册 `router.onError` 与 `window.addEventListener("vite:preloadError", ...)`；默认 prompt 用 `ElMessageBox.confirm(..., { customClass: "chunk-reload-prompt", confirmButtonText: "刷新页面", cancelButtonText: "取消" })`（无 warning 图标，对齐原型 modal）；确认后 `assign(target)`，取消吞掉 rejection。返回 cleanup 供测试卸载监听。
 - [x] **Step 4: 实现 `globalError.ts`**：chunk 错误只 `console.error("[vue]", error, info)`；其余保持 `notify("操作失败，请稍后重试")`。
 - [x] **Step 5: `main.ts`**：`const router = createAppRouter(); installChunkLoadRecovery(router);` 并把 router 传给 `bootstrapApp`。
 - [x] **Step 6: CSS**：`.chunk-reload-prompt` 对齐原型 modal（圆角 14px、标题 15px/700、footer 背景 `--bg-panel`、按钮使用现有 token）。
@@ -112,11 +112,11 @@
 - Create: `.agents/notes/implemented/bug-fix/2026-12-06-lazy-chunk-recovery.md` + `.en.md` + `.i18n.yaml`
 - Create: `plans/superpowers/plans/2026-12-06-issue-854-lazy-chunk-load-failure.md`（本文件）
 
-- [ ] **Step 1: Agent Note**：Problem（部署后旧 tab 的 hash chunk 被替换，导航只显示通用 toast）、Decision（检测 + 单飞提示 + 整页加载目标路由；全局处理器跳过 chunk toast）、Alternatives（自动刷新、保留历史 assets、Service Worker）、Consequences（网络失败也提示；取消可继续留在列表；旧 hash 不重试）。
-- [ ] **Step 2: `pnpm record:i18n -- .agents/notes/implemented/bug-fix/2026-12-06-lazy-chunk-recovery.md`。**
+- [x] **Step 1: Agent Note**：Problem（部署后旧 tab 的 hash chunk 被替换，导航只显示通用 toast）、Decision（检测 + 单飞提示 + 整页加载目标路由；全局处理器跳过 chunk toast）、Alternatives（自动刷新、保留历史 assets、Service Worker）、Consequences（网络失败也提示；取消可继续留在列表；旧 hash 不重试）。
+- [x] **Step 2: `pnpm record:i18n -- .agents/notes/implemented/bug-fix/2026-12-06-lazy-chunk-recovery.md`。**
 - [ ] **Step 3: 手动冒烟**：本地 Vite + SQLite + 828 seed，拦截 `RunDetail.vue` 返回 HTML；截图 before（通用 toast）与 after（提示框 + 刷新到详情）；再截 `plans/ui-prototype-v2/harness-evolution.html` 的 modal 对照；截图放 PR 描述（release assets），不入库。
-- [ ] **Step 4: 全量验证**：`pnpm --filter @harness/web test`、`pnpm typecheck`、`pnpm lint:web`、`pnpm test:gates`、`pnpm verify:flow`、`pnpm verify:docs`、`pnpm test:e2e -- --pattern 854`。
-- [ ] **Step 5: Commit**：`docs(notes): record lazy chunk recovery (#854)`。
+- [x] **Step 4: 全量验证**：`pnpm --filter @harness/web test`、`pnpm typecheck`、`pnpm lint:web`、`pnpm test:gates`、`pnpm verify:flow`、`pnpm verify:docs`、`pnpm test:e2e -- --pattern 854`。
+- [x] **Step 5: Commit**：`docs(notes): record lazy chunk recovery (#854)`。
 
 ## Risks
 
