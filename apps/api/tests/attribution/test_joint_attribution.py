@@ -124,7 +124,9 @@ class ZeroFindingEngine:
                 reasoning="没有成员 finding",
                 findings=(),
                 case_summary="归因对象在冻结成员之外",
-                outcome="unattributed",
+                # Deliberately inconsistent: zero findings must always persist
+                # as unattributed regardless of the engine's outcome field.
+                outcome="attributed",
             )
         return AttributionResult(
             conclusion="attributed",
