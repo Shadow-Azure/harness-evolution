@@ -10,7 +10,7 @@ depends:
   - bugfix-117
   - bugfix-118
 priority: P2
-status: in-progress
+status: done
 scope:
   - apps/api/**
   - plans/**
