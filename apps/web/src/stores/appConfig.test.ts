@@ -75,4 +75,39 @@ describe("app-config store", () => {
     expect(store.isLoaded).toBe(true);
     expect(document.title).toBe(DEFAULT_BRAND.name);
   });
+
+  it("exposes cookie auth mode only when the deployment reports it", async () => {
+    fetchAppConfigMock.mockResolvedValue({
+      brand: { name: "Acme Diagnostics", subtitle: "Acme Self-Evolution" },
+      authMode: "cookie",
+    });
+    const store = useAppConfigStore();
+    expect(store.isCookieAuth).toBe(false);
+
+    await store.load();
+
+    expect(store.authMode).toBe("cookie");
+    expect(store.isCookieAuth).toBe(true);
+  });
+
+  it("falls back to password mode when authMode is absent or unknown", async () => {
+    fetchAppConfigMock.mockResolvedValueOnce({
+      brand: { name: "Acme Diagnostics", subtitle: "Acme Self-Evolution" },
+    });
+    const store = useAppConfigStore();
+
+    await store.load();
+    expect(store.authMode).toBe("password");
+
+    setActivePinia(createPinia());
+    fetchAppConfigMock.mockResolvedValueOnce({
+      brand: { name: "Acme Diagnostics", subtitle: "Acme Self-Evolution" },
+      authMode: "saml",
+    });
+    const unknown = useAppConfigStore();
+    await unknown.load();
+
+    expect(unknown.authMode).toBe("password");
+    expect(unknown.isCookieAuth).toBe(false);
+  });
 });

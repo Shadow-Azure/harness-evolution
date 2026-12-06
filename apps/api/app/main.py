@@ -15,6 +15,8 @@ from app.api.app_config import router as app_config_router
 from app.api.attribution_skill_packages import router as attribution_skill_packages_router
 from app.api.attribution_skills import router as attribution_skills_router
 from app.api.auth import router as auth_router
+from app.api.auth_entry import router as auth_entry_router
+from app.api.auth_stub import router as auth_stub_router
 from app.api.catalogs import router as catalogs_router
 from app.api.events import router as events_router
 from app.api.evolution_launch import preview_router, probe_router
@@ -143,6 +145,7 @@ from app.service.evolution.target_content import (
 )
 from app.service.evolution.target_definition import TargetDefinitions
 from app.service.evolution.targets import EvolutionTargetService
+from app.service.identity.auth_provider.cookie_stub import CookieStubAuthProvider
 from app.service.identity.service import IdentityService
 from app.service.jobs import JobRunner
 from app.service.overview.invalidation import TargetOverviewInvalidator
@@ -896,6 +899,12 @@ def create_app(
     app.include_router(health_router)
     app.include_router(app_config_router)
     app.include_router(auth_router)
+    app.include_router(auth_entry_router)
+    if (
+        isinstance(identity.provider, CookieStubAuthProvider)
+        and identity.provider.stub_login_enabled
+    ):
+        app.include_router(auth_stub_router)
     app.include_router(users_router)
     app.include_router(workspaces_router)
     app.include_router(ingest_router)

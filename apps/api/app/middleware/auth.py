@@ -1,4 +1,4 @@
-"""Fail-closed bearer authentication boundary."""
+"""Fail-closed authentication boundary delegated to the configured provider."""
 
 import re
 from http import HTTPStatus
@@ -8,7 +8,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from app.errors import AppError, ErrorCode, error_response
-from app.service.identity.principals import principal_from_claims
+from app.service.identity.auth_provider import BaseAuthProvider
 
 _PUBLIC_API_PATHS = {
     "/api/health",
@@ -59,13 +59,25 @@ def _is_credential_route(method: str, path: str) -> bool:
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
-    """Verify every bearer token and enforce forced-password-change routing."""
+    """Delegate every non-public request to the configured authentication provider.
+
+    The provider decides what a credential is (bearer token, cookie, ...);
+    this boundary keeps only the public path list, the administrator routing
+    rules, and the unauthenticated-versus-forbidden split: ``None`` answers
+    401 and may redirect a browser, an ``AppError`` answers as is and never
+    redirects.
+    """
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         """Reject unauthenticated, expired, and password-change-blocked requests."""
         path = request.url.path
         settings = request.app.state.settings
-        public_paths = _PUBLIC_API_PATHS | (_DOC_PATHS if settings.docs_enabled else set())
+        provider: BaseAuthProvider = request.app.state.identity.provider
+        public_paths = (
+            _PUBLIC_API_PATHS
+            | provider.public_paths
+            | (_DOC_PATHS if settings.docs_enabled else set())
+        )
         if path in public_paths or (path.startswith("/api/") and path in _DOC_PATHS):
             return await call_next(request)
         if not path.startswith("/api/"):
@@ -73,15 +85,19 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if _is_credential_route(request.method, path):
             return await call_next(request)
 
-        authorization = request.headers.get("authorization", "")
-        scheme, separator, token = authorization.partition(" ")
-        if not separator or scheme.lower() != "bearer" or not token:
-            return self._unauthorized()
         try:
-            claims = request.app.state.identity.tokens.decode_access_token(token)
-            principal = principal_from_claims(claims)
+            principal = await provider.authenticate_request(request)
         except AppError as exc:
-            return await self._token_error(request, exc)
+            return error_response(
+                status_code=exc.status_code,
+                code=exc.code,
+                message=exc.message,
+                details=exc.details,
+            )
+        if principal is None:
+            response = self._unauthorized()
+            provider.decorate_unauthenticated(request, response)
+            return response
 
         if principal.must_change_password and path not in _MCP_ALLOWED_PATHS:
             return error_response(
@@ -98,19 +114,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
         request.state.principal = principal
         return await call_next(request)
 
-    async def _token_error(self, request: Request, error: AppError) -> Response:
-        """Distinguish expired tokens from all other malformed credentials."""
-        if error.code == ErrorCode.AUTH_EXPIRED:
-            return error_response(
-                status_code=HTTPStatus.UNAUTHORIZED,
-                code=ErrorCode.AUTH_EXPIRED,
-                message="access token has expired",
-            )
-        return self._unauthorized()
-
     @staticmethod
     def _unauthorized() -> Response:
-        """Return the stable missing-or-invalid bearer credential response."""
+        """Return the stable missing-or-invalid credential response."""
         return error_response(
             status_code=HTTPStatus.UNAUTHORIZED,
             code=ErrorCode.AUTH_REQUIRED,

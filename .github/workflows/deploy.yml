@@ -12,6 +12,9 @@
 #       HE_AI_AGENT_CLAUDE_BIN（CLI 路径，默认 ~/.local/bin/claude）与
 #       HE_PATCH_SOURCE_MODE（placeholder/minimal-config，默认 placeholder；agent-edit 见 #488）；
 #       未配置的键从服务器 .env 移除，服务回退 Settings 默认值。
+#       可选多租户统一登录：Secrets HE_AUTH_PROVIDER（password/cookie-stub，默认 password）、
+#       HE_AUTH_LOGIN_URL（未登录跳转地址）、HE_AUTH_LOGIN_REDIRECT_PARAM（回跳参数名）与
+#       HE_AUTH_ADMIN_SUBJECT（唯一管理员工号）；未配置的键显式移除，服务回退本地密码登录。
 name: Deploy
 
 on:
@@ -306,7 +309,7 @@ jobs:
           fi
           REMOTE
 
-      - name: 注入部署配置（数据目录 + 可选评测 + Git 代理 + Git 推送凭据）
+      - name: 注入部署配置（数据目录 + 可选评测 + Git 代理 + Git 推送凭据 + 统一登录）
         env:
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           HE_DATA_DIR: ${{ vars.HE_DATA_DIR }}
@@ -315,6 +318,10 @@ jobs:
           HE_EVAL_API_KEY: ${{ secrets.HE_EVAL_API_KEY }}
           HE_GIT_PUSH_PROVIDER: ${{ secrets.HE_GIT_PUSH_PROVIDER }}
           HE_GIT_PUSH_TOKEN: ${{ secrets.HE_GIT_PUSH_TOKEN }}
+          HE_AUTH_PROVIDER: ${{ secrets.HE_AUTH_PROVIDER }}
+          HE_AUTH_LOGIN_URL: ${{ secrets.HE_AUTH_LOGIN_URL }}
+          HE_AUTH_LOGIN_REDIRECT_PARAM: ${{ secrets.HE_AUTH_LOGIN_REDIRECT_PARAM }}
+          HE_AUTH_ADMIN_SUBJECT: ${{ secrets.HE_AUTH_ADMIN_SUBJECT }}
           AI_AGENT_PROVIDER: ${{ secrets.AI_AGENT_PROVIDER }}
           HE_AI_AGENT_CLAUDE_BIN: ${{ secrets.HE_AI_AGENT_CLAUDE_BIN }}
           HE_AI_AGENT_FAILURE_POLICY: ${{ secrets.HE_AI_AGENT_FAILURE_POLICY }}
@@ -421,6 +428,32 @@ jobs:
           else
             UNSET_ARGS="$UNSET_ARGS --unset HE_PATCH_SOURCE_MODE"
           fi
+          # 多租户统一登录四键：provider 只接受 password / cookie-stub，其余键非空才写入；
+          # 任一为空则显式 unset，删除全部 HE_AUTH_* Secret 即回到本地密码登录。
+          # 配置外部登录地址时服务要求站点地址，服务器 .env 必须已有 HE_WEB_BASE_URL，缺则在注入前失败。
+          AUTH_PROVIDER="${HE_AUTH_PROVIDER:-password}"
+          case "$AUTH_PROVIDER" in
+            password|cookie-stub) ;;
+            *) echo "::error::HE_AUTH_PROVIDER 只接受 password 或 cookie-stub：$AUTH_PROVIDER"; exit 1 ;;
+          esac
+          reject_ai_newline HE_AUTH_PROVIDER "$AUTH_PROVIDER"
+          reject_ai_newline HE_AUTH_LOGIN_URL "${HE_AUTH_LOGIN_URL:-}"
+          reject_ai_newline HE_AUTH_LOGIN_REDIRECT_PARAM "${HE_AUTH_LOGIN_REDIRECT_PARAM:-}"
+          reject_ai_newline HE_AUTH_ADMIN_SUBJECT "${HE_AUTH_ADMIN_SUBJECT:-}"
+          if [ "$AUTH_PROVIDER" = "cookie-stub" ] && [ -n "${HE_AUTH_LOGIN_URL:-}" ]; then
+            if ! $SSH_CMD "$SSH_USER@$SSH_HOST" "grep -qs '^HE_WEB_BASE_URL=' /opt/harness/shared/.env"; then
+              echo "::error::配置 HE_AUTH_LOGIN_URL 时服务器 /opt/harness/shared/.env 必须已有 HE_WEB_BASE_URL（登录回跳的绝对地址）"
+              exit 1
+            fi
+          fi
+          for name in HE_AUTH_PROVIDER HE_AUTH_LOGIN_URL HE_AUTH_LOGIN_REDIRECT_PARAM HE_AUTH_ADMIN_SUBJECT; do
+            value="${!name:-}"
+            if [ -n "$value" ]; then
+              ENTRIES+=("$name $(printf '%s' "$value" | base64 | tr -d '\n')")
+            else
+              UNSET_ARGS="$UNSET_ARGS --unset $name"
+            fi
+          done
           # 值以 base64 传输、服务器侧 inject-config.py 解码并原子重写 .env：
           # `&`/`$`/反引号/`|`/引号等特殊字符全部安全；HE_DATA_DIR 总是注入（空值用默认绝对路径）。
           # 注入前备份到 .env.bak.<sha>，release.sh 失败时恢复；单键解码失败只告警跳过。
@@ -438,12 +471,14 @@ jobs:
           fi
           TOKEN_STATE="未配置"
           [ -n "${HE_GIT_PUSH_TOKEN:-}" ] && TOKEN_STATE="已配置"
+          AUTH_STATE="本地密码"
+          [ "${HE_AUTH_PROVIDER:-password}" != "password" ] && AUTH_STATE="${HE_AUTH_PROVIDER}"
           AI_AGENT_COUNT=0
           [ -n "${AI_AGENT_PROVIDER:-}" ] && AI_AGENT_COUNT=$((AI_AGENT_COUNT + 1))
           { [ "${CLAUDE_CODE_INSTALLED:-false}" = "true" ] || [ -n "${HE_AI_AGENT_CLAUDE_BIN:-}" ]; } && AI_AGENT_COUNT=$((AI_AGENT_COUNT + 1))
           [ -n "${HE_AI_AGENT_FAILURE_POLICY:-}" ] && AI_AGENT_COUNT=$((AI_AGENT_COUNT + 1))
           [ -n "${HE_PATCH_SOURCE_MODE:-}" ] && AI_AGENT_COUNT=$((AI_AGENT_COUNT + 1))
-          echo "已注入 ${#ENTRIES[@]} 个配置变量（数据目录：$DATA_DIR，Git 代理：${GIT_PROXY_URL:-直连}，Git 推送：$GIT_PUSH_PROVIDER，token $TOKEN_STATE，AI Agent 配置：$AI_AGENT_COUNT/4 已写入、其余已移除；Claude Code 共享资产：${CLAUDE_CODE_INSTALLED:-false}）"
+          echo "已注入 ${#ENTRIES[@]} 个配置变量（数据目录：$DATA_DIR，Git 代理：${GIT_PROXY_URL:-直连}，Git 推送：$GIT_PUSH_PROVIDER，token $TOKEN_STATE，AI Agent 配置：$AI_AGENT_COUNT/4 已写入、其余已移除；Claude Code 共享资产：${CLAUDE_CODE_INSTALLED:-false}；统一登录：$AUTH_STATE）"
 
       - name: 执行发布（迁移 + 切换 + 重启 + 探活）
         id: release

@@ -16,6 +16,7 @@ import {
 } from "vitest";
 
 import LoginPage from "./Index.vue";
+import { setAuthNavigator } from "../../auth/runtime";
 import { createAppRouter } from "../../router";
 import { useAppConfigStore } from "../../stores/appConfig";
 import { server } from "../../test/server";
@@ -49,12 +50,14 @@ afterAll(() => server.close());
 async function mountPage(
   path = "/login?redirect=/sessions",
   brand?: { name: string; subtitle: string },
+  authMode: "password" | "cookie" = "password",
 ) {
   const pinia = createPinia();
   setActivePinia(pinia);
   if (brand) {
     useAppConfigStore().brand = brand;
   }
+  useAppConfigStore().authMode = authMode;
   const router = createAppRouter();
   await router.push(path);
   await router.isReady();
@@ -170,5 +173,40 @@ describe("login page", () => {
         `${ws}/sessions?sort=recent`,
       ),
     );
+  });
+
+  it("redirects to the unified login entry instead of rendering the password form", async () => {
+    server.use(
+      http.get("/api/auth/session", () =>
+        HttpResponse.json(
+          { error: { code: "AUTH_REQUIRED", message: "authentication is required" } },
+          { status: 401 },
+        ),
+      ),
+    );
+    const navigations: string[] = [];
+    setAuthNavigator((url) => navigations.push(url));
+
+    const { wrapper } = await mountPage(
+      "/login?redirect=//evil.example/",
+      undefined,
+      "cookie",
+    );
+
+    expect(wrapper.find("[data-testid='login-submit']").exists()).toBe(false);
+    expect(wrapper.find("form").exists()).toBe(false);
+    expect(wrapper.get("[data-testid='cookie-login-status']").text()).toContain(
+      "正在跳转到统一登录",
+    );
+    expect(wrapper.get("[data-testid='login-form-subtitle']").text()).toContain(
+      "统一登录",
+    );
+    expect(wrapper.get("[data-testid='login-footnote']").text()).toContain(
+      "自动创建账号",
+    );
+    expect(wrapper.get("[data-testid='cookie-login-link']").attributes("href")).toBe(
+      "/api/auth/login?redirect=%2F",
+    );
+    expect(navigations).toEqual(["/api/auth/login?redirect=%2F"]);
   });
 });

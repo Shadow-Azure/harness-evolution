@@ -1,8 +1,8 @@
 """Administrator HTTP adapter for the user directory."""
 
-from fastapi import APIRouter, Request, Security, status
+from fastapi import APIRouter, Depends, Request, Security, status
 
-from app.api.auth import identity_from, public_user
+from app.api.auth import identity_from, public_user, require_local_login
 from app.api.security import BEARER_AUTH
 from app.errors import ErrorResponse
 from app.service.identity.schemas import CreateUserRequest, PublicUser, UserListResponse
@@ -27,10 +27,13 @@ async def list_users(request: Request) -> UserListResponse:
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Security(BEARER_AUTH)],
+    dependencies=[Security(BEARER_AUTH), Depends(require_local_login)],
     responses={
         401: {"model": ErrorResponse, "description": "Authentication is required"},
-        403: {"model": ErrorResponse, "description": "Administrator role is required"},
+        403: {
+            "model": ErrorResponse,
+            "description": "Administrator role is required or local user creation is disabled",
+        },
         409: {"model": ErrorResponse, "description": "Username already exists"},
         422: {
             "model": ErrorResponse,

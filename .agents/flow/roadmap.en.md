@@ -32,6 +32,7 @@ milestones:
   - m25
   - m27
   - m28
+  - m30
   - bugfix
 ```
 
@@ -67,6 +68,7 @@ Harness Evolution connects traceable Claude Code sessions, reported problems, an
 - **m25 Session-scoped parser and trace selection**: can_parse selection and subclass session links.
 - **m27 Project introduction and README showcase**: rewrite the README around a capability map, one key screenshot and quick start, paired in Chinese and English while keeping the demo-data boundary.
 - **m28 Multi-member evolution target in one repository**: one configuration holds several skills or agents from the same repository, sharing the repository, baseline, test projects, and primary metric; each member freezes its own definition and associates its own bad cases, and one run evolves the whole set.
+- **m30 Multi-tenant unified sign-in**: authentication providers become a factory; a signed-cookie stub redirects to unified sign-in and passes on return with the cookie, provisioning users on first sign-in; `.env` selects the provider and an unset value keeps the current behavior.
 
 ## Delivery rules
 

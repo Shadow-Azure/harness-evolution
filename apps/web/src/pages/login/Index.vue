@@ -1,10 +1,26 @@
 <script setup lang="ts">
+import { computed } from "vue";
+import { useRoute } from "vue-router";
+
 import { useAppConfigStore } from "../../stores/appConfig";
+import CookieLoginRedirect from "./CookieLoginRedirect.vue";
 import LoginForm from "./LoginForm.vue";
 
 defineOptions({ name: "LoginPage" });
 
 const appConfig = useAppConfigStore();
+const route = useRoute();
+const isCookieAuth = computed(() => appConfig.isCookieAuth);
+const formSubtitle = computed(() =>
+  isCookieAuth.value
+    ? "通过组织统一登录进入轨迹诊断服务。"
+    : "使用管理员分配的账号进入轨迹诊断服务。",
+);
+const footnote = computed(() =>
+  isCookieAuth.value
+    ? "首次登录会自动创建账号；账号由所在组织的统一登录系统管理。"
+    : "账号由组织管理员创建；首次登录需要设置自己的密码。",
+);
 </script>
 
 <template>
@@ -74,14 +90,24 @@ const appConfig = useAppConfigStore();
         <h2 id="login-form-title">
           登录
         </h2>
-        <p class="form-sub">
-          使用管理员分配的账号进入轨迹诊断服务。
+        <p
+          class="form-sub"
+          data-testid="login-form-subtitle"
+        >
+          {{ formSubtitle }}
         </p>
         <div class="form-body">
-          <LoginForm />
+          <CookieLoginRedirect
+            v-if="isCookieAuth"
+            :redirect="route.query.redirect"
+          />
+          <LoginForm v-else />
         </div>
-        <p class="footnote">
-          账号由组织管理员创建；首次登录需要设置自己的密码。
+        <p
+          class="footnote"
+          data-testid="login-footnote"
+        >
+          {{ footnote }}
         </p>
       </section>
     </article>

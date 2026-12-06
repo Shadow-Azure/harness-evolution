@@ -52,6 +52,7 @@ When creating an ECS instance, use [deploy/cloud-init.yaml](../deploy/cloud-init
 | `PROVISION_SSH_USER` | Variable | Optional; Provision SSH user (default `root`, must be root) |
 | `HE_DATA_DIR` | Variable | Absolute data-directory path; empty uses `/var/lib/harness-evolution/data` |
 | `XRAY_CONFIG` | Environment Secret | Optional: complete Xray JSON (VLESS outbound plus loopback mixed inbound), see [Git egress proxy](git-proxy.en.md) |
+| `HE_AUTH_*` | Secret | Optional: the four unified sign-in keys, see Unified sign-in below |
 | `production` | Environment | Protective environment for the deploy job; can require approval |
 
 Only the private key lives in GitHub; its public half sits in `deploy`'s `authorized_keys` on the server; runtime secrets live only in `/opt/harness/shared/.env`, and the proxy config lives only in a `0600` server file.
@@ -59,6 +60,10 @@ Only the private key lives in GitHub; its public half sits in `deploy`'s `author
 ## Config injection
 
 The data directory and evaluation config share one channel into the server `.env`: `Deploy` takes an absolute path from the GitHub Environment `vars.HE_DATA_DIR` (the default applies when empty), and evaluation-platform secrets (`HE_EVAL_MODE`/`HE_EVAL_BASE_URL`/`HE_EVAL_API_KEY`) arrive from GitHub Secrets; the three keys are written when present and non-empty and are explicitly removed when absent, and `apiKeyRef` stores only an environment-variable name. Git push credentials ride the same channel: `HE_GIT_PUSH_PROVIDER` is always written, `HE_GIT_PUSH_TOKEN` is unset when empty, and `GIT_ASKPASS` points at `/opt/harness/shared/git-askpass.sh`. Values travel base64-encoded and `inject-config.py` writes them atomically while keeping `.env` at 0600, backing up `.env.bak.<sha>` first; decode failures warn, skip, and keep the old value, disk-write failures abort the release. Steps: [plans/deploy-aliyun-playbook.md](../plans/deploy-aliyun-playbook.md); template: [.env.example](../.env.example).
+
+### Unified sign-in
+
+Secrets `HE_AUTH_PROVIDER` (`password` / `cookie-stub`), `HE_AUTH_LOGIN_URL`, `HE_AUTH_LOGIN_REDIRECT_PARAM`, and `HE_AUTH_ADMIN_SUBJECT` ride the same channel: non-empty values are written, missing ones are `--unset`, and deleting all four returns to password sign-in; with an external login URL the server `.env` must already hold `HE_WEB_BASE_URL`. The built-in stub page issues a cookie for any employee number and is not a production login page; key meanings are in the [template](../.env.example).
 
 ### AI Agent configuration
 
