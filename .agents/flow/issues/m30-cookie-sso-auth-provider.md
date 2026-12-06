@@ -31,6 +31,7 @@ scope:
   - .env.example
   - docs/**
   - plans/fullstack-design/**
+  - reports/2026-12-06/issue-851/**
   - tests/e2e/**
   - .agents/flow/**
   - .agents/notes/**
