@@ -18,12 +18,15 @@ from app.db.crud.attributions import (
 )
 from app.db.models.evolution import EvolutionRunRecord
 from app.service.evolution.attribution import (
+    AttributionEngine,
     AttributionInput,
     AttributionResult,
     AttributionRunner,
     AttributionRunSummary,
+    attached_attribution_failures,
 )
 from app.service.evolution.attribution_contracts import AttributionFinding
+from app.service.evolution.engine.contracts import RunBlocked
 from app.service.evolution.stages import _v2_attribution_rows
 from tests.attribution.test_object_level_attribution import (
     DISCOVERY_CASE_ID,
@@ -94,6 +97,70 @@ def _engine(findings: int) -> FindingEngine:
     return FindingEngine(findings)
 
 
+class ZeroFindingEngine:
+    """Engine that emits a configured zero-finding verdict for the joint case."""
+
+    key = "rule-v1"
+
+    def __init__(
+        self,
+        conclusion: Literal["attributed", "non_target", "inconclusive"],
+        category: Literal["model", "prompt", "error", "flow", "context"] | None,
+    ) -> None:
+        """Store the case-level verdict the joint emission should carry."""
+        self.conclusion = conclusion
+        self.category = category
+        self.items: list[AttributionInput] = []
+
+    async def attribute(self, item: AttributionInput) -> AttributionResult:
+        """Return the configured zero-finding joint result and a member result."""
+        self.items.append(item)
+        if item.scope == "joint":
+            return AttributionResult(
+                conclusion=self.conclusion,
+                category=self.category,
+                confidence=0.8,
+                reason="case 级结论未指向成员",
+                reasoning="没有成员 finding",
+                findings=(),
+                case_summary="归因对象在冻结成员之外",
+                # Deliberately inconsistent: zero findings must always persist
+                # as unattributed regardless of the engine's outcome field.
+                outcome="attributed",
+            )
+        return AttributionResult(
+            conclusion="attributed",
+            category="prompt",
+            confidence=0.8,
+            reason="成员结论",
+            reasoning="成员分析",
+            findings=(),
+            case_summary="成员 case",
+            outcome="attributed",
+        )
+
+
+class TimeoutMemberJointWriteEngine:
+    """Engine that times out the member case and emits a zero-finding joint case."""
+
+    key = "rule-v1"
+
+    async def attribute(self, item: AttributionInput) -> AttributionResult:
+        """Timeout the member case; let the joint case reach persistence."""
+        if item.scope == "joint":
+            return AttributionResult(
+                conclusion="inconclusive",
+                category=None,
+                confidence=0.5,
+                reason="证据不足",
+                reasoning="没有成员 finding",
+                findings=(),
+                case_summary="证据不足",
+                outcome="unattributed",
+            )
+        raise TimeoutError("member attribution timed out")
+
+
 @dataclass
 class JointHarness:
     """One migrated database and run seeded with two members."""
@@ -135,7 +202,7 @@ async def _records(database: Database, run_id: str, case_id: str) -> list[Attrib
 async def _run(
     database: Database,
     run: EvolutionRunRecord,
-    engine: FindingEngine,
+    engine: AttributionEngine,
 ) -> AttributionRunSummary:
     """Execute the runner with one deterministic engine."""
     return await AttributionRunner(
@@ -185,6 +252,11 @@ async def test_joint_attribution_persists_zero_one_and_two_findings(
     findings = payload.get("findings")
     assert isinstance(findings, list)
     assert len(findings) == count
+    if count == 0:
+        assert joint.conclusion == "inconclusive"
+        warnings = payload.get("warnings")
+        assert isinstance(warnings, list)
+        assert "ATTRIBUTION_WITHOUT_MEMBER" not in warnings
 
     facts = await _facts_with(harness.database, run, with_reports=True)
     rows = [row for row in _v2_attribution_rows(facts) if row.bad_case_id == DISCOVERY_CASE_ID]
@@ -234,3 +306,96 @@ async def test_unattributed_case_does_not_enter_member_clusters(
     records = await _records(harness.database, harness.run_id, DISCOVERY_CASE_ID)
     assert len(records) == 1
     assert records[0].member_id is None
+
+
+@pytest.mark.parametrize(
+    ("conclusion", "category", "expected", "warns"),
+    [
+        ("attributed", "context", "non_target", True),
+        ("non_target", None, "non_target", False),
+        ("inconclusive", None, "inconclusive", False),
+    ],
+)
+async def test_zero_finding_joint_verdict_is_preserved(
+    joint_run: tuple[JointHarness, EvolutionRunRecord],
+    conclusion: Literal["attributed", "non_target", "inconclusive"],
+    category: Literal["model", "prompt", "error", "flow", "context"] | None,
+    expected: Literal["non_target", "inconclusive"],
+    warns: bool,
+) -> None:
+    """A zero-finding joint row keeps the case verdict and never clusters."""
+    harness, run = joint_run
+    engine = ZeroFindingEngine(conclusion, category)
+    summary = await _run(harness.database, run, engine)
+
+    records = await _records(harness.database, harness.run_id, DISCOVERY_CASE_ID)
+    assert len(records) == 1
+    joint = records[0]
+    assert joint.member_id is None
+    assert joint.conclusion == expected
+    payload = joint.report_payload or {}
+    assert payload.get("conclusion") == expected
+    assert payload.get("outcome") == "unattributed"
+    warnings = payload.get("warnings")
+    assert isinstance(warnings, list)
+    assert ("ATTRIBUTION_WITHOUT_MEMBER" in warnings) is warns
+    assert summary.non_target == int(expected == "non_target")
+    assert summary.unattributed_cases == 1
+    assert summary.failed == 0
+
+    clusterable = await AttributionRepository(harness.database).list_clusterable_probes(
+        harness.run_id,
+    )
+    assert all(probe.bad_case_id != DISCOVERY_CASE_ID for probe in clusterable)
+
+
+async def test_joint_report_construction_failure_is_case_scoped(
+    joint_run: tuple[JointHarness, EvolutionRunRecord],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An invalid joint projection fails only that case and writes no partial row."""
+    from app.service.evolution import attribution as attribution_module
+
+    harness, run = joint_run
+    original = attribution_module.build_attribution_report
+
+    def fail_joint(*args: object, **kwargs: object) -> object:
+        if kwargs.get("scope") == "joint":
+            raise ValueError("joint projection invalid")
+        return original(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(attribution_module, "build_attribution_report", fail_joint)
+    summary = await _run(harness.database, run, _engine(1))
+
+    assert summary.failed == 1
+    assert summary.failures[0].bad_case_id == DISCOVERY_CASE_ID
+    assert summary.failures[0].reason == "report_invalid"
+    assert await _records(harness.database, harness.run_id, DISCOVERY_CASE_ID) == []
+    # The sibling member case still persists its report.
+    assert await _records(harness.database, harness.run_id, MEMBER_CASE_ID)
+
+
+async def test_batch_error_carries_classified_failures(
+    joint_run: tuple[JointHarness, EvolutionRunRecord],
+) -> None:
+    """A run-level abort still exposes the timeout failure it already classified."""
+    harness, run = joint_run
+    repository = AttributionRepository(harness.database)
+    original_write = repository.write_probe_and_link
+
+    async def fail_joint_write(write: object, *args: object, **kwargs: object) -> object:
+        if getattr(write, "member_id", None) is None:
+            raise RuntimeError("joint write failed")
+        return await original_write(write, *args, **kwargs)  # type: ignore[arg-type]
+
+    repository.__dict__["write_probe_and_link"] = fail_joint_write
+    runner = AttributionRunner(
+        repository,
+        engine_factory=lambda _: TimeoutMemberJointWriteEngine(),
+    )
+    with pytest.raises(RunBlocked) as raised:
+        await runner.run(run, _runner_cases(), cache_enabled=True)
+
+    failures = attached_attribution_failures(raised.value)
+    assert [failure.reason for failure in failures] == ["timeout"]
+    assert failures[0].bad_case_id == MEMBER_CASE_ID

@@ -20,6 +20,7 @@ from app.service.evolution.attribution import (
     AttributionRunSummary,
     AttributionSkippedCase,
     EvidenceUnavailableReason,
+    attached_attribution_failures,
 )
 from app.service.evolution.attribution_failure import (
     AttributionCaseFailureView,
@@ -347,6 +348,20 @@ class AttributionJobService:
             )
         except PauseAtCheckpoint:
             return {"runId": run.id, "yielded": True}
+        except Exception as exc:
+            # A batch can fail after some cases already produced durable
+            # failures. Persist those annotations before the job turns into a
+            # run-level error; successful reports are already linked.
+            failures = attached_attribution_failures(exc)
+            if failures:
+                annotated = tuple(
+                    replace(item, job_id=job.id, attempt=max(job.attempt, 1)) for item in failures
+                )
+                await self._candidates.record_attribution_failures(
+                    run.id,
+                    persisted_failure_payloads(annotated),
+                )
+            raise
 
         # Persist the durable per-case failure annotations before the job is
         # marked complete: prepare then only needs to write stats/events, and a

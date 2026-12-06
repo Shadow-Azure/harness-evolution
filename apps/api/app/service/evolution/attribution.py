@@ -94,6 +94,8 @@ DEFAULT_ATTRIBUTION_ENGINE = "rule-v1"
 
 EVIDENCE_SKIP_LIMIT = 20
 
+ATTRIBUTION_WITHOUT_MEMBER = "ATTRIBUTION_WITHOUT_MEMBER"
+
 EvidenceUnavailableReason = Literal[
     "SESSION_TREE_UNAVAILABLE",
     "PAYLOAD_LOCATOR_UNRESOLVED",
@@ -1155,6 +1157,59 @@ def _joint_conclusion(findings: Sequence[AttributionFinding]) -> AttributionConc
     return "non_target"
 
 
+def _normalize_joint_result(
+    result: AttributionResult,
+    findings: Sequence[AttributionFinding],
+) -> AttributionResult:
+    """Return the durable case-level result for one joint emission.
+
+    A Skill may legally emit zero member findings. Preserve a ``non_target`` or
+    ``inconclusive`` verdict; downgrade a legacy ``attributed`` emission without
+    a member target to ``non_target`` with an explicit warning instead of
+    failing report construction. Any zero-finding result is unattributed for
+    clustering purposes.
+    """
+    if findings:
+        return result
+    if result.conclusion == "attributed":
+        warnings = result.warnings
+        if ATTRIBUTION_WITHOUT_MEMBER not in warnings:
+            warnings = (*warnings, ATTRIBUTION_WITHOUT_MEMBER)
+        return replace(
+            result,
+            conclusion="non_target",
+            category=None,
+            outcome="unattributed",
+            warnings=warnings,
+        )
+    if result.outcome == "unattributed":
+        return result
+    return replace(result, outcome="unattributed")
+
+
+def _attach_attribution_failures(
+    exc: BaseException,
+    failures: Sequence[AttributionCaseFailure],
+) -> None:
+    """Carry classified failures on the error that aborts the batch."""
+    exc.__dict__["attribution_failures"] = tuple(failures)
+
+
+def attached_attribution_failures(
+    exc: BaseException,
+) -> tuple[AttributionCaseFailure, ...]:
+    """Return the classified case failures carried by a batch error.
+
+    Args:
+        exc: Exception raised by ``AttributionRunner.run``.
+
+    Returns:
+        The durable failures already classified before the batch aborted.
+    """
+    value = getattr(exc, "attribution_failures", ())
+    return value if isinstance(value, tuple) else tuple(value)
+
+
 def _cached_findings(cached: ProbeCacheRecord) -> tuple[AttributionFinding, ...]:
     """Read the finding list back from a cached joint report payload."""
     payload = cached.report_payload or {}
@@ -1743,13 +1798,64 @@ class AttributionRunner:
         ) -> _CaseOutcome:
             """Persist one joint row plus one clusterable row per resolved finding.
 
-            Findings are already validated against the frozen member set. Only
-            database reads/writes happen here, so a storage failure stays a
-            run-level infrastructure error instead of becoming a case failure.
+            Findings are already validated against the frozen member set. The
+            joint projection and row are materialized before writes, so an
+            invalid projection is a case-level report failure. Database
+            reads/writes stay run-level infrastructure errors.
             """
             findings = list(result.findings)
+            normalized = _normalize_joint_result(result, findings)
+            if not findings and result.conclusion == "attributed":
+                logger.warning(
+                    "joint attribution produced no member finding; recording non_target",
+                    extra={
+                        "event": "attribution.without_member",
+                        "run_id": run.id,
+                        "bad_case_id": candidate.bad_case_id,
+                    },
+                )
+            joint_conclusion = _joint_conclusion(findings) if findings else normalized.conclusion
             joint_probe_id = new_id()
             manifest = item.execution_manifest
+            # Build the joint projection before any write: a report-construction
+            # failure belongs to this case and must not leave linked member rows
+            # behind.
+            try:
+                joint_report = build_attribution_report(
+                    item,
+                    normalized,
+                    probe_type=run.target_type,
+                    probe_object=_object_scope_id(run),
+                    object_version=_object_scope_version(_batch_targets(run)),
+                    scope="joint",
+                    findings=findings,
+                    case_summary=result.case_summary,
+                    outcome=outcome,
+                ).model_copy(update={"output_id": joint_probe_id})
+            except ValueError as exc:
+                raise AttributionReportInvalid(str(exc)) from exc
+            joint_write = make_write(
+                item=item,
+                probe_id=joint_probe_id,
+                probe_type=run.target_type,
+                probe_object=_object_scope_id(run),
+                object_version=_object_scope_version(_batch_targets(run)),
+                attribute_type=None,
+                conclusion=joint_conclusion,
+                confidence=normalized.confidence,
+                probe_description=normalized.reason,
+                probe_analysis=normalized.reasoning,
+                report_schema_version=JOINT_REPORT_SCHEMA_VERSION,
+                report_payload=joint_report.model_dump(
+                    mode="json",
+                    by_alias=True,
+                    exclude_none=False,
+                    exclude={"source_report"} if normalized.canonical_report is None else set(),
+                ),
+                execution_manifest_hash=manifest.content_hash,
+                member_id=None,
+                now=now,
+            )
             for finding, target in resolved:
                 member_key = finding.member_id or f"{target.object_type}:{target.object_name}"
                 member_cache_key = joint_member_cache_key(item.cache_key, member_key)
@@ -1815,41 +1921,8 @@ class AttributionRunner:
                     None if isinstance(run, BindingBatch) else run.id,
                     member_now,
                 )
-            joint_result = result if findings else replace(result, category=None)
-            joint_report = build_attribution_report(
-                item,
-                joint_result,
-                probe_type=run.target_type,
-                probe_object=_object_scope_id(run),
-                object_version=_object_scope_version(_batch_targets(run)),
-                scope="joint",
-                findings=findings,
-                case_summary=result.case_summary,
-                outcome=outcome,
-            ).model_copy(update={"output_id": joint_probe_id})
             await self._store.write_probe_and_link(
-                make_write(
-                    item=item,
-                    probe_id=joint_probe_id,
-                    probe_type=run.target_type,
-                    probe_object=_object_scope_id(run),
-                    object_version=_object_scope_version(_batch_targets(run)),
-                    attribute_type=None,
-                    conclusion=_joint_conclusion(findings),
-                    confidence=result.confidence,
-                    probe_description=result.reason,
-                    probe_analysis=result.reasoning,
-                    report_schema_version=JOINT_REPORT_SCHEMA_VERSION,
-                    report_payload=joint_report.model_dump(
-                        mode="json",
-                        by_alias=True,
-                        exclude_none=False,
-                        exclude={"source_report"} if result.canonical_report is None else set(),
-                    ),
-                    execution_manifest_hash=manifest.content_hash,
-                    member_id=None,
-                    now=now,
-                ),
+                joint_write,
                 None if isinstance(run, BindingBatch) else run.id,
                 now,
             )
@@ -1860,12 +1933,13 @@ class AttributionRunner:
                 member_reports=len(resolved),
                 multi_object=len(resolved) > 1,
                 unattributed=not resolved,
-                non_target=_joint_conclusion(findings) == "non_target",
+                non_target=joint_conclusion == "non_target",
                 latency_ms=0.0,
-                warnings=len(result.warnings) + sum(len(finding.warnings) for finding in findings),
-                evidence_covered=bool(result.evidence_references)
+                warnings=len(normalized.warnings)
+                + sum(len(finding.warnings) for finding in findings),
+                evidence_covered=bool(normalized.evidence_references)
                 or any(finding.evidence for finding in findings),
-                token_count=result.token_count,
+                token_count=normalized.token_count,
             )
 
         async def attribute_one(
@@ -2054,14 +2128,31 @@ class AttributionRunner:
                         started_at=started_at,
                     )
                 if joint:
-                    persisted = await persist_joint(
-                        candidate,
-                        item,
-                        result,
-                        resolved,
-                        outcome,
-                        now,
-                    )
+                    try:
+                        persisted = await persist_joint(
+                            candidate,
+                            item,
+                            result,
+                            resolved,
+                            outcome,
+                            now,
+                        )
+                    except PauseAtCheckpoint:
+                        raise
+                    except (ConfigError, RunBlocked):
+                        raise
+                    except AttributionReportInvalid as exc:
+                        # The joint projection is validated and materialized
+                        # before any write; an invalid projection belongs to
+                        # this case, not to the whole batch.
+                        return case_failure(
+                            candidate,
+                            item,
+                            exc,
+                            reason="report_invalid",
+                            started=started,
+                            started_at=started_at,
+                        )
                     return replace(
                         persisted,
                         latency_ms=(perf_counter() - started) * 1000,
@@ -2217,9 +2308,17 @@ class AttributionRunner:
             raise
         if errors:
             first = errors[0]
+            if failures:
+                # Cases classified before the batch aborted still need their
+                # durable annotations; the job handler persists them while the
+                # failing exception is on its way out.
+                _attach_attribution_failures(first, failures)
             if isinstance(first, (ConfigError, ValueError, RunBlocked)):
                 raise first
-            raise self._blocked(run.id, None, first) from first
+            blocked = self._blocked(run.id, None, first)
+            if failures:
+                _attach_attribution_failures(blocked, failures)
+            raise blocked from first
 
         if paused:
             raise PauseAtCheckpoint
@@ -2533,6 +2632,7 @@ __all__ = [
     "EvidenceUnavailableReason",
     "KnowledgeEvidence",
     "RuleBasedEngine",
+    "attached_attribution_failures",
     "build_attribution_report",
     "registered_engine_keys",
     "resolve_attribution_engine",
