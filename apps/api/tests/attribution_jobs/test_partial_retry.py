@@ -25,11 +25,15 @@ from app.service.evolution.attribution import (
     AttributionResult,
     AttributionRunner,
 )
-from app.service.evolution.attribution_failure import persisted_failure_payloads
+from app.service.evolution.attribution_failure import (
+    AttributionCaseFailure,
+    persisted_failure_payloads,
+)
 from app.service.evolution.attribution_jobs import AttributionJobService
 from app.service.jobs import JobRunner
 from tests.attribution.support import (
     CASE_ID,
+    NOW,
     OTHER_CASE_ID,
     OTHER_RUN_ID,
     RUN_ID,
@@ -43,6 +47,20 @@ from tests.attribution.support import (
 )
 
 pytestmark = pytest.mark.asyncio
+
+
+class RaisingRunner:
+    """Fail the batch while carrying one already-classified case failure."""
+
+    def __init__(self, failure: AttributionCaseFailure) -> None:
+        """Store the failure the job handler should persist before re-raising."""
+        self.failure = failure
+
+    async def run(self, *args: object, **kwargs: object) -> None:
+        """Raise a run-level error with the durable failure attached."""
+        exc = RuntimeError("batch exploded")
+        exc.attribution_failures = (self.failure,)  # type: ignore[attr-defined]
+        raise exc
 
 
 class RecordingEngine:
@@ -293,3 +311,43 @@ async def test_retry_that_still_fails_is_a_completed_partial_job(
     run = await EvolutionRepository(harness.database).get_run(RUN_ID)
     assert run is not None
     assert run.blocked_stage is None
+
+
+async def test_job_persists_classified_failures_before_batch_error(
+    retry_harness: tuple[Harness, JobRunner, AttributionJobService, RecordingEngine],
+) -> None:
+    """A failed batch still writes the timeout annotation it collected first."""
+    harness, jobs, _service, _engine = retry_harness
+    failure = AttributionCaseFailure(
+        bad_case_id=OTHER_CASE_ID,
+        reason="timeout",
+        error_type="TimeoutError",
+        detail="attribution timed out after 1200 seconds",
+        started_at=NOW,
+        finished_at=NOW,
+        duration_ms=1200,
+    )
+    candidates = EvolutionRunCandidateRepository(harness.database)
+    service = AttributionJobService(
+        jobs,
+        EvolutionRepository(harness.database),
+        candidates,
+        AttributionRepository(harness.database),
+        RaisingRunner(failure),  # type: ignore[arg-type]
+    )
+    jobs.register_handler("attribution_batch", service.handle, concurrency_limit=1)
+
+    submission = await jobs.submit(
+        kind="attribution_batch",
+        payload={"runId": RUN_ID, "source": "manual"},
+        ref_id=RUN_ID,
+        created_by=None,
+    )
+    terminal = await jobs.wait(submission.job.id)
+
+    assert terminal.status == "failed"
+    rows = await candidates.list(RUN_ID)
+    annotated = next(item for item in rows if item.bad_case_id == OTHER_CASE_ID)
+    assert annotated.attribution_failure is not None
+    assert annotated.attribution_failure["reason"] == "timeout"
+    assert annotated.attribution_failure["jobId"] == submission.job.id

@@ -1249,7 +1249,7 @@ async def prepare(self, job) -> None:
     await self._finish_prepare(run)                                 # unit=5 或 completed(cluster_only)
 ```
 
-- 失败语义：校验类 → `failed(error_stage=prepare)`；run 级 fatal（`ConfigError`、冻结 Skill/模型身份、目标定义、数据库写入、`PauseAtCheckpoint`/取消）→ `blocked(stage=prepare|attribution)`，`/retry` 按 stage 重入；单个成员级 case 的超时、Provider 错误、报告校验与证据读取异常（显式证据不可用仍 skip）→ case failure，写候选 `attribution_failure` 并继续推进，不阻塞批次或 run（边界见 §5.13.2）。
+- 失败语义：校验类 → `failed(error_stage=prepare)`；run 级 fatal（`ConfigError`、冻结 Skill/模型身份、目标定义、数据库写入、`PauseAtCheckpoint`/取消）→ `blocked(stage=prepare|attribution)`，`/retry` 按 stage 重入；单个成员级 case 的超时、Provider 错误、报告校验与证据读取异常（显式证据不可用仍 skip）→ case failure，写候选 `attribution_failure` 并继续推进，不阻塞批次或 run（边界见 §5.13.2）。联合归因 0 finding 的 case 级 verdict 归一与联合报告构造异常同样属于 case 级语义：前者落 `non_target`/`inconclusive` 联合行，后者记 `report_invalid`；批次因 run 级错误上抛时先持久化已分类 failure。
 - 并发/幂等：候选唯一键 `(run_id, bad_case_id)` upsert；归因按缓存键 upsert；同一 run 的 prepare/advance 由 `RUN_BUSY` 串行。
 - 逐条归因事件按批写（每 20 条一条 `attribution_created/reused`，payload 带 `count` 与首尾 id），避免事件表与 SSE 洪泛。
 - 部分失败时 prepare 记 `attribution_partial` warn（payload `count`/`reasons`/`truncated`，本轮无新增或复用报告时 `source=empty`），不写 `run_blocked`；`stats.failed` 是失败 case 数，无复审时 `advance_unit` 到 4，启用归因复审时进入 `review` 等待确认，两者都不置 blocked。
