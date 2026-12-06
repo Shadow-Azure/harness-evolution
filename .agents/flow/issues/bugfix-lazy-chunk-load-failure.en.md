@@ -8,7 +8,7 @@ id: bugfix-123
 milestone: bugfix
 depends: []
 priority: P2
-status: backlog
+status: ready
 scope:
   - apps/web/**
   - tests/e2e/**
