@@ -1,12 +1,12 @@
 # Agent Note: Authentication provider factory — parent template method and signed-cookie stub
 
-Status: proposed
+Status: implemented
 
 English | [中文](2026-12-06-cookie-sso-auth-provider.md)
 
 ## Problem
 
-The tenant wants its own unified sign-in: an unauthenticated browser is redirected to the sign-in page, returns with a cookie that passes server-side authentication, profile data is fetched by the server from the authentication system's API, and the administrator is configured by employee number. The [auth provider seam](../../implemented/architecture/2026-11-15-auth-provider-seam.en.md) left behind an `AuthProvider` protocol with only `authenticate(Credentials)`, a `ProviderRegistry` that refuses to start on any value other than `password`, an `AuthMiddleware` that inlines Bearer decoding, and external identities that can only map to existing users. Connecting a cookie-style sign-in means changing all three, and every future real authentication system would repeat it. The existing `CallbackService` speaks the OIDC authorization-code protocol (the server exchanges a code for a token), which is not "the browser passes a cookie straight through"; reusing it would weld two protocols together. The full design is in [plans/fullstack-design/19](../../../../plans/fullstack-design/19-cookie-sso-auth.md); this Note records the trade-offs.
+The tenant wants its own unified sign-in: an unauthenticated browser is redirected to the sign-in page, returns with a cookie that passes server-side authentication, profile data is fetched by the server from the authentication system's API, and the administrator is configured by employee number. The [auth provider seam](../architecture/2026-11-15-auth-provider-seam.en.md) left behind an `AuthProvider` protocol with only `authenticate(Credentials)`, a `ProviderRegistry` that refuses to start on any value other than `password`, an `AuthMiddleware` that inlines Bearer decoding, and external identities that can only map to existing users. Connecting a cookie-style sign-in means changing all three, and every future real authentication system would repeat it. The existing `CallbackService` speaks the OIDC authorization-code protocol (the server exchanges a code for a token), which is not "the browser passes a cookie straight through"; reusing it would weld two protocols together. The full design is in [plans/fullstack-design/19](../../../../plans/fullstack-design/19-cookie-sso-auth.md); this Note records the trade-offs.
 
 ## Decision
 
@@ -30,10 +30,10 @@ The tenant wants its own unified sign-in: an unauthenticated browser is redirect
 - **Keep the Bearer branch in the middleware and add a cookie branch**: the smallest change, but the seam degenerates into a switch and the third provider is a third `if`; the whole value of the parent template method is that the middleware knows one call. Rejected.
 - **Answer unauthenticated requests with a direct 302**: XHR follows the redirect, receives the sign-in page's HTML, fails to parse JSON, and the SPA cannot cope; instead answer 401, let the Web navigate to `GET /api/auth/login`, and let that endpoint 302, so the redirect target is still built in the subclass. Rejected.
 - **Cache principals per credential**: saves one primary-key lookup, but a disabled user keeps passing until the TTL expires; caching the identity and re-reading the user row costs one indexed query. Rejected.
-- **Keep "never create users; administrators pre-map rows"**: inserting every user of every tenant by hand is not operable and contradicts the tenant model where the employee number is the identity. Rejected, and this Note explicitly records the scope of the reversal of that decision in the [seam Note](../../implemented/architecture/2026-11-15-auth-provider-seam.en.md).
+- **Keep "never create users; administrators pre-map rows"**: inserting every user of every tenant by hand is not operable and contradicts the tenant model where the employee number is the identity. Rejected, and this Note explicitly records the scope of the reversal of that decision in the [seam Note](../architecture/2026-11-15-auth-provider-seam.en.md).
 - **Disable local sign-in by not registering the routes**: OpenAPI would vary by mode and the contract snapshot and E2E interface would no longer be stable; keep the routes and answer a stable error code. Rejected.
 - **Let the stub trust any non-empty cookie**: simplest, but a misconfigured production deployment accepts arbitrary identities; an HMAC signature is twenty more lines and makes the stub testable and safe. Rejected.
-- **Serve several authentication systems from one deployment by domain / path**: needs a tenant resolution layer and a per-tenant configuration model, inconsistent with "one deployment, one provider" in the [Git push provider](../../implemented/architecture/2026-11-21-git-push-provider.en.md) and the [bad-case sync source](../../implemented/architecture/2026-11-23-bad-case-sync-source-factory.en.md); the requirement is one authentication system per deployment. Rejected.
+- **Serve several authentication systems from one deployment by domain / path**: needs a tenant resolution layer and a per-tenant configuration model, inconsistent with "one deployment, one provider" in the [Git push provider](../architecture/2026-11-21-git-push-provider.en.md) and the [bad-case sync source](../architecture/2026-11-23-bad-case-sync-source-factory.en.md); the requirement is one authentication system per deployment. Rejected.
 
 ## Consequences
 
