@@ -13,7 +13,8 @@ That rejection reaches the generic fallback in `installGlobalErrorHandler`. The 
 ## Decision
 
 - Add the pure `isChunkLoadError` predicate. It recognizes only the closed set of dynamic-import/module-script failures (Chrome, Firefox, Safari, webpack `ChunkLoadError`, and the `text/html` MIME fallback), not a generic `Failed to fetch`, so ordinary API/network errors are not misclassified.
-- Add `installChunkLoadRecovery(router)`: it listens to both `router.onError` and `window`'s `vite:preloadError`, merges the two triggers of one navigation through module-level single-flight state, and defers one macrotask so the router target wins over the current-URL fallback.
+- Add `installChunkLoadRecovery(router)`: it listens to both `router.onError` and `window`'s `vite:preloadError`, using module-level single-flight state so one navigation prompts at most once. In a production build `__vitePreload` attaches a `payload` to the event: only a chunk/module-load shaped payload schedules the current-URL fallback, and it is **not** `preventDefault`ed, so Vite keeps throwing the original `TypeError` and `router.onError` replaces the fallback with `to.fullPath`. Non-chunk payloads such as CSS leave Vite's default handling and the existing global fallback untouched.
+- If a more authoritative route target arrives while the prompt is open, confirming prefers it (`pendingTarget || target`); cancel, close, and prompt rejection clear the leftover target so it cannot leak into the next failure.
 - On a match, show one `ElMessageBox.confirm` prompt titled `页面资源加载失败`; confirming runs `window.location.assign(to.fullPath)` for a full-document load of the intended route, while cancel stays on the current page. No automatic reload and no unbounded retry.
 - `installGlobalErrorHandler` keeps `console.error` for chunk failures but no longer shows the generic toast; all other uncaught exceptions keep their previous behavior.
 
@@ -28,6 +29,8 @@ That rejection reaches the generic fallback in `installGlobalErrorHandler`. The 
 ## Consequences
 
 - Stale-build tabs and transient network failures get the same prompt; confirming a full load picks up the new HTML and new chunks.
+- The production path (a hashed `RunDetail-*.js` served as `text/html` by the SPA fallback) has automated E2E coverage: the prompt appears, the generic toast does not, and confirming reaches the run detail; recovery is not only proven under Vite dev.
+- Non-chunk preload failures such as CSS stay out of the recovery prompt and keep the existing global error handling; this boundary is intentional.
 - After cancel, a later click prompts again. This is intentional safe behavior; there is no permanent silence.
 - Ordinary business errors, ordinary render exceptions and 409 conflicts keep their existing handling and expose no extra error detail.
 - There is no automatic retry or offline recovery; a persistently unavailable network shows the prompt repeatedly and the user must check their connection.

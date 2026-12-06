@@ -13,7 +13,8 @@ Status: implemented
 ## Decision
 
 - 新增纯判定 `isChunkLoadError`，只识别动态导入/模块脚本加载失败的封闭特征（Chrome、Firefox、Safari、webpack `ChunkLoadError`、`text/html` MIME 回退），不匹配泛化的 `Failed to fetch`，避免把普通 API/网络错误误判为 chunk 失败。
-- 新增 `installChunkLoadRecovery(router)`：同时监听 `router.onError` 与 `window` 的 `vite:preloadError`；用模块级单飞状态合并一次导航的双触发，延后一个宏任务让 `router.onError` 的目标路由覆盖当前 URL 兜底。
+- 新增 `installChunkLoadRecovery(router)`：同时监听 `router.onError` 与 `window` 的 `vite:preloadError`，用模块级单飞状态确保一次导航最多弹一次。生产构建的 `__vitePreload` 会在事件里带 `payload`：只有 chunk/模块加载形状的 payload 才排入当前 URL 兜底，且**不** `preventDefault()`，让 Vite 继续抛出原始 `TypeError`，由 `router.onError` 用 `to.fullPath` 覆盖兜底目标；CSS 等非 chunk payload 不接管，保持 Vite 默认处理与原有全局兜底。
+- 提示打开期间若有更权威的路由目标到达，确认时优先使用该目标（`pendingTarget || target`）；取消/关闭/异常都会清空残留目标，避免旧目标泄漏到下一次失败。
 - 命中时用 `ElMessageBox.confirm` 弹一次「页面资源加载失败」，确认后 `window.location.assign(to.fullPath)` 整页加载目标路由，取消则留在当前页；不自动刷新、不无限重试。
 - `installGlobalErrorHandler` 对 chunk 失败只保留 `console.error`，不再弹通用 toast；其他未捕获异常保持原行为。
 
@@ -28,6 +29,8 @@ Status: implemented
 ## Consequences
 
 - 旧构建标签页和瞬时网络失败都会得到同一提示；确认后整页加载能拿到新 HTML 与新 chunk。
+- 生产构建路径（hashed `RunDetail-*.js` 被 SPA 回退成 `text/html`）有自动 E2E 覆盖：提示出现、无通用 toast、确认后进入运行详情；恢复不只在 Vite dev 下成立。
+- CSS 等非 chunk 预加载失败不进入恢复提示，仍走原有全局错误处理；这是有意的边界。
 - 取消提示后再次点击仍会提示，这是有意的安全行为；不做永久静默。
 - 普通业务错误、普通渲染异常和 409 冲突的处理不变，不扩大错误详情暴露面。
 - 没有自动重试和离线恢复；网络持续不可用时用户会反复看到提示，需要自行检查网络。
