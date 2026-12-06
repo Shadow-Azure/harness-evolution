@@ -196,17 +196,19 @@ async function seedRun() {
 }
 
 function isExpectedModuleLoadFailure(text) {
-  if (
-    /RunDetail\.vue/.test(text) &&
-    /net::ERR_(FAILED|ABORTED)/i.test(text)
-  ) {
+  // The MIME rejection is the failure this test injects; Chrome may report it
+  // without the module URL attached, so match its stable text directly.
+  if (/Failed to load module script:[\s\S]*MIME type of "text\/html"/i.test(text)) {
     return true;
   }
+  // Everything else must point at the RunDetail module this test intercepts, so
+  // an unrelated lazy chunk failure still counts as an unexpected violation.
   return (
-    /Failed to load module script:[\s\S]*MIME type of "text\/html"/i.test(text) ||
-    /Failed to fetch dynamically imported module/i.test(text) ||
-    /error loading dynamically imported module/i.test(text) ||
-    /Importing a module script failed/i.test(text)
+    /RunDetail\.vue/.test(text) &&
+    (/net::ERR_(FAILED|ABORTED)/i.test(text) ||
+      /Failed to fetch dynamically imported module/i.test(text) ||
+      /error loading dynamically imported module/i.test(text) ||
+      /Importing a module script failed/i.test(text))
   );
 }
 
@@ -215,6 +217,17 @@ function assertNoUnexpectedViolations(violations) {
     (violation) => !isExpectedModuleLoadFailure(violation),
   );
   assert.equal(unexpected.length, 0, unexpected.join("\n"));
+}
+
+async function assertNoGenericToast(page, context) {
+  const toasts = await evaluate(
+    page,
+    `Array.from(document.querySelectorAll(".el-message")).map((node) => node.innerText).join("\\n")`,
+  );
+  assert.ok(
+    !toasts.includes("操作失败，请稍后重试"),
+    `generic toast must not appear ${context}: ${toasts}`,
+  );
 }
 
 before(async () => {
@@ -348,16 +361,8 @@ test("issue #854: stale chunk html fallback offers a reload into the run detail"
     assert.match(prompt, /取消/);
     assert.match(prompt, /刷新页面/);
 
-    const toasts = await evaluate(
-      page,
-      `Array.from(document.querySelectorAll(".el-message")).map((node) => node.innerText).join("\\n")`,
-    );
-    assert.ok(
-      !toasts.includes("操作失败，请稍后重试"),
-      `generic toast must not appear for a chunk failure: ${toasts}`,
-    );
+    await assertNoGenericToast(page, "for a chunk failure");
     assert.equal(await evaluate(page, "location.pathname"), `${ws}/evolution`);
-
     mode = "continue";
     await clickPromptButton(page, "刷新页面");
 
@@ -432,6 +437,9 @@ test("issue #854: aborted chunk load prompts again after cancel without leaving 
 
     const firstPrompt = await textOf(page, ".chunk-reload-prompt");
     assert.match(firstPrompt, /页面资源加载失败/);
+    // Check immediately while the first failure is fresh, not only after the
+    // second click, so a generic toast that auto-dismisses is still caught.
+    await assertNoGenericToast(page, "after the first chunk prompt");
 
     await clickPromptButton(page, "取消");
     await waitForExpression(
@@ -451,14 +459,7 @@ test("issue #854: aborted chunk load prompts again after cancel without leaving 
     const secondPrompt = await textOf(page, ".chunk-reload-prompt");
     assert.match(secondPrompt, /页面资源加载失败/);
 
-    const toasts = await evaluate(
-      page,
-      `Array.from(document.querySelectorAll(".el-message")).map((node) => node.innerText).join("\\n")`,
-    );
-    assert.ok(
-      !toasts.includes("操作失败，请稍后重试"),
-      `generic toast must not appear for a chunk failure: ${toasts}`,
-    );
+    await assertNoGenericToast(page, "after the second chunk prompt");
 
     assert.equal(fetchFailures.length, 0, fetchFailures.join("\n"));
     assertNoUnexpectedViolations(violations);
