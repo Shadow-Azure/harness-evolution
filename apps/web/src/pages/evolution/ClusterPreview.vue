@@ -77,6 +77,7 @@ watch(
       ),
     );
   },
+  { immediate: true },
 );
 const activeTab = computed<"steps" | "logs">(() =>
   route.query.tab === "logs" ? "logs" : "steps",
@@ -524,9 +525,9 @@ function backToList(): void {
             class="mode-hint"
           >聚类完成后可启动完整自进化。</span>
           <span
-            v-else-if="!launching && launchDisabledReason"
+            v-else-if="!launching && completed && rangeCondition === null && !rangeError"
             class="mode-hint"
-          >{{ launchDisabledReason }}</span>
+          >正在读取条件快照…</span>
           <span class="mode-spacer" />
           <button
             class="btn primary"

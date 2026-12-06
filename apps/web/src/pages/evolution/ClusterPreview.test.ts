@@ -14,6 +14,7 @@ import {
   it,
 } from "vitest";
 
+import { queryKeys } from "../../api/queryKeys";
 import { createAppRouter } from "../../router";
 import { signInWithWorkspace, testWorkspace } from "../../test/auth";
 import { server } from "../../test/server";
@@ -297,6 +298,10 @@ function attributionStep() {
 async function mountPage(
   workspaceRole: "global_admin" | "space_admin" | "member" = "global_admin",
   path = runPath,
+  options: {
+    preloadedRun?: Record<string, unknown>;
+    staleTime?: number;
+  } = {},
 ) {
   const pinia = createPinia();
   setActivePinia(pinia);
@@ -313,17 +318,25 @@ async function mountPage(
   const router = createAppRouter();
   await router.push(path);
   await router.isReady();
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        gcTime: 0,
+        retry: false,
+        staleTime: options.staleTime ?? 0,
+      },
+    },
+  });
+  if (options.preloadedRun) {
+    queryClient.setQueryData(
+      queryKeys.evolutionRun(workspaceId, runId),
+      options.preloadedRun,
+    );
+  }
   const wrapper = mount(ClusterPreview, {
     global: {
       plugins: [
-        [
-          VueQueryPlugin,
-          {
-            queryClient: new QueryClient({
-              defaultOptions: { queries: { gcTime: 0, retry: false, staleTime: 0 } },
-            }),
-          },
-        ],
+        [VueQueryPlugin, { queryClient }],
         pinia,
         router,
       ],
@@ -597,6 +610,7 @@ describe("cluster preview page", () => {
       headline: "聚类等待恢复",
       banner: ".blocked-banner",
       control: null,
+      frozen: true,
     },
     {
       status: "interrupted" as const,
@@ -604,6 +618,7 @@ describe("cluster preview page", () => {
       headline: "聚类等待恢复",
       banner: ".interrupted-banner",
       control: null,
+      frozen: true,
     },
     {
       status: "running" as const,
@@ -611,8 +626,9 @@ describe("cluster preview page", () => {
       headline: "聚类已暂停",
       banner: null,
       control: "暂停中…",
+      frozen: true,
     },
-  ])("renders the $status recovery state in the header and waiting card", async ({ status, badge, headline, banner, control }) => {
+  ])("renders the $status recovery state in the header and waiting card", async ({ status, badge, headline, banner, control, frozen }) => {
     server.use(
       http.get(detailPath, () =>
         HttpResponse.json(
@@ -636,7 +652,7 @@ describe("cluster preview page", () => {
     }
     const waiting = wrapper.get("[data-testid='cluster-waiting']");
     expect(waiting.text()).toContain(headline);
-    if (status !== "running") {
+    if (frozen) {
       expect(waiting.classes()).toContain("is-paused");
     }
     if (control) {
@@ -655,6 +671,9 @@ describe("cluster preview page", () => {
       ),
       http.get(rangePath, () => HttpResponse.json(rangeStep())),
       http.get(attributionPath, () => HttpResponse.json(attributionStep())),
+      http.get(`${detailPath}/attribution-jobs`, () =>
+        HttpResponse.json({ items: [] }),
+      ),
     );
 
     const { wrapper } = await mountPage();
@@ -701,6 +720,23 @@ describe("cluster preview page", () => {
     );
 
     const { wrapper, router } = await mountPage();
+
+    expect(router.currentRoute.value.path).toBe(
+      `/workspaces/${workspaceId}/evolution/runs/${runId}`,
+    );
+    wrapper.unmount();
+  });
+
+  it("redirects a full run already cached as full", async () => {
+    server.use(
+      http.get(`${detailPath}/*`, () => new HttpResponse(null, { status: 404 })),
+    );
+    const fullRun = { ...runDetail("completed"), mode: "full" };
+    const { wrapper, router } = await mountPage(
+      "global_admin",
+      runPath,
+      { preloadedRun: fullRun, staleTime: 60_000 },
+    );
 
     expect(router.currentRoute.value.path).toBe(
       `/workspaces/${workspaceId}/evolution/runs/${runId}`,
@@ -786,12 +822,22 @@ describe("cluster preview page", () => {
     wrapper.unmount();
   });
 
-  it("opens the execution log tab without the iteration and final steps", async () => {
+  it("opens the execution log tab without requesting steps or showing hidden jumps", async () => {
+    const stepRequests: string[] = [];
     server.use(
       http.get(detailPath, () => HttpResponse.json(runDetail("completed"))),
-      http.get(rangePath, () => HttpResponse.json(rangeStep())),
-      http.get(clustersPath, () => HttpResponse.json(clustersStep())),
-      http.get(attributionPath, () => HttpResponse.json(attributionStep())),
+      http.get(rangePath, () => {
+        stepRequests.push("range");
+        return HttpResponse.json(rangeStep());
+      }),
+      http.get(clustersPath, () => {
+        stepRequests.push("clusters");
+        return HttpResponse.json(clustersStep());
+      }),
+      http.get(attributionPath, () => {
+        stepRequests.push("attribution");
+        return HttpResponse.json(attributionStep());
+      }),
       http.get(`${detailPath}/events`, () =>
         HttpResponse.json({
           items: [
@@ -832,6 +878,7 @@ describe("cluster preview page", () => {
     expect(wrapper.findAll(".jump")).toHaveLength(1);
     expect(wrapper.text()).not.toContain("step 6");
     expect(wrapper.findAll(".stepper")).toHaveLength(0);
+    expect(stepRequests).toEqual([]);
     wrapper.unmount();
   });
 });

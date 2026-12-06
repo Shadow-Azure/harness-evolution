@@ -454,14 +454,7 @@ const snapshotExpression = (token, expectedClusters) => `(() => {
   };
 })()`;
 
-async function open(
-  page,
-  viewport,
-  token,
-  expectedClusters,
-  mobile = false,
-  extraQuery = "",
-) {
+async function open(page, viewport, token, expectedClusters, mobile = false) {
   await page.session.send("Emulation.setDeviceMetricsOverride", {
     width: viewport.width,
     height: viewport.height,
@@ -478,7 +471,7 @@ async function open(
     "blank document",
   );
   await page.session.send("Page.navigate", {
-    url: `${baseUrl}/evolution/cluster/${runId}?geometry=${token}${extraQuery}`,
+    url: `${baseUrl}/evolution/cluster/${runId}?geometry=${token}`,
   });
   try {
     return await waitForDocument(
