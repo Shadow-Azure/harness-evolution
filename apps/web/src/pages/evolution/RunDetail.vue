@@ -659,75 +659,6 @@ function clearMissingClusterFocus(): void {
   color: var(--red);
 }
 
-.blocked-banner,
-.interrupted-banner,
-.error-banner {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 14px;
-  border-radius: 10px;
-  flex-wrap: wrap;
-  font-size: 12.5px;
-}
-
-.blocked-banner {
-  border: 1px solid color-mix(in srgb, var(--orange) 42%, transparent);
-  background: color-mix(in srgb, var(--orange) 8%, transparent);
-  color: var(--text-dim);
-}
-
-.interrupted-banner {
-  border: 1px solid color-mix(in srgb, var(--orange) 30%, transparent);
-  background: color-mix(in srgb, var(--orange) 6%, transparent);
-  color: var(--text-dim);
-}
-
-.error-banner {
-  border: 1px solid color-mix(in srgb, var(--red) 38%, transparent);
-  background: color-mix(in srgb, var(--red) 7%, transparent);
-  color: var(--text-dim);
-}
-
-.log-jump {
-  margin-left: auto;
-  padding: 3px 8px;
-  border: 1px solid color-mix(in srgb, var(--red) 35%, transparent);
-  border-radius: 6px;
-  background: var(--bg-card);
-  color: var(--red);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.retry-run {
-  padding: 3px 12px;
-  border: 1px solid color-mix(in srgb, var(--orange) 45%, transparent);
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--orange) 12%, transparent);
-  color: var(--orange);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.retry-run:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-
-.retry-note {
-  color: var(--green);
-  font-size: 11px;
-}
-
-.retry-error {
-  color: var(--red);
-  font-size: 11.5px;
-}
-
 .detail-tabs {
   display: flex;
   gap: 3px;
@@ -759,17 +690,6 @@ function clearMissingClusterFocus(): void {
   font-size: 10px;
 }
 
-.blocked-title {
-  color: var(--orange);
-  font-weight: 700;
-}
-
-.retry-copy {
-  margin-left: auto;
-  color: var(--text-faint);
-  font-size: 11.5px;
-}
-
 .card {
   min-width: 0;
   border: 1px solid var(--border);
@@ -798,234 +718,6 @@ function clearMissingClusterFocus(): void {
   font-weight: 400;
 }
 
-.kv-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px 20px;
-  margin-bottom: 14px;
-}
-
-.target-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.kv .v .chip {
-  display: inline-block;
-  padding: 1px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: 10.5px;
-  white-space: nowrap;
-}
-
-.kv .v .chip.kind {
-  border-color: color-mix(in srgb, var(--purple) 35%, transparent);
-  background: color-mix(in srgb, var(--purple) 9%, transparent);
-  color: var(--purple);
-  font-family: var(--mono);
-}
-
-.workspace-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px 20px;
-}
-
-.workspace-path {
-  word-break: break-all;
-}
-
-.branch-copy {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-dim);
-  font-size: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.branch-copy:hover,
-.branch-copy:focus-visible {
-  color: var(--blue);
-}
-
-.branch-copy span {
-  color: var(--text-faint);
-  font-size: 10.5px;
-}
-
-.workspace-paths {
-  margin-top: 12px;
-  color: var(--text-dim);
-  font-size: 11.5px;
-}
-
-.workspace-error {
-  margin: 10px 0 0;
-  color: var(--red);
-  font-size: 11.5px;
-}
-
-.workspace-paths summary {
-  cursor: pointer;
-  color: var(--text-faint);
-}
-
-.workspace-paths p {
-  margin: 8px 0 0;
-  word-break: break-all;
-}
-
-.k,
-.cb-label {
-  margin: 0 0 2px;
-  color: var(--text-faint);
-  font-size: 11px;
-}
-
-.v {
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.v.big {
-  font-family: var(--mono);
-  font-size: 15px;
-}
-
-.v.accent {
-  color: var(--blue);
-}
-
-.chip {
-  display: inline-block;
-  padding: 1px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: 10.5px;
-}
-
-.chip.kind {
-  border-color: color-mix(in srgb, var(--purple) 35%, transparent);
-  background: color-mix(in srgb, var(--purple) 9%, transparent);
-  color: var(--purple);
-  font-family: var(--mono);
-}
-
-.f-inline {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.policy-row {
-  margin-top: 10px;
-}
-
-.v2-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 8px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-card);
-  color: var(--text-dim);
-  font-size: 10.5px;
-  white-space: nowrap;
-}
-
-.v2-badge.ok {
-  border-color: color-mix(in srgb, var(--green) 38%, transparent);
-  background: color-mix(in srgb, var(--green) 8%, transparent);
-  color: var(--green);
-}
-
-.v2-badge.warn {
-  border-color: color-mix(in srgb, var(--orange) 40%, transparent);
-  background: color-mix(in srgb, var(--orange) 8%, transparent);
-  color: var(--orange);
-}
-
-.workspace-detail {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
-
-.workspace-detail > summary {
-  cursor: pointer;
-  color: var(--text-dim);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.workspace-detail > summary .sub {
-  margin-left: 8px;
-}
-
-.workspace-detail .workspace-grid {
-  margin-top: 12px;
-}
-
-.typebar {
-  display: flex;
-  height: 10px;
-  margin: 6px 0 8px;
-  overflow: hidden;
-  border-radius: 5px;
-}
-
-.typebar span {
-  display: block;
-  height: 100%;
-}
-
-.legend {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
-  color: var(--text-dim);
-  font-size: 11.5px;
-}
-
-.dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 5px;
-  border-radius: 2px;
-}
-
-.legend b {
-  font-family: var(--mono);
-}
-
-.mono {
-  font-family: var(--mono);
-}
-
-.muted {
-  color: var(--text-faint);
-}
-
-.revision {
-  display: block;
-  max-width: 260px;
-  margin-top: 2px;
-  overflow-wrap: anywhere;
-  color: var(--text-faint);
-  font-size: 10.5px;
-}
-
 .preparing-copy,
 .pending-copy {
   display: flex;
@@ -1047,6 +739,10 @@ function clearMissingClusterFocus(): void {
   animation: pulse 1.4s infinite;
 }
 
+.mono {
+  font-family: var(--mono);
+}
+
 @keyframes pulse {
   0%,
   100% {
@@ -1065,31 +761,6 @@ function clearMissingClusterFocus(): void {
     height: auto;
     padding: 14px 12px 48px;
     overflow-y: visible;
-  }
-}
-
-@media (max-width: 860px) {
-  .kv-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .workspace-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 560px) {
-  .kv-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .workspace-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .retry-copy {
-    width: 100%;
-    margin-left: 0;
   }
 }
 </style>

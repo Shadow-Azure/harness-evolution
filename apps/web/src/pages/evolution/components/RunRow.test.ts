@@ -239,6 +239,26 @@ describe("RunRow", () => {
     wrapper.unmount();
   });
 
+  it("keeps the cluster-only summary even if the run shell carries a final", () => {
+    const wrapper = mountRow({
+      status: "completed",
+      mode: "cluster_only",
+      final: {
+        bestVersion: "v2.0.1-best",
+        branchName: "evo/run",
+        pushStatus: "succeeded",
+        verdict: true,
+        bestScore: 88.9,
+        initScore: 84.3,
+      },
+      stats: { ...run().stats, clusters: 3 },
+    });
+
+    expect(wrapper.get(".final-line").text()).toContain("聚类完成");
+    expect(wrapper.get(".final-line").text()).not.toContain("best");
+    wrapper.unmount();
+  });
+
   it("shows an attribution-failure badge without blocking the run status", () => {
     const wrapper = mountRow({
       stats: { ...run().stats, failed: 2 },

@@ -264,7 +264,11 @@ const canLaunch = computed(
 const launchDisabledReason = computed(() => {
   if (canLaunch.value || launching.value) return "";
   if (!completed.value) return "聚类完成后可启动完整自进化。";
-  if (rangeCondition.value === null) return "条件快照读取失败，暂时无法启动完整自进化。";
+  if (rangeCondition.value === null) {
+    return rangeError.value
+      ? "条件快照读取失败，暂时无法启动完整自进化。"
+      : "正在读取条件快照…";
+  }
   return "";
 });
 

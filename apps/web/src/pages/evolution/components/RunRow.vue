@@ -242,7 +242,7 @@ function toggleError(): void {
         </span>
       </div>
       <div
-        v-else-if="run.final && delta"
+        v-else-if="run.final && delta && run.mode !== 'cluster_only'"
         class="final-line"
       >
         <span>
