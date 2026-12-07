@@ -55,7 +55,7 @@ def test_file_form_splits_into_parent_and_file_name() -> None:
 async def test_freeze_reads_the_agent_file_form_directly(tmp_path: Path) -> None:
     """Freezing a file-form agent member reads that path, not AGENT.md."""
     source = FakeCommitSource({("repo", "agents", "v1", "explore.md"): AGENT_FILE_BODY})
-    definitions = TargetDefinitions(source, tmp_path)  # type: ignore[arg-type]
+    definitions = TargetDefinitions(source, tmp_path)
 
     frozen = await definitions.freeze("ws", "agent", "repo", "agents/explore.md", "v1")
 
@@ -68,7 +68,7 @@ async def test_freeze_reads_the_agent_file_form_directly(tmp_path: Path) -> None
 async def test_freeze_file_form_still_reports_a_missing_file(tmp_path: Path) -> None:
     """A missing file-form definition stays the stable file_not_found error."""
     source = FakeCommitSource({})
-    definitions = TargetDefinitions(source, tmp_path)  # type: ignore[arg-type]
+    definitions = TargetDefinitions(source, tmp_path)
 
     with pytest.raises(AppError) as error:
         await definitions.freeze("ws", "agent", "repo", "agents/missing.md", "v1")
@@ -80,7 +80,7 @@ async def test_freeze_file_form_still_reports_a_missing_file(tmp_path: Path) -> 
 async def test_freeze_directory_form_is_unchanged(tmp_path: Path) -> None:
     """Directory members keep the AGENT.md lookup with case fallback."""
     source = FakeCommitSource({("repo", "agents/reviewer", "v1", "AGENT.md"): "# R\n"})
-    definitions = TargetDefinitions(source, tmp_path)  # type: ignore[arg-type]
+    definitions = TargetDefinitions(source, tmp_path)
 
     frozen = await definitions.freeze("ws", "agent", "repo", "agents/reviewer", "v1")
 
