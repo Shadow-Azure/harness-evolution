@@ -28,6 +28,15 @@ Alibaba Cloud hosts nginx, uvicorn (127.0.0.1:8787) and MySQL 5.7+ on one instan
 
 Bootstrap is done by [deploy/bootstrap-server.sh](../deploy/bootstrap-server.sh) (base packages, Python 3.12, users, MySQL database and account, nginx and systemd); the step-by-step guide lives in [plans/deploy-aliyun-playbook.md](../plans/deploy-aliyun-playbook.md).
 
+## Database charset
+
+Databases and tables may use `utf8mb4` or `utf8` (utf8mb3): object names are compared byte-exactly, independent of the table collation. utf8mb3 cannot store 4-byte characters (emoji and similar); convert only the affected columns when needed. The `charset=utf8mb4` in the connection URL is the client charset and reads both kinds of tables. Check the current state before a rollout:
+
+```sql
+SELECT default_character_set_name FROM information_schema.SCHEMATA WHERE schema_name = 'harness_evolution';
+SELECT TABLE_NAME, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'harness_evolution';
+```
+
 ## Provision entry
 
 Hosts using the default Linux bubblewrap sandbox can dispatch the [Provision workflow](../.github/workflows/provision.yml) from `main` in `check`, `install` or `dry-run` mode. It uses the `production` environment’s `PROVISION_SSH_KEY` and optional `PROVISION_SSH_USER` (default `root`). The [script](../deploy/provision-bubblewrap.sh) installs the package as needed and probes namespaces as `harness`. On Ubuntu 24.04, `/etc/apparmor.d/bwrap-userns-restrict` grants access specifically to bwrap. Routine releases run as `deploy`. See the [deployment playbook](../plans/deploy-aliyun-playbook.md#4-github-仓库配置网页粘贴) for credential rotation.

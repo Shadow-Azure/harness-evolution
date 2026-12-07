@@ -28,6 +28,15 @@
 
 初始化由 [deploy/bootstrap-server.sh](../deploy/bootstrap-server.sh) 完成（基础包、Python 3.12、用户、MySQL、nginx、systemd），逐步操作见 [plans/deploy-aliyun-playbook.md](../plans/deploy-aliyun-playbook.md)。
 
+## 数据库字符集
+
+库与表支持 `utf8mb4` 与 `utf8`（utf8mb3）：对象名按字节精确匹配，不依赖库表排序规则。utf8mb3 不能存 4 字节字符（emoji 等），需要时只把对应列转 utf8mb4。连接串的 `charset=utf8mb4` 是客户端字符集，两种库表都能访问。上线前确认现状：
+
+```sql
+SELECT default_character_set_name FROM information_schema.SCHEMATA WHERE schema_name = 'harness_evolution';
+SELECT TABLE_NAME, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'harness_evolution';
+```
+
 ## Provision 入口
 
 使用默认 Linux 归因沙箱的主机可在 `main` 手动运行 [Provision workflow](../.github/workflows/provision.yml) 的 `check`、`install` 或 `dry-run`。它使用 `production` 环境的专用 `PROVISION_SSH_KEY` 和可选用户 `PROVISION_SSH_USER`（默认 `root`）。[安装脚本](../deploy/provision-bubblewrap.sh) 按需装包并以 `harness` 运行命名空间探针。Ubuntu 24.04 的 AppArmor profile `/etc/apparmor.d/bwrap-userns-restrict` 只放行 bwrap。日常发布使用 `deploy` 账号。凭据轮换见[部署手册](../plans/deploy-aliyun-playbook.md#4-github-仓库配置网页粘贴)。

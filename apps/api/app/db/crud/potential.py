@@ -16,6 +16,7 @@ from sqlalchemy import and_, func, or_, select
 from app.db.base import Database
 from app.db.crud.candidate_sources import report_label_expression
 from app.db.crud.evolution_targets import EvolutionObjectType
+from app.db.crud.name_match import name_equals
 from app.db.crud.read_scope import WorkspaceReadScope
 from app.db.models.domain import (
     agent_events,
@@ -244,15 +245,8 @@ class PotentialRepository:
         mysql = self._database.dialect == "mysql"
 
         def exact_name(name: str) -> Any:
-            """Match an agent/skill name exactly on both dialects."""
-            if mysql:
-                # MySQL 5.7 has utf8mb4_bin (PAD SPACE); the length guard
-                # preserves the 0900_bin NO PAD contract.
-                return and_(
-                    func.char_length(name_column) == len(name),
-                    name_column.collate("utf8mb4_bin") == name,
-                )
-            return name_column == name
+            """Match an agent/skill name byte-exactly on every MySQL character set."""
+            return name_equals(name_column, name, mysql=mysql)
 
         identity_condition = or_(
             *(and_(agent_events.c.kind == kind, exact_name(name)) for kind, name in pairs)

@@ -7,7 +7,7 @@
 
 ## 1. 存储策略与跨库约定
 
-- **默认 MySQL 5.7+（utf8mb4）主库**；SQLite 仅用于测试与本地开发便利。连接差异由 `Database` 接口的两个适配器吸收（[04 §4](04-backend-architecture.md)），Repository 与表结构不区分方言。
+- **默认 MySQL 5.7+ 主库，库与表支持 `utf8mb4` 或 `utf8`（utf8mb3）**；SQLite 仅用于测试与本地开发便利。连接差异由 `Database` 接口的两个适配器吸收（[04 §4](04-backend-architecture.md)），Repository 与表结构不区分方言；对象名等精确匹配用 `CAST(... AS BINARY)`，不依赖库表排序规则。
 - **三类表的写入方要分清**：
 
 | 类别 | 表 | 写入方 | 我们的权限 |

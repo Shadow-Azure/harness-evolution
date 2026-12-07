@@ -300,6 +300,7 @@ const COMMANDS = {
     "tests/test_database.py",
     "tests/m11-05-v2-cross-stack",
     "tests/m12-02-external-contract-live",
+    "tests/bugfix-810-utf8-charset",
     "-m",
     "mysql",
     "--maxfail=1",
