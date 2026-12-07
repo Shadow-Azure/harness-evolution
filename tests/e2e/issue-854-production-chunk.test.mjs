@@ -342,6 +342,7 @@ test("production-chunk: stale hashed chunk offers a reload into the run detail",
       isExpectedChunkFailure(`${entry.text} ${entry.url ?? ""}`),
   });
   const fetchFailures = [];
+  const pausedRequests = [];
   let failNextChunk = true;
   try {
     await installCookie(page);
@@ -358,7 +359,8 @@ test("production-chunk: stale hashed chunk offers a reload into the run detail",
     await page.session.send("Fetch.enable", {
       patterns: [{ urlPattern: chunkPattern, requestStage: "Request" }],
     });
-    page.session.on("Fetch.requestPaused", async ({ requestId }) => {
+    page.session.on("Fetch.requestPaused", async ({ requestId, request }) => {
+      pausedRequests.push(`${request?.url ?? "?"} ${request?.method ?? "?"}`);
       try {
         if (failNextChunk) {
           failNextChunk = false;
@@ -385,11 +387,17 @@ test("production-chunk: stale hashed chunk offers a reload into the run detail",
       page,
       `document.querySelector(${JSON.stringify(`[data-run-id='${runId}'] .run-main`)})`,
     );
-    await waitForExpression(
-      page,
-      `Boolean(document.querySelector(".chunk-reload-prompt"))`,
-      "chunk recovery prompt",
-    );
+    try {
+      await waitForExpression(
+        page,
+        `Boolean(document.querySelector(".chunk-reload-prompt"))`,
+        "chunk recovery prompt",
+      );
+    } catch (error) {
+      const diag = await evaluate(page, `JSON.stringify({ href: location.href, body: document.body.innerText.slice(0, 800), messages: [...document.querySelectorAll('.el-message')].map((n) => n.innerText), prompt: Boolean(document.querySelector('.chunk-reload-prompt')), scripts: [...document.scripts].map((s) => s.src), links: [...document.querySelectorAll('link[rel=modulepreload]')].map((l) => l.href) })`);
+      console.error('PROD_DIAG', diag, JSON.stringify({ pausedRequests, violations, fetchFailures }));
+      throw error;
+    }
 
     const prompt = await textOf(page, ".chunk-reload-prompt");
     assert.match(prompt, /页面资源加载失败/);
