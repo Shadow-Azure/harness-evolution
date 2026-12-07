@@ -13,6 +13,7 @@ scope:
   - apps/api/**
   - .env.example
   - docs/**
+  - scripts/doc-budgets.manifest.json
   - .agents/**
 adr: []
 github:
