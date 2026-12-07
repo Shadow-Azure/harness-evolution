@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/flow/issues/bugfix-analyze-timeout-env.md
+bugfix-analyze-timeout-env.md: 9eac164565b4c7134b85e487d287942ccaec2f34
+bugfix-analyze-timeout-env.en.md: f0114ab0e7f24141ac9d7c4a62f2e5c9cb8db97e

@@ -4,6 +4,7 @@ from typing import Any, cast
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from app.config import (
     DEFAULT_BRAND_NAME,
@@ -117,6 +118,69 @@ def test_attribution_timeout_reads_the_he_prefixed_environment(
     )
 
     assert settings.attribution_timeout_seconds == 150
+
+
+def _clear_ai_agent_analyze_timeout_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep ambient analyze-timeout overrides out of the deterministic cases."""
+    for name in (
+        "AI_AGENT_ANALYZE_TIMEOUT_SECONDS",
+        "HE_AI_AGENT_ANALYZE_TIMEOUT_SECONDS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_ai_agent_analyze_timeout_defaults_to_ten_minutes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One analyze call keeps the historical 600-second default when unset."""
+    _clear_ai_agent_analyze_timeout_environment(monkeypatch)
+
+    settings = Settings(  # type: ignore[call-arg]
+        db_dialect=DatabaseDialect.SQLITE,
+        _env_file=None,
+    )
+
+    assert settings.ai_agent_analyze_timeout_seconds == 600
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("AI_AGENT_ANALYZE_TIMEOUT_SECONDS", "900"),
+        ("HE_AI_AGENT_ANALYZE_TIMEOUT_SECONDS", "1200"),
+    ],
+)
+def test_ai_agent_analyze_timeout_reads_bare_and_he_prefixed_names(
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    value: str,
+) -> None:
+    """The requester-specified bare name and the HE_ alias both configure the budget."""
+    _clear_ai_agent_analyze_timeout_environment(monkeypatch)
+    monkeypatch.setenv(name, value)
+
+    settings = Settings(  # type: ignore[call-arg]
+        db_dialect=DatabaseDialect.SQLITE,
+        _env_file=None,
+    )
+
+    assert settings.ai_agent_analyze_timeout_seconds == int(value)
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "1.5"])
+def test_ai_agent_analyze_timeout_rejects_invalid_values(
+    monkeypatch: pytest.MonkeyPatch,
+    value: str,
+) -> None:
+    """A non-positive or non-integer budget fails startup instead of silently shortening calls."""
+    _clear_ai_agent_analyze_timeout_environment(monkeypatch)
+    monkeypatch.setenv("AI_AGENT_ANALYZE_TIMEOUT_SECONDS", value)
+
+    with pytest.raises(ValidationError):
+        Settings(  # type: ignore[call-arg]
+            db_dialect=DatabaseDialect.SQLITE,
+            _env_file=None,
+        )
 
 
 async def test_app_config_is_public_and_returns_settings_values() -> None:

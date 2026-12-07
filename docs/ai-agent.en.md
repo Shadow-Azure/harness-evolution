@@ -45,6 +45,7 @@ submissionParseFailures submissionValidationFailures
 | Setting | Default | Meaning |
 |---|---|---|
 | `AI_AGENT_PROVIDER` | `claude-code` | Selects the registered subclass; `fake` is for deterministic tests |
+| `AI_AGENT_ANALYZE_TIMEOUT_SECONDS` | `600` | Per-analyze-call timeout in seconds (positive integer); the `HE_` alias is accepted, and edit/skill are unaffected |
 | `HE_AI_AGENT_BIN` / `HE_AI_AGENT_SETTINGS` | empty | Generic backend config entry; the generic name wins, unset falls back to `HE_AI_AGENT_CLAUDE_*` |
 | `HE_AI_AGENT_CLAUDE_BIN` | `~/.local/bin/claude` | Claude Code CLI path (deprecated alias); deployment injects the stable `current` path |
 | `HE_AI_AGENT_CLAUDE_SETTINGS` | empty | Explicit `settings.json` path (deprecated alias); otherwise `CLAUDE_CONFIG_DIR`, then `~/.claude` |

@@ -200,6 +200,19 @@ class ClaudeCodeProvider(AIAgentProvider):
         return cls(settings)
 
     @property
+    def analyze_timeout_seconds(self) -> int:
+        """Return the configured per-analyze-call budget, else the code default.
+
+        The parent owns the protocol, not one backend's wall-clock budget, so the
+        subclass resolves ``AI_AGENT_ANALYZE_TIMEOUT_SECONDS`` here. A provider
+        assembled without settings keeps the historical 600-second bound.
+        """
+        settings = self.settings
+        if settings is None:
+            return ANALYZE_TIMEOUT_SECONDS
+        return settings.ai_agent_analyze_timeout_seconds
+
+    @property
     def detected_capabilities(self) -> tuple[str, ...]:
         """Return capability names reported by the last ``system/init`` document.
 
@@ -286,7 +299,7 @@ class ClaudeCodeProvider(AIAgentProvider):
             "analysis",
             argv,
             cwd=directory,
-            timeout_seconds=ANALYZE_TIMEOUT_SECONDS,
+            timeout_seconds=self.analyze_timeout_seconds,
             started=started,
         )
         self._ensure_submission_tool(
@@ -302,7 +315,7 @@ class ClaudeCodeProvider(AIAgentProvider):
         ]
         if not outcomes[-1].is_ok:
             # A denied write is terminal: repeating the same prompt would only
-            # burn the second 600s budget against the same permission surface.
+            # burn the second analyze budget against the same permission surface.
             # Only a missing file can mean the write never happened; a parsed
             # but invalid literal still deserves the designed feedback retry.
             denial = _submission_denial_detail(parsed) if outcomes[-1].status == "missing" else None
@@ -336,7 +349,7 @@ class ClaudeCodeProvider(AIAgentProvider):
                     "analysis",
                     retry_argv,
                     cwd=directory,
-                    timeout_seconds=ANALYZE_TIMEOUT_SECONDS,
+                    timeout_seconds=self.analyze_timeout_seconds,
                     started=started,
                 )
             except AgentProviderError as exc:

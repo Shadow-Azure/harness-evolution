@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- docs/ai-agent.md
-ai-agent.md: bdbf8d5640173e8be909914ad39facd6bf90ad2e
-ai-agent.en.md: 647248931b8b16565bb67312fc0c2898aa1f05b0
+ai-agent.md: a8f0e46ea3a14cdcddd68b97948eb3165ed56cdf
+ai-agent.en.md: a1cb509a6c007dad19f4f7e9de67ce98ce1b5f38

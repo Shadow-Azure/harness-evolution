@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from app.config import Settings
 
 ANALYZE_TIMEOUT_SECONDS: Final = 600
-"""Upper bound for one analysis call; a code constant, not a deployment knob."""
+"""Default upper bound for one analysis call; backends may read the configured value."""
 
 EDIT_TIMEOUT_SECONDS: Final = 1_800
 """Upper bound for one workspace edit call; a code constant, not a deployment knob."""
