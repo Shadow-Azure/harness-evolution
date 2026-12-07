@@ -19,6 +19,7 @@ from app.utils.definition import definition_hash
 
 SKILL_BODY = "# Systematic debugging\n\nReproduce before fixing.\n"
 AGENT_BODY = "# Reviewer\n\nCheck the evidence trail.\n"
+FILE_AGENT_BODY = "# Explorer\n\nRead-only exploration agent.\n"
 KNOWLEDGE_BODY = "# Runbook\n\nRestart the worker.\n"
 ROOT_BODY = "# Root skill\n\nRoot body.\n"
 DOT_BODY = "# Dot skill\n\nDot body.\n"
@@ -57,6 +58,7 @@ def _commit_fixture(repo: Path) -> None:
         AGENT_BODY,
         encoding="utf-8",
     )
+    (repo / "agents" / "explore.md").write_text(FILE_AGENT_BODY, encoding="utf-8")
     (repo / "SKILL.md").write_text(ROOT_BODY, encoding="utf-8")
     (repo / ".claude" / "skills" / "dot").mkdir(parents=True)
     (repo / ".claude" / "skills" / "dot" / "SKILL.md").write_text(
@@ -175,6 +177,24 @@ async def test_skill_and_agent_tags_resolve_to_normalized_body_hash(
         f"digest:{definition_hash(AGENT_BODY)}",
     )
     assert agent.blocks is not None and len(agent.blocks) == 1
+
+
+async def test_agent_file_form_resolves_the_markdown_definition_directly(
+    tmp_path: Path,
+    repo: Path,
+) -> None:
+    """An agent subDir naming the .md file reads that file as the definition."""
+    resolver, counting = _resolver(tmp_path)
+
+    resolved = await resolver.resolve(
+        object_type="agent",
+        repo_url=str(repo),
+        sub_dir="agents/explore.md",
+        version="v1.0.0",
+    )
+
+    assert resolved.target_revision == f"digest:{definition_hash(FILE_AGENT_BODY)}"
+    assert counting.calls == [(str(repo), "agents", "v1.0.0", "explore.md")]
 
 
 async def test_resolution_is_cached_per_repo_subdir_and_ref(

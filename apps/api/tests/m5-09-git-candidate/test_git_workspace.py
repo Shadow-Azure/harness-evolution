@@ -58,6 +58,9 @@ def remote_repo(tmp_path: Path) -> tuple[Path, Path, str]:
     target = seed / "skills" / "deep-research"
     target.mkdir(parents=True)
     (target / "SKILL.md").write_text("# Deep Research\n", encoding="utf-8")
+    agent_file = seed / "agents" / "explore.md"
+    agent_file.parent.mkdir(parents=True)
+    agent_file.write_text("# Explore\n", encoding="utf-8")
     _git(seed, "add", ".")
     _git(seed, "commit", "-m", "initial target")
     _git(seed, "tag", "v2.0.0")
@@ -182,6 +185,25 @@ async def test_result_commit_is_empty_pushed_and_reused(
 
     assert replayed == commit
     assert _git(prepared.path, "rev-parse", "HEAD") == commit
+
+
+async def test_prepare_accepts_agent_definition_file_subdirectory(
+    tmp_path: Path,
+    remote_repo: tuple[Path, Path, str],
+) -> None:
+    """An agent subDir naming the .md definition file passes the blob check."""
+    bare, _seed, base_commit = remote_repo
+    manager = GitWorkspaceManager(
+        repos_root=tmp_path / "repos",
+        workspaces_root=tmp_path / "workspaces",
+    )
+
+    prepared = await manager.prepare(
+        replace(_run(str(bare), base_commit), sub_dir="agents/explore.md")
+    )
+
+    assert (prepared.path / "agents" / "explore.md").is_file()
+    assert _git(prepared.path, "status", "--porcelain") == ""
 
 
 async def test_prepare_rejects_missing_ref_and_subdirectory(

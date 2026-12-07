@@ -310,6 +310,13 @@ function memberErrorsPresent(): boolean {
   );
 }
 
+function memberSubDirPlaceholder(index: number): string {
+  const member = members.value[index];
+  return member?.objectType === "agent"
+    ? "如 agents/explore 或 agents/explore.md"
+    : "如 skills/deep-research";
+}
+
 function close(): void {
   emit("update:modelValue", false);
 }
@@ -371,7 +378,13 @@ function submit(): void {
       setMemberError(index, "objectName", "请填写成员名称");
     }
     if (!subDir) {
-      setMemberError(index, "subDir", "请填写成员子目录");
+      setMemberError(
+        index,
+        "subDir",
+        member.objectType === "agent"
+          ? "请填写成员子目录或 .md 定义文件路径"
+          : "请填写成员子目录",
+      );
     }
     if (objectName) {
       const key = `${member.objectType}:${objectName}`;
@@ -694,7 +707,8 @@ watch(
                   class="member-subdir-input"
                   maxlength="512"
                   :name="memberFieldPath(index, 'subDir')"
-                  placeholder="如 skills/deep-research"
+                  :placeholder="memberSubDirPlaceholder(index)"
+                  title="agent 可填目录（读其中的 AGENT.md）或直接指向 .md 定义文件"
                   @input="onMemberInput(index, 'subDir', $event)"
                 />
                 <span

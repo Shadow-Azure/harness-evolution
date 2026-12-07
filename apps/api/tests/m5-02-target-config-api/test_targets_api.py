@@ -878,6 +878,25 @@ async def test_valid_repo_forms_are_normalized_and_validated(repo_url: str) -> N
     assert created.model_dump(by_alias=True)["repoUrl"] == repo_url
 
 
+async def test_agent_member_accepts_a_markdown_definition_file_path() -> None:
+    """An agent member may point at the .md definition file itself."""
+    repository = FakeRepository()
+    remote = FakeGitRemote()
+    service = EvolutionTargetService(repository, remote)
+
+    created = await service.create(
+        _write(
+            object_type="agent",
+            object_name="explore",
+            sub_dir=" agents/explore.md ",
+        ),
+        created_by=None,
+    )
+
+    assert created.object_type == "agent"
+    assert created.sub_dir == "agents/explore.md"
+
+
 @pytest.mark.parametrize(
     ("body", "field", "reason"),
     [
@@ -926,6 +945,11 @@ async def test_valid_repo_forms_are_normalized_and_validated(repo_url: str) -> N
         (_write(sub_dir="/absolute"), "subDir", "sub_dir_format"),
         (_write(sub_dir="skills/../secret"), "subDir", "sub_dir_format"),
         (_write(sub_dir=r"skills\\secret"), "subDir", "sub_dir_format"),
+        (
+            _write(object_type="skill", sub_dir="skills/deep-research.md"),
+            "subDir",
+            "sub_dir_format",
+        ),
         (_write(default_ref="-main"), "defaultRef", "ref_format"),
         (_write(default_ref="feature..main"), "defaultRef", "ref_format"),
         (_write(default_ref="main."), "defaultRef", "ref_format"),

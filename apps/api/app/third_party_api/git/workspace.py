@@ -275,7 +275,10 @@ class GitWorkspaceManager:
                 stage="subdirectory",
                 failure="target subdirectory is missing",
             )
-            if object_type.stdout.strip() != "tree":
+            # An agent subDir may name the definition file itself; the file
+            # form resolves to a blob instead of a directory tree.
+            expected = "blob" if _is_definition_file_path(sub_dir) else "tree"
+            if object_type.stdout.strip() != expected:
                 raise GitOperationError(
                     "target subdirectory is not a directory",
                     stage="subdirectory",
@@ -2108,6 +2111,15 @@ def _normalize_sub_dir(value: str) -> str:
     if normalized.startswith("/") or ".." in PurePosixPath(normalized).parts:
         raise GitOperationError("target subdirectory is unsafe", stage="subdirectory")
     return normalized or "."
+
+
+def _is_definition_file_path(sub_dir: str) -> bool:
+    """Return whether the target subDir names a Markdown definition file.
+
+    An agent subDir may point at ``<name>.md`` itself instead of a directory
+    holding ``AGENT.md``; that file form exists in git as a blob.
+    """
+    return PurePosixPath(sub_dir.strip()).suffix.lower() == ".md"
 
 
 def _run_sub_dirs(run: EvolutionRunRecord) -> tuple[str, ...]:

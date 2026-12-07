@@ -21,6 +21,7 @@ from app.db.crud.evolution_targets import (
 from app.db.models.workspace import DEFAULT_WORKSPACE_ID
 from app.errors import AppError, ErrorCode
 from app.service.evolution.candidate_policy import CandidatePolicy
+from app.service.evolution.definition_path import split_definition_file_path
 from app.service.evolution.target_definition import TargetDefinitions
 from app.service.identity.schemas import IdentityModel
 from app.third_party_api.git.remote import GitRemote, RepoFailureReason, RepoInvalid
@@ -460,10 +461,16 @@ def _normalize_member(
             details={"field": f"{prefix}objectName", "reason": "object_name_invalid"},
         )
     try:
+        sub_dir = _validate_sub_dir(member.sub_dir)
+        if member.object_type != "agent" and split_definition_file_path(sub_dir) is not None:
+            # Only agent definitions ship as single Markdown files; skills
+            # keep the directory + SKILL.md convention and knowledge members
+            # use the subDir as a document scope prefix.
+            raise _repo_invalid("subDir", "sub_dir_format")
         return EvolutionTargetMemberWrite(
             object_type=member.object_type,
             object_name=_normalize_object_name(member.object_name),
-            sub_dir=_validate_sub_dir(member.sub_dir),
+            sub_dir=sub_dir,
             # Knowledge matches document revisions only; no member switch applies.
             match_by_name=member.match_by_name and member.object_type != "knowledge",
         )
