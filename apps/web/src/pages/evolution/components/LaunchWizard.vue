@@ -125,9 +125,9 @@ const ANCHOR_SOURCE_HINTS: Record<
 
 const CONTENT_REASON_COPY: Record<string, string> = {
   content_not_found:
-    "在该版本下找不到目标文件（skill 需 SKILL.md，agent 需 AGENT.md）。请确认版本、仓库地址与子目录。",
+    "在该版本下找不到目标文件（skill 读子目录下的 SKILL.md，agent 读子目录下的 AGENT.md 或直接指向 .md 定义文件）。请确认版本、仓库地址与子目录。",
   file_not_found:
-    "该版本下没有目标文件（skill 需 SKILL.md，agent 需 AGENT.md）。请检查子目录。",
+    "该版本下没有目标文件（skill 读子目录下的 SKILL.md，agent 读子目录下的 AGENT.md 或直接指向 .md 定义文件）。请检查子目录。",
   ref_not_found:
     "该版本在仓库中不存在。请确认 tag、分支或 commit id，或换一个版本后重试。",
   repo_unreachable:
