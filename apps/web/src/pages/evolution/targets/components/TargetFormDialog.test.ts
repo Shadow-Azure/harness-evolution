@@ -558,6 +558,23 @@ describe("TargetFormDialog", () => {
     expect(wrapper.emitted("submit")).toBeUndefined();
   });
 
+  it("hints the agent definition file forms in the subDir placeholder and error", async () => {
+    const wrapper = await mountDialog();
+    expect(
+      wrapper.get('input[name="members[0].subDir"]').attributes("placeholder"),
+    ).toBe("如 skills/deep-research");
+
+    await wrapper.get("select[aria-label='成员 1 类型']").setValue("agent");
+    expect(
+      wrapper.get('input[name="members[0].subDir"]').attributes("placeholder"),
+    ).toBe("如 agents/explore 或 agents/explore.md");
+
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.text()).toContain("请填写成员子目录或 .md 定义文件路径");
+    wrapper.unmount();
+  });
+
   it("anchors a member validation error and focuses its row", async () => {
     const wrapper = await mountDialog();
     await fillRequired(wrapper);

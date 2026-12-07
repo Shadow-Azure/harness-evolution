@@ -21,6 +21,7 @@ from typing import Literal, Protocol, runtime_checkable
 
 from app.db.crud.evolution_targets import EvolutionTargetRecord
 from app.errors import AppError, ErrorCode
+from app.service.evolution.definition_path import split_definition_file_path
 from app.service.evolution.template_blocks import TemplateStructure, split_template
 from app.third_party_api.git.content import GitContentUnavailable
 from app.utils.definition import (
@@ -272,7 +273,15 @@ class TargetContentResolver:
                 )
             return ResolvedTargetVersion(version, f"digest:{digest}")
 
-        file_names = TARGET_FILE_NAMES.get(object_type)
+        # An agent subDir may name the definition file itself; the file form
+        # reads that path directly instead of AGENT.md inside a directory.
+        file_pair = split_definition_file_path(sub_dir) if object_type == "agent" else None
+        file_names: tuple[str, ...] | None
+        if file_pair is not None:
+            sub_dir, single_file = file_pair
+            file_names = (single_file,)
+        else:
+            file_names = TARGET_FILE_NAMES.get(object_type)
         if not file_names:
             raise target_content_unresolved(
                 object_type=object_type,
