@@ -45,6 +45,7 @@ submissionParseFailures submissionValidationFailures
 | 设置 | 默认 | 说明 |
 |---|---|---|
 | `AI_AGENT_PROVIDER` | `claude-code` | 选择注册子类；`fake` 供确定性测试 |
+| `AI_AGENT_ANALYZE_TIMEOUT_SECONDS` | `600` | 单次 analyze 超时秒数（正整数），兼容 `HE_` 前缀；仅影响 analyze |
 | `HE_AI_AGENT_BIN` / `HE_AI_AGENT_SETTINGS` | 空 | 通用后端配置入口；新名优先，未设时回落 `HE_AI_AGENT_CLAUDE_*` |
 | `HE_AI_AGENT_CLAUDE_BIN` | `~/.local/bin/claude` | Claude Code CLI 路径（deprecated 别名）；部署注入稳定 `current` 路径 |
 | `HE_AI_AGENT_CLAUDE_SETTINGS` | 空 | 显式 settings 路径（deprecated 别名）；空时用 `CLAUDE_CONFIG_DIR`/`~/.claude` |

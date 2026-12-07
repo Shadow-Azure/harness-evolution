@@ -131,13 +131,22 @@ def _binary(tmp_path: Path) -> Path:
     return binary
 
 
-def _settings(tmp_path: Path, *, binary: Path | None = None) -> Settings:
+def _settings(
+    tmp_path: Path,
+    *,
+    binary: Path | None = None,
+    analyze_timeout_seconds: int | None = None,
+) -> Settings:
     """Build settings pinned to one test binary and the real provider."""
     resolved = binary if binary is not None else _binary(tmp_path)
+    overrides: dict[str, Any] = {}
+    if analyze_timeout_seconds is not None:
+        overrides["ai_agent_analyze_timeout_seconds"] = analyze_timeout_seconds
     return Settings(
         _env_file=None,  # type: ignore[call-arg]
         ai_agent_provider="claude-code",
         ai_agent_claude_bin=str(resolved),
+        **overrides,
     )
 
 
@@ -313,6 +322,37 @@ async def test_analyze_success_single_json_result(tmp_path: Path) -> None:
     assert "--no-session-persistence" in argv
     assert "--settings" not in argv
     assert "--resume" not in argv
+
+
+async def test_analyze_uses_the_configured_timeout_for_both_attempts(tmp_path: Path) -> None:
+    """The configured budget applies to the first call and the feedback retry."""
+    runner = MockRunner(
+        _analyze_step({"confidence": 2.0, "summary": "too high"}),
+        _analyze_step({"confidence": 0.5, "summary": "fixed"}),
+    )
+    provider = ClaudeCodeProvider(
+        _settings(tmp_path, analyze_timeout_seconds=900),
+        runner=runner,
+        settings_path=tmp_path / "missing-settings.json",
+    )
+
+    await provider.analyze(_request())
+
+    assert [call.timeout_seconds for call in runner.calls] == [900, 900]
+
+
+async def test_analyze_without_settings_keeps_the_code_default(tmp_path: Path) -> None:
+    """A provider assembled outside the factory keeps the historical 600-second bound."""
+    runner = MockRunner(_analyze_step({"confidence": 0.5, "summary": "ok"}))
+    provider = ClaudeCodeProvider(
+        None,
+        runner=runner,
+        settings_path=tmp_path / "missing-settings.json",
+    )
+
+    await provider.analyze(_request())
+
+    assert runner.calls[0].timeout_seconds == ANALYZE_TIMEOUT_SECONDS == 600
 
 
 async def test_analyze_fails_fast_when_the_tool_set_lacks_write(tmp_path: Path) -> None:

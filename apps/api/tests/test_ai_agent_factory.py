@@ -71,6 +71,8 @@ def isolated_ai_agent_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "AI_AGENT_SETTINGS",
         "HE_AI_AGENT_SETTINGS",
         "HE_AI_AGENT_FAILURE_POLICY",
+        "AI_AGENT_ANALYZE_TIMEOUT_SECONDS",
+        "HE_AI_AGENT_ANALYZE_TIMEOUT_SECONDS",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -80,8 +82,8 @@ def settings(**overrides: Any) -> Settings:
     return Settings(_env_file=None, **overrides)  # type: ignore[call-arg]
 
 
-def test_timeouts_and_permission_mode_are_code_constants() -> None:
-    """The design fixes these values in code instead of adding deployment knobs."""
+def test_timeouts_and_permission_mode_keep_their_code_defaults() -> None:
+    """Only analyze reads a deployment override; the code defaults stay fixed."""
     assert ANALYZE_TIMEOUT_SECONDS == 600
     assert EDIT_TIMEOUT_SECONDS == 1_800
     assert PERMISSION_MODE == "dontAsk"

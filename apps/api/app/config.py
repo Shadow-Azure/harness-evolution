@@ -197,6 +197,15 @@ class Settings(BaseSettings):
         default="claude-code",
         validation_alias=AliasChoices("AI_AGENT_PROVIDER", "HE_AI_AGENT_PROVIDER"),
     )
+    ai_agent_analyze_timeout_seconds: int = Field(
+        default=600,
+        gt=0,
+        validation_alias=AliasChoices(
+            "AI_AGENT_ANALYZE_TIMEOUT_SECONDS",
+            "HE_AI_AGENT_ANALYZE_TIMEOUT_SECONDS",
+        ),
+    )
+    """Per-analyze-call timeout; the backend subclass reads it, the parent does not."""
     # Deprecated Claude-specific aliases kept for existing deploy injection; reads
     # normalize through effective_ai_agent_bin / effective_ai_agent_settings.
     ai_agent_claude_bin: str = "~/.local/bin/claude"
