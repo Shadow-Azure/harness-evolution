@@ -343,7 +343,7 @@ test("production-chunk: stale hashed chunk offers a reload into the run detail",
   });
   const fetchFailures = [];
   const pausedRequests = [];
-  let failNextChunk = true;
+  let failChunkRequests = true;
   try {
     await installCookie(page);
     await page.session.send("Page.navigate", {
@@ -362,8 +362,7 @@ test("production-chunk: stale hashed chunk offers a reload into the run detail",
     page.session.on("Fetch.requestPaused", async ({ requestId, request }) => {
       pausedRequests.push(`${request?.url ?? "?"} ${request?.method ?? "?"}`);
       try {
-        if (failNextChunk) {
-          failNextChunk = false;
+        if (failChunkRequests) {
           await page.session.send("Fetch.fulfillRequest", {
             requestId,
             responseCode: 200,
@@ -401,6 +400,9 @@ test("production-chunk: stale hashed chunk offers a reload into the run detail",
 
     const prompt = await textOf(page, ".chunk-reload-prompt");
     assert.match(prompt, /页面资源加载失败/);
+    // The browser may retry the failed module; keep failing every request
+    // until the prompt is shown, then allow the confirmed reload to load.
+    failChunkRequests = false;
     assert.match(prompt, /可能是页面版本已更新或网络中断/);
     assert.match(prompt, /刷新页面/);
 
