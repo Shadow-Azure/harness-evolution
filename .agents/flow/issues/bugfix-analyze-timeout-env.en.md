@@ -4,7 +4,7 @@ English | [中文](bugfix-analyze-timeout-env.md)
 
 ```yaml flow
 kind: issue
-id: bugfix-125
+id: bugfix-126
 milestone: bugfix
 depends: []
 priority: P2
