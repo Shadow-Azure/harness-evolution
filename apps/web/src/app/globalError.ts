@@ -1,6 +1,7 @@
 import type { App } from "vue";
 
 import { isChunkLoadError } from "./chunkLoadError";
+import { isChunkRecoveryPending } from "./chunkRecovery";
 
 /**
  * Install the shell-level Vue error boundary notification.
@@ -14,7 +15,7 @@ export function installGlobalErrorHandler(
 ): void {
   app.config.errorHandler = (error, _instance, info) => {
     console.error("[vue]", error, info);
-    if (isChunkLoadError(error)) {
+    if (isChunkLoadError(error) || isChunkRecoveryPending()) {
       // The router/preload recovery seam owns the actionable prompt.
       return;
     }

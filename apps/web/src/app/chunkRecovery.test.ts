@@ -9,6 +9,8 @@ type ErrorHandler = (error: unknown, to: { fullPath: string }) => void;
 
 function fakeRouter() {
   let handler: ErrorHandler | undefined;
+  let before: ((to: { fullPath: string }) => unknown) | undefined;
+  let after: (() => void) | undefined;
   let removed = false;
   return {
     router: {
@@ -19,9 +21,27 @@ function fakeRouter() {
           handler = undefined;
         };
       },
+      beforeEach(callback: (to: { fullPath: string }) => unknown) {
+        before = callback;
+        return () => {
+          before = undefined;
+        };
+      },
+      afterEach(callback: () => void) {
+        after = callback;
+        return () => {
+          after = undefined;
+        };
+      },
     } as unknown as Router,
+    navigate(to: { fullPath: string }) {
+      before?.(to);
+    },
     emit(error: unknown, to = { fullPath: "/workspaces/ws-default/evolution" }) {
       handler?.(error, to);
+    },
+    finishNavigation() {
+      after?.();
     },
     get removed() {
       return removed;
@@ -320,4 +340,45 @@ describe("installChunkLoadRecovery", () => {
     await vi.runAllTimersAsync();
     expect(secondPrompt).toHaveBeenCalledTimes(1);
   });
+  it("handles a failed modulepreload link event with the navigation target", async () => {
+    const fake = fakeRouter();
+    const prompt = vi.fn().mockResolvedValue(true);
+    const assign = vi.fn();
+
+    install(fake.router, { prompt, assign });
+    fake.navigate({ fullPath: "/workspaces/ws-default/evolution/runs/run-1" });
+    const event = preloadEvent({
+      target: {
+        href: "http://127.0.0.1:5173/assets/RunDetail-abc123.js",
+      },
+    });
+    window.dispatchEvent(event);
+    await vi.runAllTimersAsync();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(prompt).toHaveBeenCalledTimes(1);
+    expect(prompt).toHaveBeenCalledWith(
+      "/workspaces/ws-default/evolution/runs/run-1",
+    );
+    expect(assign).toHaveBeenCalledWith(
+      "/workspaces/ws-default/evolution/runs/run-1",
+    );
+  });
+
+  it("does not treat a CSS preload failure as a chunk failure", async () => {
+    const fake = fakeRouter();
+    const prompt = vi.fn().mockResolvedValue(true);
+
+    install(fake.router, { prompt });
+    const event = preloadEvent(
+      new Error("Unable to preload CSS for /assets/RunDetail-abc123.css"),
+    );
+    window.dispatchEvent(event);
+    await vi.runAllTimersAsync();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(prompt).not.toHaveBeenCalled();
+  });
+
+
 });
