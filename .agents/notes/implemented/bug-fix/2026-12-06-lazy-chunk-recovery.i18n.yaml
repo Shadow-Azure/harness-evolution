@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/notes/implemented/bug-fix/2026-12-06-lazy-chunk-recovery.md
-2026-12-06-lazy-chunk-recovery.md: 71356f64c8fd8d1c000e87aa27584c551d26849a
-2026-12-06-lazy-chunk-recovery.en.md: cbbac22264220cd4b900eda7542d4a0fe44fce20
+2026-12-06-lazy-chunk-recovery.md: b32d2eb3c582ba6d9da1881c180b81a6992eb280
+2026-12-06-lazy-chunk-recovery.en.md: 1ce5d8cf99b8b2d5b10dfdbd7600c36de3f0d3d3
