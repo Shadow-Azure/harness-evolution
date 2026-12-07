@@ -167,7 +167,7 @@ class Database(Protocol):
 | 实现 | 连接串 | 关键配置 |
 |---|---|---|
 | `SqliteDatabase` | `sqlite+aiosqlite:///{HE_DATA_DIR}/harness.db` | 连接时 `PRAGMA journal_mode=WAL`、`foreign_keys=ON`、`busy_timeout=5000`、`synchronous=NORMAL`；适合单进程调试 |
-| `MySqlDatabase` | `mysql+asyncmy://{user}:{pass}@{host}:{port}/{db}?charset=utf8mb4` | `pool_size` / `max_overflow` / `pool_recycle=1800` / `pool_pre_ping=True`；连接初始化 `time_zone='+08:00'`；库与表统一 `utf8mb4_unicode_ci` |
+| `MySqlDatabase` | `mysql+asyncmy://{user}:{pass}@{host}:{port}/{db}?charset=utf8mb4` | `pool_size` / `max_overflow` / `pool_recycle=1800` / `pool_pre_ping=True`；连接初始化 `time_zone='+08:00'`；库与表字符集 `utf8mb4` / `utf8`（utf8mb3）均可，对象名按字节精确匹配，不依赖库表排序规则 |
 
 `storage/factory.py` 是唯一选择点：
 

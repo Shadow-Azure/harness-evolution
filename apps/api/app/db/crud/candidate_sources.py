@@ -9,31 +9,16 @@ from sqlalchemy import and_, case, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.base import Database
+from app.db.crud.name_match import binary_key, name_equals
 from app.db.crud.read_scope import WorkspaceReadScope
 from app.db.models.domain import bad_cases
 from app.errors import AppError, ErrorCode
 from app.utils.time import as_shanghai
 
 
-def _name(session: AsyncSession) -> Any:
-    column = bad_cases.c.object_name
-    # utf8mb4_bin is available on MySQL 5.7; the 0900_bin collation requires 8.0.17.
-    return column.collate("utf8mb4_bin") if session.get_bind().dialect.name == "mysql" else column
-
-
-def _name_matches(session: AsyncSession, name: str) -> Any:
-    """Compare an object name exactly, including trailing spaces on MySQL.
-
-    MySQL 5.7's utf8mb4_bin is PAD SPACE while the 8.0-only 0900_bin is NO PAD;
-    the char-length guard preserves the no-pad equality contract on 5.7.
-    """
-    column = bad_cases.c.object_name
-    if session.get_bind().dialect.name == "mysql":
-        return and_(
-            func.char_length(column) == len(name),
-            column.collate("utf8mb4_bin") == name,
-        )
-    return column == name
+def _mysql(session: AsyncSession) -> bool:
+    """Whether the bound session runs on MySQL."""
+    return session.get_bind().dialect.name == "mysql"
 
 
 def report_label_expression(session: AsyncSession) -> Any:
@@ -77,7 +62,10 @@ class ReportSourceFilter:
 
     def condition(self, session: AsyncSession, *, with_labels: bool = True) -> Any:
         identity = (
-            and_(bad_cases.c.object_type == self.kind, _name_matches(session, self.name or ""))
+            and_(
+                bad_cases.c.object_type == self.kind,
+                name_equals(bad_cases.c.object_name, self.name or "", mysql=_mysql(session)),
+            )
             if self.kind is not None
             else true()
         )
@@ -114,13 +102,22 @@ async def validate_sources(session: AsyncSession, workspace: str, policy: dict[s
     required = {(rule["kind"], rule["name"]) for rule in policy["rules"]}
     if not required:
         return
-    name = _name(session)
-    found = await session.execute(
-        select(bad_cases.c.object_type, name)
-        .distinct()
-        .where(_scope(workspace), name.in_({item[1] for item in required}))
-    )
-    if required.difference(tuple(row) for row in found):
+    c = bad_cases.c
+    mysql = _mysql(session)
+    if mysql:
+        # Grouping by the byte expression keeps names that differ only in case,
+        # accent or trailing spaces apart on every MySQL character set.
+        statement = (
+            select(c.object_type, func.min(c.object_name).label("name"))
+            .where(_scope(workspace))
+            .group_by(c.object_type, binary_key(c.object_name, mysql=True))
+        )
+    else:
+        statement = (
+            select(c.object_type, c.object_name.label("name")).where(_scope(workspace)).distinct()
+        )
+    found = {(str(kind), str(name)) for kind, name in (await session.execute(statement)).all()}
+    if required.difference(found):
         raise AppError(
             status_code=422,
             code=ErrorCode.POLICY_INVALID,
@@ -136,7 +133,9 @@ class CandidateSourcesRepository:
         c = bad_cases.c
         window = and_(c.created_at >= start, c.created_at < end)
         async with self.database.session() as session:
-            name = _name(session)
+            mysql = _mysql(session)
+            name = func.min(c.object_name).label("name") if mysql else c.object_name.label("name")
+            key = binary_key(c.object_name, mysql=mysql)
 
             def count(kind: str) -> Any:
                 return func.sum(case((and_(window, c.bad_case_type == kind), 1), else_=0))
@@ -144,13 +143,13 @@ class CandidateSourcesRepository:
             query = (
                 select(
                     c.object_type.label("kind"),
-                    name.label("name"),
+                    name,
                     count("self").label("self_count"),
                     count("discovery").label("discovery_count"),
                 )
                 .where(_scope(workspace))
-                .group_by(c.object_type, name)
-                .order_by(c.object_type, name)
+                .group_by(c.object_type, key)
+                .order_by(c.object_type, key)
             )
             return [dict(row) for row in (await session.execute(query)).mappings()]
 
