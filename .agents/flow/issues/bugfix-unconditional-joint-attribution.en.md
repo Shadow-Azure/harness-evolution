@@ -51,8 +51,8 @@ The no-hit branch is unreachable with healthy data: candidates only come from as
 - [`plans/fullstack-design/18-multi-member-evolution-target.md` §5.2 Binding attribution](../../../plans/fullstack-design/18-multi-member-evolution-target.md#52-绑定归因): the current description of member ownership and the object-level fallback; after this issue lands that section must drop the "self keeps the reporting member" wording.
 - [`plans/fullstack-design/18-multi-member-evolution-target.md` §6.4 Run details](../../../plans/fullstack-design/18-multi-member-evolution-target.md#64-run-详情): the display contract for joint, member, and unattributed rows in step 4.
 - [`plans/fullstack-design/07-backend-implementation.md`](../../../plans/fullstack-design/07-backend-implementation.md): layering of the attribution runner, executor, and report persistence.
-- [Agent Note: joint member attribution split per object](../../notes/implemented/feature/2026-12-05-joint-member-attribution.md): the #829 landing record with the joint input and report contracts.
-- [Agent Note: object-level attribution reports for multi-member objects](../../notes/implemented/feature/2026-12-04-object-level-attribution-reports.md): the existing object scope implementation and object-bucket semantics.
+- [Agent Note: joint member attribution split per object](../../notes/implemented/feature/2026-12-05-joint-member-attribution.en.md): the #829 landing record with the joint input and report contracts.
+- [Agent Note: object-level attribution reports for multi-member objects](../../notes/implemented/feature/2026-12-04-object-level-attribution-reports.en.md): the existing object scope implementation and object-bucket semantics.
 - Flow issues: bugfix-118 (#829 joint attribution split), bugfix-121 (zero-finding empty conclusions), bugfix-117 (#828 per-case failure).
 
 ## Implementation
