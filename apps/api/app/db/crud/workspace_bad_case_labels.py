@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from sqlalchemy import delete, func, insert, literal, select, update
 
 from app.db.base import Database
+from app.db.crud.name_match import binary_key
 from app.db.models.domain import (
     bad_cases,
     workspace_bad_case_labels,
@@ -23,6 +24,14 @@ class WorkspaceBadCaseLabelRecord:
 
     items: tuple[str, ...]
     assigned_bad_case_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceBadCaseLabelOptionRecord:
+    """One distinct public catalog label and its carrying case count."""
+
+    label: str
+    count: int
 
 
 class WorkspaceBadCaseLabelRepository:
@@ -154,4 +163,30 @@ class WorkspaceBadCaseLabelRepository:
         return WorkspaceBadCaseLabelRecord(
             items=tuple(labels),
             assigned_bad_case_count=assigned_count,
+        )
+
+    async def options(self) -> tuple[WorkspaceBadCaseLabelOptionRecord, ...]:
+        """Return every distinct public catalog label with its case count.
+
+        The catalog label column is a plain VARCHAR projection, so a single
+        SQL aggregate stays identical across SQLite and MySQL without parsing
+        JSON in the database. Grouping and ordering go through the byte-wise
+        key (``binary_key``) so labels that differ only in case stay distinct
+        rows under MySQL's case-insensitive collations, as the case-sensitive
+        label contract requires.
+        """
+        async with self._database.session() as session:
+            mysql = self._database.dialect == "mysql"
+            key = binary_key(bad_cases.c.catalog_label, mysql=mysql)
+            # ONLY_FULL_GROUP_BY rejects the bare column next to the CAST key;
+            # group members are byte-identical, so min() is that exact label.
+            label = func.min(bad_cases.c.catalog_label) if mysql else bad_cases.c.catalog_label
+            rows = await session.execute(
+                select(label, func.count().label("case_count"))
+                .where(bad_cases.c.catalog_label.is_not(None))
+                .group_by(key)
+                .order_by(key),
+            )
+        return tuple(
+            WorkspaceBadCaseLabelOptionRecord(label=str(row[0]), count=int(row[1])) for row in rows
         )

@@ -10,7 +10,7 @@ id: bugfix-82
 milestone: bugfix
 depends: []
 priority: P2
-status: ready
+status: done
 scope:
   - .agents/flow/issues/bugfix-ai-agent-model-env*
   - .agents/notes/**
@@ -18,12 +18,16 @@ scope:
   - apps/api/app/config.py
   - apps/api/app/third_party_api/ai_agent/**
   - apps/api/tests/**
+  - docs/ai-agent.md
+  - docs/ai-agent.en.md
+  - docs/ai-agent.i18n.yaml
   - docs/deployment.md
   - docs/deployment.en.md
   - docs/deployment.i18n.yaml
   - plans/fullstack-design/07-backend-implementation.md
   - scripts/doc-budgets.manifest.json
-adr: []
+adr:
+  - ../../notes/implemented/feature/2026-12-01-ai-agent-model-env-config.md
 github:
   number: 694
   url: https://github.com/Shadow-Azure/harness-evolution/issues/694
@@ -78,6 +82,7 @@ github:
 
 - `plans/fullstack-design/07-backend-implementation.md` §5.5.1 的配置清单补 `HE_AI_AGENT_MODEL` 及其优先级。
 - `docs/deployment.md` 的 AI Agent 配置段落补一句：模型可选手工写入 `.env`，Deploy 不注入该变量；中英成对。
+- `docs/ai-agent.md` 配置表补 `AI_AGENT_MODEL` 一行；中英成对并重录配对。
 - 新增 Agent Note 记录「Provider 统一配置 + 子类选用 + 快照显式优先」的取舍，并回填到本 issue 的 `adr`。
 
 ## 实施步骤

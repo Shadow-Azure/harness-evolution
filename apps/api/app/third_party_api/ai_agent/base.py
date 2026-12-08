@@ -69,6 +69,15 @@ class AIAgentProvider(ABC):
         """Return the settings bound by the factory, when one was supplied."""
         return self._settings
 
+    def configured_model(self) -> str | None:
+        """Return the deployment-configured model selector, or ``None`` when unset.
+
+        The parent exposes one read surface over the same Settings parse so
+        subclasses decide whether they honor model selection; ``fake`` ignores
+        it to stay deterministic, and no settings keeps ``None``.
+        """
+        return None if self._settings is None else self._settings.ai_agent_model
+
     @abstractmethod
     async def analyze(self, request: AnalysisRequest) -> AnalysisResult:
         """Return structured analysis that validates against the caller's model."""

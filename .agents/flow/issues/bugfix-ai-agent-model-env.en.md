@@ -10,7 +10,7 @@ id: bugfix-82
 milestone: bugfix
 depends: []
 priority: P2
-status: ready
+status: done
 scope:
   - .agents/flow/issues/bugfix-ai-agent-model-env*
   - .agents/notes/**
@@ -18,12 +18,16 @@ scope:
   - apps/api/app/config.py
   - apps/api/app/third_party_api/ai_agent/**
   - apps/api/tests/**
+  - docs/ai-agent.md
+  - docs/ai-agent.en.md
+  - docs/ai-agent.i18n.yaml
   - docs/deployment.md
   - docs/deployment.en.md
   - docs/deployment.i18n.yaml
   - plans/fullstack-design/07-backend-implementation.md
   - scripts/doc-budgets.manifest.json
-adr: []
+adr:
+  - ../../notes/implemented/feature/2026-12-01-ai-agent-model-env-config.md
 github:
   number: 694
   url: https://github.com/Shadow-Azure/harness-evolution/issues/694
@@ -78,6 +82,7 @@ The requester wants an optional model configuration in `.env`: when an AI Agent 
 
 - Add `HE_AI_AGENT_MODEL` and its precedence to the configuration list in `plans/fullstack-design/07-backend-implementation.md` §5.5.1.
 - Add one sentence to the AI Agent configuration paragraph of `docs/deployment.md`: the model is optional, is written to `.env` by hand, and Deploy does not inject that variable; keep the bilingual pair.
+- Add an `AI_AGENT_MODEL` row to the `docs/ai-agent.md` configuration table; keep the bilingual pair and re-record it.
 - Add an Agent Note recording the "shared Provider configuration + subclass opt-in + explicit snapshot wins" trade-off, and backfill it into this issue's `adr`.
 
 ## Implementation steps

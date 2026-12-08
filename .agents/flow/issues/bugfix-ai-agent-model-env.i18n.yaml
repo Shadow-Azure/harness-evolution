@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-ai-agent-model-env.md
-bugfix-ai-agent-model-env.md: 7b71936b6a629285c47f13029f4f3871d9fb9dd4
-bugfix-ai-agent-model-env.en.md: 2f34872848edbbac408f2ccb3bcf57aa904799e2
+bugfix-ai-agent-model-env.md: 1ab85aae0f723dc90a2740f947295aba78d34c0a
+bugfix-ai-agent-model-env.en.md: 158dab335b866643fe50a3d878a689bc8b6f0e5e

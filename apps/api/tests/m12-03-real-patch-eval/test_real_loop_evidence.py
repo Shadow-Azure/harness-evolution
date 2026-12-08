@@ -363,7 +363,7 @@ async def _drive_accept_loop(
             assert round_.eval_external_id == candidate_run_id
 
         # The candidate tag really exists on the bare remote at this commit.
-        assert git(bare, "rev-parse", f"refs/tags/{candidate_ref}") == candidate_commit
+        assert git(bare, "rev-parse", f"refs/heads/{candidate_ref}") == candidate_commit
         pushed_config = git(
             bare,
             "show",
@@ -492,7 +492,7 @@ async def test_real_loop_accept_path_is_fully_traceable(
         evidence_out=os.environ.get("HE_M12_03_EVIDENCE_OUT"),
     )
 
-    assert evidence["candidateRef"] == f"evo/20261117-{RUN_ID}/candidate/r1"
+    assert evidence["candidateRef"] == f"evo-candidate/20261117-{RUN_ID}-r1"
     assert evidence["remoteRefs"]["runBranch"] == evidence["finalCommit"]
     assert evidence["remoteRefs"]["candidateTag"] is None
     assert evidence["evalResult"]["externalVerdict"] == "accept"
@@ -575,7 +575,7 @@ async def test_real_loop_reject_path_keeps_run_branch_untouched(
         assert round_ is not None
         candidate_ref = round_.candidate_ref
         assert candidate_ref
-        assert git(bare, "rev-parse", f"refs/tags/{candidate_ref}") == round_.candidate_commit
+        assert git(bare, "rev-parse", f"refs/heads/{candidate_ref}") == round_.candidate_commit
         assert "Harness-Run-Id: " + RUN_ID in round_.candidate_message
         # The snapshot patchMode drives the real factory dispatch on the
         # reject path too.
@@ -757,7 +757,7 @@ async def test_real_loop_agent_edit_commits_a_multi_file_candidate(
         assert pushed_config == {"maxRetries": 3}
         pushed_skill = git(bare, "show", f"{commit}:skills/deep-research/SKILL.md")
         assert "Retry budget: 3 attempts." in pushed_skill
-        assert git(bare, "rev-parse", f"refs/tags/{round_.candidate_ref}") == commit
+        assert git(bare, "rev-parse", f"refs/heads/{round_.candidate_ref}") == commit
         assert "skills/deep-research/SKILL.md" in (round_.candidate_message or "")
         assert agent.requests[0].allowed_paths == ("skills/deep-research/**",)
 

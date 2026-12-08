@@ -807,7 +807,7 @@ class AIAgentProvider(ABC):
 
 - **接口按能力而非厂商划分**：`analyze`（结构化分析）与 `edit_workspace`（受控工作区编辑）是两个稳定能力面；聚类审查、簇置信度、严重度都是 `analyze` 的不同任务键（`cluster.review` / `cluster.score` / `severity.score`），接口数量不随环节膨胀。主接口不含 `embed`：向量化是分组层（§5.5.2）的升级能力，以可选能力接口 `SupportsEmbedding` 扩展。
 - **归一化返回**：用量（model、tokens、cost_usd）、会话 id、latency、可重试标志是结果对象的固定字段；错误折叠为 `AgentProviderError(retryable, provider_id, detail)`。
-- **工厂与配置**：注册表 + `build_agent_provider(settings)`；选择键 `AI_AGENT_PROVIDER`（`AliasChoices` 兼收 `HE_AI_AGENT_PROVIDER`，校验器限定注册表内的值，未知值启动即红）。子配置段 `HE_AI_AGENT_*`（CLI 路径、CLI settings 显式路径、失败策略、超时、预算、`HE_AI_AGENT_NATIVE_SCHEMA` 可选快路径开关）。装配点在 `main.py`，与 `patch_source_factory` 同款姿势。
+- **工厂与配置**：注册表 + `build_agent_provider(settings)`；选择键 `AI_AGENT_PROVIDER`（`AliasChoices` 兼收 `HE_AI_AGENT_PROVIDER`，校验器限定注册表内的值，未知值启动即红）。子配置段 `HE_AI_AGENT_*`（CLI 路径、CLI settings 显式路径、失败策略、超时、预算、可选模型选择 `AI_AGENT_MODEL`——空白视为 unset，配置后 analyze/edit argv 显式 `--model`、新建 Skill 默认模型随配置，冻结快照显式模型仍优先、`HE_AI_AGENT_NATIVE_SCHEMA` 可选快路径开关）。装配点在 `main.py`，与 `patch_source_factory` 同款姿势。
 - **fake 先行**：确定性 `FakeAIAgentProvider` 注册 `"fake"`，全部单测与 CI 走 fake；真实 CLI 只在 e2e 冒烟触碰。子类进程管理复用 git workspace 的姿势：`create_subprocess_exec` + `start_new_session=True` + `wait_for`，SIGINT 优雅终止后 `killpg(SIGKILL)`，退出码 143 识别为「已取消」。
 - **能力协议（显式声明）**：子类以 `capabilities: ClassVar[frozenset[str]]`（`analyze` / `edit` / `skill`）声明能力面，`supports_skills` 声明优先，未声明的旧子类保留「按 `run_skill` 覆盖推导」的兼容路径——缺失能力可枚举而非静默降级。`ProviderHealth.auth`（`ok` / `missing` / `unknown`）是结构化鉴权状态：`unknown` 表示探测未到达可用部署（二进制缺失或探测失败），`ok`/`missing` 表示二进制可用并按凭据来源判定；preflight 输出能力行 `provider=… skills=yes/no auth=… bin=present/missing`（`bin` 即「探测到可用二进制」）。装配统一经 `from_settings()` 类方法钩子，后端在钩子里解析自己的配置命名空间。
 - **中立技能布局**：平台定义 `work/skills/<name>/` 中立布局，上游任务文本引用 `skills/<name>/SKILL.md`（不含斜杠命令语法）；`stage_skill(work, name, files)` 钩子由 provider 决定铺盘与调用形态，返回可选「原生前缀」拼在任务文本前——`ClaudeCodeProvider` 建 `.claude/skills/<name>` 链接并返回 `/{name} `，通用后端返回空串即可零适配接入（复用 `claude_cli` 传输）。服务层归因装配只做「校验冻结文件 → 调 `stage_skill` → 平台 writer 契约换写 → 写 case 输入」，不出现任何厂商路径或斜杠字面量；case-tools 模式从中立布局读取冻结 `SKILL.md`。重放语义不变：`{"claude", "...ClaudeBackend"} → "claude-code"` 别名与 `skill_model_identity` 相等校验保持原状，旧快照补跑用新任务文本视为执行语义演进。
@@ -865,7 +865,7 @@ push 是评测的前置条件，不再等 run 结束后统一 push。
 
 ```text
 run 分支：      evo/{YYYYMMDD}-{run_id}
-candidate ref： evo/{YYYYMMDD}-{run_id}/candidate/r{round_seq}
+candidate ref： evo-candidate/{YYYYMMDD}-{run_id}-r{round_seq}
 ```
 
 ```python
@@ -881,8 +881,8 @@ async def advance_one_round(self, job):
 
     ws = Workspace(run.workspace_path)
     await evolution_rounds.mark_patching(round.id, started_at=now())
-    candidate_ref = f'{run.branch_name}/candidate/r{round.seq}'
-    ws.create_candidate(run.branch_name, candidate_ref)   # 从已接纳基线拉临时本地分支，远端落 refs/tags
+    candidate_ref = f'evo-candidate/{run.branch_name.removeprefix("evo/")}-r{round.seq}'
+    ws.create_candidate(run.branch_name, candidate_ref)   # 从已接纳基线拉临时本地分支，远端落 refs/heads
 
     patch = await self.make_patch(run, round)             # 钩子：V1 占位 → 真实 LLM/规则
     ws.apply(patch)
@@ -1189,7 +1189,7 @@ Harness-Decision-Rule: external-verdict
 - **拒绝不改写**：rejected 轮次保留 candidate message（随后删除 candidate ref），拒绝理由进 `cluster_rejected` 事件 payload。
 - `Harness-Evaluated-Commit` 记录评测时的 candidate commit（amend 后 hash 会变，但代码内容相同）。
 - 每个 candidate 一次 commit；拒绝不产生合并提交，接纳只做 amend + fast-forward。
-- 分支命名：run 分支在 `refs/heads` 使用 `evo/{YYYYMMDD}-{run_id}`；candidate ref 保持 `evo/{YYYYMMDD}-{run_id}/candidate/r{n}` 的可见名并存入 `refs/tags`，因为 Git 不允许同名 branch 与更长 branch 前缀并存；本地临时分支使用哈希名。
+- 分支命名：run 分支在 `refs/heads` 使用 `evo/{YYYYMMDD}-{run_id}`；candidate ref 使用 `refs/heads` 下的真实分支 `evo-candidate/{YYYYMMDD}-{run_id}-r{n}`，顶级目录 `evo-candidate` 与 run 分支的 `evo` 不同名，避免 Git ref 前缀冲突；迁移前持久化的旧 `*/candidate/r{n}` ref 按 tag 语义解析与删除；新候选的本地分支与远端同名。
 - push 校验：run 分支匹配 `^evo/\d{8}-.+$`、不是 `main/master`、父提交链包含 `base_commit`、工作区干净、提交带 `Harness-Run-Id`。
 - 远端已有同名 candidate ref：`--force-with-lease` 只允许覆盖自己的旧值；run 分支不 force。
 - 崩溃恢复：按 `evolution_rounds.status` / `eval_external_id` / `next_poll_at` 恢复；`patching` 从重新生成 patch 开始（先清理本轮 workspace 脏改动），`pushing` 从 push 继续，`evaluating` 不重复提交评测，`deciding` 从 apply 继续。

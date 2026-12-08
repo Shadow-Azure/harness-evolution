@@ -399,7 +399,10 @@ class GitWorkspaceManager:
             stage="workspace",
             failure="run branch could not be selected",
         )
-        if not re.fullmatch(rf"{re.escape(run_branch)}/candidate/r[1-9]\d*", candidate_ref):
+        if not re.fullmatch(
+            rf"evo-candidate/{re.escape(run_branch.removeprefix('evo/'))}-r[1-9]\d*",
+            candidate_ref,
+        ):
             raise GitOperationError("candidate ref does not match the run", stage="workspace")
         run_id = expected_run_id or _required_trailer(message, "Harness-Run-Id")
         if not _has_trailer(message, "Harness-Run-Id", run_id):
@@ -591,13 +594,15 @@ class GitWorkspaceManager:
         if not self._push_enabled:
             return
         remote = await self._ensure_push_remote(candidate.workspace_path, candidate.push_url)
-        remote_commit = await self.remote_tag_commit(
+        remote_commit = await self.remote_candidate_commit(
             candidate.workspace_path,
             remote,
             candidate.ref,
         )
         if remote_commit == candidate.commit:
             return
+        legacy_tag = is_legacy_candidate_ref(candidate.ref)
+        full_ref = f"refs/tags/{candidate.ref}" if legacy_tag else f"refs/heads/{candidate.ref}"
         if expected_remote_commit is None:
             if remote_commit is not None and remote_commit != candidate.commit:
                 raise GitOperationError(
@@ -608,7 +613,7 @@ class GitWorkspaceManager:
                 "git",
                 "push",
                 remote,
-                f"{candidate.commit}:refs/tags/{candidate.ref}",
+                f"{candidate.commit}:{full_ref}",
             )
         else:
             if remote_commit != expected_remote_commit:
@@ -619,16 +624,16 @@ class GitWorkspaceManager:
             args = (
                 "git",
                 "push",
-                f"--force-with-lease=refs/tags/{candidate.ref}:{expected_remote_commit}",
+                f"--force-with-lease={full_ref}:{expected_remote_commit}",
                 remote,
-                f"{candidate.commit}:refs/tags/{candidate.ref}",
+                f"{candidate.commit}:{full_ref}",
             )
         try:
             await self._push_checked(candidate.workspace_path, args)
         except GitOperationError as exc:
             try:
                 reconciled = (
-                    await self.remote_tag_commit(
+                    await self.remote_candidate_commit(
                         candidate.workspace_path,
                         remote,
                         candidate.ref,
@@ -729,7 +734,7 @@ class GitWorkspaceManager:
                 base_commit=candidate.base_commit,
                 push_url=candidate.push_url,
             )
-            remote_commit = await self.remote_tag_commit(
+            remote_commit = await self.remote_candidate_commit(
                 candidate.workspace_path,
                 await self._ensure_push_remote(
                     candidate.workspace_path,
@@ -791,7 +796,7 @@ class GitWorkspaceManager:
 
         cleanup_errors: list[str] = []
         try:
-            await self._delete_remote_tag(
+            await self._delete_candidate_ref(
                 candidate.workspace_path,
                 candidate.ref,
                 push_url=candidate.push_url,
@@ -829,7 +834,7 @@ class GitWorkspaceManager:
         )
         cleanup_errors: list[str] = []
         try:
-            await self._delete_remote_tag(
+            await self._delete_candidate_ref(
                 candidate.workspace_path,
                 candidate.ref,
                 push_url=candidate.push_url,
@@ -871,29 +876,31 @@ class GitWorkspaceManager:
                 return commit
         return None
 
-    async def remote_tag_commit(
+    async def remote_candidate_commit(
         self,
         workspace_path: Path,
         remote: str,
         ref: str,
     ) -> str | None:
-        """Resolve one candidate tag without treating it as a branch."""
-        result = await self._git(
-            workspace_path,
-            ("git", "ls-remote", "--tags", remote, f"refs/tags/{ref}"),
-            stage="push",
-        )
-        if result.returncode != 0:
-            raise self._error_from_result(
-                result,
+        """Resolve one remote candidate ref without treating it as a run branch."""
+        if is_legacy_candidate_ref(ref):
+            result = await self._git(
+                workspace_path,
+                ("git", "ls-remote", "--tags", remote, f"refs/tags/{ref}"),
                 stage="push",
-                failure="remote candidate lookup failed",
             )
-        for line in result.stdout.splitlines():
-            commit, separator, found = line.partition("\t")
-            if separator and found == f"refs/tags/{ref}":
-                return commit
-        return None
+            if result.returncode != 0:
+                raise self._error_from_result(
+                    result,
+                    stage="push",
+                    failure="remote candidate lookup failed",
+                )
+            for line in result.stdout.splitlines():
+                commit, separator, found = line.partition("\t")
+                if separator and found == f"refs/tags/{ref}":
+                    return commit
+            return None
+        return await self.remote_ref_commit(workspace_path, remote, ref)
 
     async def validate_for_push(
         self,
@@ -1141,22 +1148,23 @@ class GitWorkspaceManager:
         except GitOperationError:
             return False
 
-    async def _delete_remote_tag(
+    async def _delete_candidate_ref(
         self,
         workspace_path: Path,
         ref: str,
         *,
         push_url: str | None = None,
     ) -> None:
-        """Delete a transient candidate tag, treating absence as success."""
+        """Delete a transient candidate ref, treating absence as success."""
         if not self._push_enabled:
             return
         remote = await self._ensure_push_remote(workspace_path, push_url)
-        if await self.remote_tag_commit(workspace_path, remote, ref) is None:
+        if await self.remote_candidate_commit(workspace_path, remote, ref) is None:
             return
+        full_ref = f"refs/tags/{ref}" if is_legacy_candidate_ref(ref) else f"refs/heads/{ref}"
         await self._push_checked(
             workspace_path,
-            ("git", "push", remote, f":refs/tags/{ref}"),
+            ("git", "push", remote, f":{full_ref}"),
         )
 
     async def _reuse_or_reject(
@@ -1695,7 +1703,9 @@ class GitWorkspaceManager:
         require_trailer: bool = False,
     ) -> None:
         """Validate one exact branch/commit snapshot through a shared push boundary."""
-        candidate_branch = re.fullmatch(r"harness-candidate/[0-9a-f]{16}", branch)
+        candidate_branch = re.fullmatch(r"harness-candidate/[0-9a-f]{16}", branch) or (
+            _CANDIDATE_BRANCH.fullmatch(branch)
+        )
         if not self._RUN_BRANCH.fullmatch(branch) and candidate_branch is None:
             raise GitOperationError("publication branch name is unsafe", stage="workspace")
         current_branch = await self._git_checked(
@@ -2130,7 +2140,29 @@ def _run_sub_dirs(run: EvolutionRunRecord) -> tuple[str, ...]:
     return values or (_normalize_sub_dir(run.sub_dir),)
 
 
+_CANDIDATE_BRANCH = re.compile(r"^evo-candidate/\d{8}-.+-r[1-9]\d*$")
+_LEGACY_CANDIDATE_TAG = re.compile(r"^.+/candidate/r[1-9]\d*$")
+
+
+def is_legacy_candidate_ref(candidate_ref: str) -> bool:
+    """Return whether a persisted candidate ref still uses the legacy tag form."""
+    return bool(_LEGACY_CANDIDATE_TAG.fullmatch(candidate_ref))
+
+
+def candidate_branch_ref(run_branch: str, seq: int) -> str:
+    """Map one run branch and round sequence to its candidate branch ref.
+
+    The top-level ``evo-candidate`` directory never equals the run branch's
+    ``evo``, so under ``refs/heads`` the two can never form a directory-prefix
+    conflict while the name still reads as the owning run.
+    """
+    return f"evo-candidate/{run_branch.removeprefix('evo/')}-r{seq}"
+
+
 def candidate_local_branch(candidate_ref: str) -> str:
-    """Map a remote candidate tag to a legal, non-conflicting local work branch."""
+    """Map a remote candidate ref to a legal, non-conflicting local work branch."""
+    if not is_legacy_candidate_ref(candidate_ref):
+        # Branch-form candidates are themselves legal branch names.
+        return candidate_ref
     digest = hashlib.sha256(candidate_ref.encode()).hexdigest()[:16]
     return f"harness-candidate/{digest}"

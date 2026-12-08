@@ -13491,6 +13491,45 @@
         "title": "WorkspaceBadCaseLabelConfiguration",
         "type": "object"
       },
+      "WorkspaceBadCaseLabelOption": {
+        "additionalProperties": false,
+        "description": "One distinct public catalog label with its carrying case count.",
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "count"
+        ],
+        "title": "WorkspaceBadCaseLabelOption",
+        "type": "object"
+      },
+      "WorkspaceBadCaseLabelOptions": {
+        "additionalProperties": false,
+        "description": "Every distinct public catalog label in lexicographic label order.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceBadCaseLabelOption"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "WorkspaceBadCaseLabelOptions",
+        "type": "object"
+      },
       "WorkspaceBadCaseLabelRequest": {
         "additionalProperties": false,
         "description": "Complete replacement set for one workspace's accepted public labels.",
@@ -18982,6 +19021,76 @@
           }
         ],
         "summary": "Replace Bad Case Labels",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/api/workspaces/{wid}/bad-case-labels/options": {
+      "get": {
+        "description": "Return every distinct public catalog label with its case count.",
+        "operationId": "list_bad_case_label_options_api_workspaces__wid__bad_case_labels_options_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wid",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "minLength": 1,
+              "title": "Wid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceBadCaseLabelOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication is required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Workspace does not exist"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "List Bad Case Label Options",
         "tags": [
           "workspaces"
         ]

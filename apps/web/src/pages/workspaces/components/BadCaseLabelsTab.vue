@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { ElMessage } from "element-plus/es/components/message/index";
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import ErrorState from "../../../components/ui/ErrorState.vue";
 import LoadingSkeleton from "../../../components/ui/LoadingSkeleton.vue";
 import {
   useReplaceWorkspaceBadCaseLabels,
+  useWorkspaceBadCaseLabelOptions,
   useWorkspaceBadCaseLabels,
 } from "../../../composables/useWorkspaces";
-
-const LABEL_MAX_LENGTH = 128;
 
 const props = defineProps<{
   workspaceId: string;
@@ -17,21 +16,44 @@ const props = defineProps<{
 }>();
 
 const labelsQuery = useWorkspaceBadCaseLabels(() => props.workspaceId);
+const optionsQuery = useWorkspaceBadCaseLabelOptions(
+  () => props.workspaceId,
+  () => props.canManage,
+);
 const mutation = useReplaceWorkspaceBadCaseLabels(() => props.workspaceId);
 
 const savedItems = computed<string[]>(() => labelsQuery.data.value?.items ?? []);
 const assignedCount = computed(
   () => labelsQuery.data.value?.assignedBadCaseCount ?? 0,
 );
+const catalogOptions = computed(() => optionsQuery.data.value?.items ?? []);
+const totalOptions = computed(() => catalogOptions.value.length);
 
 const draft = ref<string[]>([...savedItems.value]);
-const inputValue = ref("");
-const inputError = ref("");
+const menuOpen = ref(false);
+const searchQuery = ref("");
 const operationError = ref("");
+const pickerRoot = ref<HTMLElement | null>(null);
+const searchInput = ref<HTMLInputElement | null>(null);
 
-/** Identity comparison for label lists; order-sensitive because both sides sort. */
+/**
+ * Multiset comparison for label lists: the same labels with the same
+ * repetitions compare clean in any order, because the draft sorts with JS
+ * order while the server snapshot arrives in SQL collation order.
+ * @param left One label list.
+ * @param right The other label list.
+ * @returns Whether both lists hold the same labels with equal repetitions.
+ */
 function sameLabels(left: string[], right: string[]): boolean {
-  return left.join("\u0000") === right.join("\u0000");
+  if (left.length !== right.length) return false;
+  const counts = new Map<string, number>();
+  for (const label of left) counts.set(label, (counts.get(label) ?? 0) + 1);
+  for (const label of right) {
+    const remaining = (counts.get(label) ?? 0) - 1;
+    if (remaining < 0) return false;
+    counts.set(label, remaining);
+  }
+  return true;
 }
 
 // Switching workspace discards unsaved edits: adopt the new workspace's snapshot.
@@ -39,6 +61,7 @@ watch(
   () => props.workspaceId,
   () => {
     draft.value = [...savedItems.value];
+    closeMenu();
   },
 );
 
@@ -53,33 +76,109 @@ watch(savedItems, (items, previous) => {
 
 const isDirty = computed(() => !sameLabels(draft.value, savedItems.value));
 
+/** Live client-side filter: case-insensitive substring over the label text. */
+const filteredOptions = computed(() => {
+  const query = searchQuery.value.trim().toLowerCase();
+  if (!query) return catalogOptions.value;
+  return catalogOptions.value.filter((option) =>
+    option.label.toLowerCase().includes(query),
+  );
+});
+
 /**
- * Validate one label and return the public Chinese message, or empty when valid.
- * @param value Raw label text.
- * @param existing Already-accepted labels for duplicate detection.
- * @returns Error copy, or an empty string when the label may be added.
+ * Expand the option panel; the search input keeps its text and focus.
+ * @returns No value.
  */
-function validateLabel(value: string, existing: string[]): string {
-  const trimmed = value.trim();
-  if (!trimmed) return "label 不能为空。";
-  if (trimmed !== value) return "label 首尾不能有空白。";
-  if (trimmed.length > LABEL_MAX_LENGTH) {
-    return `label 最多 ${LABEL_MAX_LENGTH} 个字符。`;
-  }
-  if (existing.includes(trimmed)) return "该 label 已经添加。";
-  return "";
+function openMenu(): void {
+  if (menuOpen.value) return;
+  menuOpen.value = true;
 }
 
 /**
- * Add the current input as a label after validation, keeping lexical order.
+ * Collapse the option panel and reset the filter, matching the prototype.
  * @returns No value.
  */
-function addLabel(): void {
-  inputError.value = validateLabel(inputValue.value, draft.value);
-  if (inputError.value) return;
-  draft.value = [...draft.value, inputValue.value.trim()].sort();
-  inputValue.value = "";
+function closeMenu(): void {
+  if (!menuOpen.value && searchQuery.value === "") return;
+  menuOpen.value = false;
+  searchQuery.value = "";
 }
+
+/**
+ * Refocus the search input after a draft mutation re-renders the picker.
+ * @returns No value.
+ */
+function focusSearch(): void {
+  void nextTick(() => searchInput.value?.focus());
+}
+
+/**
+ * Write one checkbox flip into the pending draft, keeping lexical order.
+ * @param label Toggled catalog label.
+ * @param checked New checkbox state.
+ * @returns No value.
+ */
+function toggleOption(label: string, checked: boolean): void {
+  draft.value = checked
+    ? [...draft.value, label].sort()
+    : draft.value.filter((item) => item !== label);
+  focusSearch();
+}
+
+/**
+ * Add the union of currently visible (filtered) options to the draft.
+ * @returns No value.
+ */
+function selectAll(): void {
+  const visible = filteredOptions.value.map((option) => option.label);
+  draft.value = [...new Set([...draft.value, ...visible])].sort();
+  focusSearch();
+}
+
+/**
+ * Empty the whole draft; saving afterwards clears every rule explicitly.
+ * @returns No value.
+ */
+function clearAll(): void {
+  draft.value = [];
+  focusSearch();
+}
+
+/**
+ * Collapse the panel when a pointer press lands outside the picker.
+ * @param event Document-level pointer press.
+ * @returns No value.
+ */
+function onDocumentPointerDown(event: PointerEvent): void {
+  if (!menuOpen.value) return;
+  const root = pickerRoot.value;
+  if (root && event.target instanceof Node && root.contains(event.target)) return;
+  closeMenu();
+}
+
+/**
+ * Collapse the panel on Escape from anywhere inside the tab.
+ *
+ * Escape must not refocus the input: the focus handler would immediately
+ * reopen the panel, so focus stays where the user moved it.
+ * @param event Document-level key press.
+ * @returns No value.
+ */
+function onDocumentKeyDown(event: KeyboardEvent): void {
+  if (event.key !== "Escape") return;
+  if (!menuOpen.value) return;
+  closeMenu();
+}
+
+onMounted(() => {
+  document.addEventListener("pointerdown", onDocumentPointerDown, true);
+  document.addEventListener("keydown", onDocumentKeyDown);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("pointerdown", onDocumentPointerDown, true);
+  document.removeEventListener("keydown", onDocumentKeyDown);
+});
 
 /**
  * Remove one label from the pending draft.
@@ -206,32 +305,95 @@ function labelErrorMessage(error: unknown): string {
         v-if="canManage"
         class="add-row"
       >
-        <input
-          v-model="inputValue"
-          class="label-input"
-          type="text"
-          :maxlength="LABEL_MAX_LENGTH + 1"
-          placeholder="输入 label"
-          data-testid="bad-case-label-input"
-          @keyup.enter="addLabel"
+        <div
+          ref="pickerRoot"
+          class="label-picker"
         >
-        <button
-          class="btn"
-          type="button"
-          data-testid="add-bad-case-label"
-          @click="addLabel"
-        >
-          添加
-        </button>
+          <input
+            ref="searchInput"
+            v-model="searchQuery"
+            class="label-search"
+            type="search"
+            placeholder="搜索标签"
+            aria-label="搜索标签"
+            autocomplete="off"
+            data-testid="badcase-label-search"
+            :data-open="menuOpen"
+            @click="openMenu"
+            @focus="openMenu"
+          >
+          <div
+            v-if="menuOpen"
+            class="label-menu"
+            role="listbox"
+            aria-multiselectable="true"
+            data-testid="badcase-label-menu"
+          >
+            <div
+              class="label-options"
+              data-testid="badcase-label-options"
+            >
+              <label
+                v-for="option in filteredOptions"
+                :key="option.label"
+                class="label-opt"
+                :class="{ on: draft.includes(option.label) }"
+                :data-label="option.label"
+                data-testid="badcase-label-option"
+              >
+                <input
+                  type="checkbox"
+                  :checked="draft.includes(option.label)"
+                  :value="option.label"
+                  :aria-label="`选择标签 ${option.label}`"
+                  @change="toggleOption(option.label, ($event.target as HTMLInputElement).checked)"
+                >
+                <span class="label-name">{{ option.label }}</span>
+                <span class="label-count">公共 {{ option.count }} 条</span>
+              </label>
+              <div
+                v-show="filteredOptions.length === 0"
+                class="label-empty"
+                data-testid="badcase-label-empty"
+              >
+                <template v-if="optionsQuery.isPending.value">
+                  正在读取标签…
+                </template>
+                <template v-else-if="optionsQuery.isError.value">
+                  标签读取失败，请重试。
+                </template>
+                <template v-else>
+                  没有匹配的标签
+                </template>
+              </div>
+            </div>
+            <div
+              class="label-foot"
+              data-testid="badcase-label-footer"
+            >
+              <span>已选 {{ draft.length }} / {{ totalOptions }} · 标签来自公共 badcase 仓库</span>
+              <span class="label-actions">
+                <button
+                  type="button"
+                  class="btn-link"
+                  data-testid="badcase-label-select-all"
+                  @click="selectAll"
+                >
+                  全选
+                </button>
+                <button
+                  type="button"
+                  class="btn-link"
+                  data-testid="badcase-label-clear"
+                  @click="clearAll"
+                >
+                  清空
+                </button>
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
-      <p
-        v-if="inputError"
-        class="input-error"
-        role="alert"
-        data-testid="bad-case-label-input-error"
-      >
-        {{ inputError }}
-      </p>
 
       <div class="rule-row">
         <div>
@@ -361,9 +523,15 @@ function labelErrorMessage(error: unknown): string {
   margin-top: 10px;
 }
 
-.label-input {
+.label-picker {
+  position: relative;
   flex: 1;
   min-width: 0;
+}
+
+.label-search {
+  width: 100%;
+  min-height: 29px;
   padding: 5px 9px;
   border: 1px solid var(--border);
   border-radius: 7px;
@@ -373,15 +541,117 @@ function labelErrorMessage(error: unknown): string {
   font-size: 12px;
 }
 
-.label-input:focus {
+.label-search::placeholder {
+  color: var(--text-faint);
+}
+
+.label-search:focus {
   outline: none;
   border-color: var(--blue);
 }
 
-.input-error {
-  margin: 6px 0 0;
-  color: var(--red);
+.label-search[data-open="true"] {
+  border-color: var(--blue);
+}
+
+.label-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+  box-shadow: var(--shadow-popover);
+}
+
+.label-options {
+  display: grid;
+  gap: 3px;
+  margin-top: 2px;
+  overflow-y: auto;
+  max-height: 168px;
+}
+
+.label-opt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--bg-inset);
+  cursor: pointer;
+}
+
+.label-opt:hover {
+  border-color: var(--border);
+}
+
+.label-opt.on {
+  border-color: color-mix(in srgb, var(--blue) 32%, var(--border));
+  background: color-mix(in srgb, var(--blue) 6%, var(--bg-card));
+}
+
+.label-opt input {
+  accent-color: var(--blue);
+}
+
+.label-opt .label-name {
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.label-opt .label-count {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.label-empty {
+  padding: 10px 6px;
+  color: var(--text-faint);
   font-size: 10.5px;
+  text-align: center;
+}
+
+.label-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+  color: var(--text-faint);
+  font-size: 9.5px;
+}
+
+.label-foot .label-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.label-foot .btn-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.label-foot .btn-link:hover {
+  text-decoration: underline;
 }
 
 .rule-row {

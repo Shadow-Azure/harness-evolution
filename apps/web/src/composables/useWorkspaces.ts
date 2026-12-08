@@ -27,6 +27,7 @@ import {
   createWorkspaceCredential,
   listMemberCandidates,
   listWorkspaceBadCaseLabels,
+  listWorkspaceBadCaseLabelOptions,
   listWorkspaceCredentials,
   listWorkspaceMembers,
   listWorkspaces,
@@ -348,6 +349,30 @@ export function useWorkspaceBadCaseLabels(
       queryKeys.adminBadCaseLabels(toValue(workspaceId)),
     ),
     queryFn: () => listWorkspaceBadCaseLabels(toValue(workspaceId)),
+    enabled: computed(
+      () => toValue(enabled) && toValue(workspaceId).length > 0,
+    ),
+  });
+}
+
+/**
+ * Read every distinct public catalog label as Badcase 类型 picker options.
+ *
+ * The option source is a read-only warehouse fact; editors fetch it so the
+ * picker can list labels with their public case counts.
+ * @param workspaceId Workspace route identifier.
+ * @param enabled Whether the options query should run.
+ * @returns Label options query state.
+ */
+export function useWorkspaceBadCaseLabelOptions(
+  workspaceId: MaybeRefOrGetter<string>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  return useQuery({
+    queryKey: computed(() =>
+      queryKeys.adminBadCaseLabelOptions(toValue(workspaceId)),
+    ),
+    queryFn: () => listWorkspaceBadCaseLabelOptions(toValue(workspaceId)),
     enabled: computed(
       () => toValue(enabled) && toValue(workspaceId).length > 0,
     ),

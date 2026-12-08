@@ -177,7 +177,7 @@ async def test_prepare_candidate_and_accept_share_the_per_run_fork(
     candidate = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
         patch=Patch(
             file="skills/deep-research/SKILL.md",
             lines=("# Deep Research v2\n",),
@@ -189,7 +189,7 @@ async def test_prepare_candidate_and_accept_share_the_per_run_fork(
     await manager.push_candidate(candidate, expected_remote_commit=None)
 
     assert candidate.push_url == str(fork)
-    assert _git(fork, "rev-parse", f"refs/tags/{candidate.ref}") == candidate.commit
+    assert _git(fork, "rev-parse", f"refs/heads/{candidate.ref}") == candidate.commit
 
     accepted = await manager.accept_candidate(
         candidate,
