@@ -410,7 +410,7 @@ pnpm --filter web build                            # 前端构建产物由 FastA
 | 数据库 | MySQL 5.7+ 主库；SQLite 仅测试/本地开发 | 读写分离/分库暂无需求 |
 | 任务 | `job_runs` 表 + 进程内串行 worker | 多实例时 worker 独立部署（同一 `job_runs` 表，`SELECT … FOR UPDATE SKIP LOCKED` 抢占） |
 | SSE | 内存事件总线（单实例） | 多实例时换 Redis pub/sub（EventBus 已是接口） |
-| 进化产物 | 远端 `evo/{YYYYMMDD}-{run_id}` 分支 + 每轮临时 `.../candidate/r{n}` ref | 接纳后 fast-forward run 分支；拒绝删除 candidate；后续开 PR / 打 tag |
+| 进化产物 | 远端 `evo/{YYYYMMDD}-{run_id}` 分支 + 每轮临时分支 `evo-candidate/{YYYYMMDD}-{run_id}-r{n}` | 接纳后 fast-forward run 分支并删候选分支；拒绝只删候选分支；后续开 PR / 打 tag |
 | 静态资源 | FastAPI `StaticFiles` | 换 nginx / CDN 无需改前端 |
 | CORS | 配置的正式域名 | 同源托管后可关闭 |
 | Git 出网 | 可选本机 Xray/VLESS 代理，只作用于 git 子进程；健康熔断后直连 | 目标仓库固定后可评估代码镜像，API 侧不变 |

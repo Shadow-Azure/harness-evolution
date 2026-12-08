@@ -315,14 +315,14 @@ async def test_push_url_routes_all_remote_mutations_to_the_fork(tmp_path: Path) 
     candidate = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
         patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("candidate",)),
         message=f"candidate\n\nHarness-Run-Id: {run.id}",
     )
     await manager.push_candidate(candidate, expected_remote_commit=None)
-    assert _git(fork, "rev-parse", f"refs/tags/{candidate.ref}") == candidate.commit
+    assert _git(fork, "rev-parse", f"refs/heads/{candidate.ref}") == candidate.commit
     remote_tag = subprocess.run(
-        ("git", "ls-remote", "--tags", str(bare), f"refs/tags/{candidate.ref}"),
+        ("git", "ls-remote", "--tags", str(bare), f"refs/heads/{candidate.ref}"),
         check=True,
         capture_output=True,
         text=True,
@@ -341,7 +341,7 @@ async def test_push_url_routes_all_remote_mutations_to_the_fork(tmp_path: Path) 
     )
     assert _git(fork, "rev-parse", prepared.branch) == accepted.commit
     fork_tag = subprocess.run(
-        ("git", "ls-remote", "--tags", str(fork), f"refs/tags/{candidate.ref}"),
+        ("git", "ls-remote", "--tags", str(fork), f"refs/heads/{candidate.ref}"),
         check=True,
         capture_output=True,
         text=True,
