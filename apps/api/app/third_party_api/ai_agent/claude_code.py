@@ -240,6 +240,15 @@ class ClaudeCodeProvider(AIAgentProvider):
         return f"/{name} "
 
     def default_skill_model(self) -> str | None:
+        """Return the configured selector first, then the shared settings model.
+
+        New Skill tasks freeze this value into their snapshot, so the
+        deployment selector wins while one is set; frozen snapshots with an
+        explicit model keep precedence through ``SkillRunRequest.model``.
+        """
+        configured = self.configured_model()
+        if configured is not None:
+            return configured
         return claude_skill.default_model(self._settings_file())
 
     def skill_preflight_error(self) -> str | None:
@@ -762,6 +771,11 @@ class ClaudeCodeProvider(AIAgentProvider):
         ]
         if profile.max_turns is not None:
             argv.extend(("--max-turns", str(profile.max_turns)))
+        configured = self.configured_model()
+        if configured is not None:
+            # ``AI_AGENT_MODEL`` pins the model explicitly; without it the CLI
+            # keeps the shared settings file's model or its own default.
+            argv.extend(("--model", configured))
         if settings_file.is_file():
             argv.extend(("--settings", str(settings_file)))
         return tuple(argv)

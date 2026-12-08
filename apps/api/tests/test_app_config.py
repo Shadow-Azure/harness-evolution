@@ -183,6 +183,62 @@ def test_ai_agent_analyze_timeout_rejects_invalid_values(
         )
 
 
+def _clear_ai_agent_model_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep ambient model-selector overrides out of the deterministic cases."""
+    for name in ("AI_AGENT_MODEL", "HE_AI_AGENT_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_ai_agent_model_defaults_to_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unconfigured selector leaves every provider default untouched."""
+    _clear_ai_agent_model_environment(monkeypatch)
+
+    settings = Settings(  # type: ignore[call-arg]
+        db_dialect=DatabaseDialect.SQLITE,
+        _env_file=None,
+    )
+
+    assert settings.ai_agent_model is None
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("AI_AGENT_MODEL", "MiniMax-M3.1-Flash[1m]"),
+        ("HE_AI_AGENT_MODEL", "claude-sonnet-4"),
+    ],
+)
+def test_ai_agent_model_reads_bare_and_he_prefixed_names(
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    value: str,
+) -> None:
+    """The bare name and the HE_ alias both configure the selector, trimmed."""
+    _clear_ai_agent_model_environment(monkeypatch)
+    monkeypatch.setenv(name, f"  {value}  ")
+
+    settings = Settings(  # type: ignore[call-arg]
+        db_dialect=DatabaseDialect.SQLITE,
+        _env_file=None,
+    )
+
+    assert settings.ai_agent_model == value
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_blank_ai_agent_model_is_unset(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    """A blank selector stays unset so no empty ``--model`` reaches the CLI."""
+    _clear_ai_agent_model_environment(monkeypatch)
+    monkeypatch.setenv("AI_AGENT_MODEL", value)
+
+    settings = Settings(  # type: ignore[call-arg]
+        db_dialect=DatabaseDialect.SQLITE,
+        _env_file=None,
+    )
+
+    assert settings.ai_agent_model is None
+
+
 async def test_app_config_is_public_and_returns_settings_values() -> None:
     """The endpoint is readable without a token and mirrors the settings."""
     app = create_app(
