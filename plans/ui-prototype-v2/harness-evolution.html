@@ -1431,8 +1431,24 @@
   .v2-page .badcase-label-chips .chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--border)); border-radius: 999px; background: color-mix(in srgb, var(--blue) 7%, var(--bg-card)); color: var(--blue); font-size: 11px; }
   .v2-page .badcase-label-chips .chip-remove { margin-left: 0; padding: 0 2px; border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; font-size: 13px; line-height: 1; }
   .v2-page .badcase-labels-tab .add-row { display: flex; gap: 8px; margin-top: 10px; }
-  .v2-page .badcase-labels-tab .label-input { flex: 1; min-width: 0; padding: 5px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-card); color: var(--text); font: inherit; font-size: 12px; }
-  .v2-page .badcase-labels-tab .label-input:focus { outline: none; border-color: var(--blue); }
+  .v2-page .badcase-labels-tab .label-picker { position: relative; flex: 1; min-width: 0; }
+  .v2-page .badcase-labels-tab .label-trigger { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 29px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-card); color: var(--text-dim); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
+  .v2-page .badcase-labels-tab .label-trigger:hover, .v2-page .badcase-labels-tab .label-trigger[aria-expanded="true"] { border-color: var(--blue); }
+  .v2-page .badcase-labels-tab .label-trigger .caret { margin-left: auto; color: var(--text-faint); font-size: 10px; }
+  .v2-page .badcase-labels-tab .label-menu { position: absolute; top: calc(100% + 5px); left: 0; right: 0; z-index: 30; padding: 5px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); box-shadow: 0 10px 28px rgba(20,30,50,.16); }
+  .v2-page .badcase-labels-tab .label-menu .search { width: 100%; height: 26px; padding: 0 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-inset); color: var(--text); font: inherit; font-size: 11px; }
+  .v2-page .badcase-labels-tab .label-options { display: grid; gap: 3px; max-height: 168px; margin-top: 4px; overflow-y: auto; }
+  .v2-page .badcase-labels-tab .label-opt { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 6px; border: 1px solid transparent; border-radius: 6px; background: var(--bg-inset); cursor: pointer; }
+  .v2-page .badcase-labels-tab .label-opt:hover { border-color: var(--border); }
+  .v2-page .badcase-labels-tab .label-opt.on { border-color: color-mix(in srgb, var(--blue) 32%, var(--border)); background: color-mix(in srgb, var(--blue) 6%, var(--bg-card)); }
+  .v2-page .badcase-labels-tab .label-opt input { accent-color: var(--blue); }
+  .v2-page .badcase-labels-tab .label-opt .label-name { overflow: hidden; color: var(--text); font-family: var(--mono); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+  .v2-page .badcase-labels-tab .label-opt .label-count { margin-left: auto; color: var(--text-faint); font-size: 9.5px; white-space: nowrap; }
+  .v2-page .badcase-labels-tab .label-empty { padding: 10px 6px; color: var(--text-faint); font-size: 10.5px; text-align: center; }
+  .v2-page .badcase-labels-tab .label-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; padding-top: 5px; border-top: 1px solid var(--border); color: var(--text-faint); font-size: 9.5px; }
+  .v2-page .badcase-labels-tab .label-foot .label-actions { display: flex; gap: 6px; }
+  .v2-page .badcase-labels-tab .label-foot .btn-link { border: 0; padding: 0; background: none; color: var(--blue); font: inherit; font-size: 10px; cursor: pointer; }
+  .v2-page .badcase-labels-tab .label-foot .btn-link:hover { text-decoration: underline; }
   .v2-page .badcase-labels-tab .input-error { margin: 6px 0 0; color: var(--red); font-size: 10.5px; }
   .v2-page .badcase-labels-tab .rule-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
   .v2-page .badcase-labels-tab .rule-title { margin: 0; color: var(--text-faint); font-size: 10px; font-weight: 650; }
@@ -8905,6 +8921,17 @@ function v2AdminIngest() {
       <pre class="codebox">${v2Esc(`curl -X POST '${V2_ORIGIN}${endpoint}' \\\n  -H 'Authorization: Bearer ${token}' \\\n  -H 'Content-Type: application/json' \\\n  -d '${body.replace(/\n/g, ' ')}'`)}</pre>
     </div>`;
 }
+/* 公共 badcase 仓库已有 label（生产由 GET /api/workspaces/{wid}/bad-case-labels/options 返回）。 */
+const V2_CATALOG_LABELS = [
+  { label: 'api-regression', count: 41 },
+  { label: 'code-review', count: 96 },
+  { label: 'data-exposure', count: 18 },
+  { label: 'flaky-test', count: 35 },
+  { label: 'hallucination', count: 57 },
+  { label: 'prompt-injection', count: 23 },
+  { label: 'swe-bench', count: 317 },
+  { label: 'tool-use', count: 64 },
+];
 function v2LabelState() {
   if (!V2.admin.labels.has(V2.wsId)) {
     const seeded = V2.wsId === 'ws-harness';
@@ -8912,20 +8939,28 @@ function v2LabelState() {
       items: seeded ? ['code-review', 'tool-use'] : [],
       draft: seeded ? ['code-review', 'tool-use'] : [],
       assigned: seeded ? 142 : 0,
-      input: '',
+      menuOpen: false,
+      query: '',
       error: '',
       saving: false,
     });
   }
   return V2.admin.labels.get(V2.wsId);
 }
-function v2ValidateLabel(value, existing) {
-  const trimmed = value.trim();
-  if (!trimmed) return 'label 不能为空。';
-  if (trimmed !== value) return 'label 首尾不能有空白。';
-  if (trimmed.length > 128) return 'label 最多 128 个字符。';
-  if (existing.includes(trimmed)) return '该 label 已经添加。';
-  return '';
+function v2LabelPicker(state) {
+  const query = (state.query || '').trim().toLowerCase();
+  const options = V2_CATALOG_LABELS.filter(option => !query || option.label.toLowerCase().includes(query));
+  const trigger = state.draft.length ? `已选 ${state.draft.length} / ${V2_CATALOG_LABELS.length} 个标签` : '从公共 badcase 标签中选择';
+  return `<div class="add-row"><div class="label-picker">
+    <button type="button" class="label-trigger" data-v2-label-menu aria-expanded="${state.menuOpen}" aria-haspopup="listbox"><span>${trigger}</span><span class="caret" aria-hidden="true">⌄</span></button>
+    ${state.menuOpen ? `<div class="label-menu" role="listbox" aria-multiselectable="true">
+      <input class="search" type="search" placeholder="搜索标签" value="${v2Esc(state.query)}" data-v2-label-search aria-label="搜索标签">
+      <div class="label-options">
+        ${options.map(option => `<label class="label-opt ${state.draft.includes(option.label) ? 'on' : ''}" data-v2-label-option="${v2Esc(option.label)}"><input type="checkbox" ${state.draft.includes(option.label) ? 'checked' : ''} value="${v2Esc(option.label)}" data-v2-label-check aria-label="选择标签 ${v2Esc(option.label)}"><span class="label-name">${v2Esc(option.label)}</span><span class="label-count">公共 ${option.count} 条</span></label>`).join('') || '<div class="label-empty">没有匹配的标签</div>'}
+      </div>
+      <div class="label-foot"><span>标签来自公共 badcase 仓库</span><span class="label-actions"><button type="button" class="btn-link" data-v2-label-all>全选</button><button type="button" class="btn-link" data-v2-label-none>清空</button></span></div>
+    </div>` : ''}
+  </div></div>`;
 }
 function v2AdminBadCaseLabels() {
   const state = v2LabelState();
@@ -8941,7 +8976,7 @@ function v2AdminBadCaseLabels() {
   <div class="ingest-card">
     <h3>已配置 label <span class="label-count-badge">${state.items.length} 个</span></h3>
     ${empty}
-    ${canManage ? `<div class="add-row"><input class="label-input" id="v2LabelInput" type="text" maxlength="129" placeholder="输入 label" value="${v2Esc(state.input)}" onkeydown="if(event.key==='Enter'){event.preventDefault();document.querySelector('[data-v2-label-add]').click();}"><button class="btn" type="button" data-v2-label-add>添加</button></div>` : ''}
+    ${canManage ? v2LabelPicker(state) : ''}
     ${state.error ? `<p class="input-error">${v2Esc(state.error)}</p>` : ''}
     <div class="rule-row">
       <div><p class="rule-title">当前划分</p><p class="rule-count">已关联 ${state.assigned} 条</p></div>
@@ -9205,7 +9240,7 @@ function v2SetMemberRole(uid, role) {
 
 /* ── 事件 ── */
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-v2-login-user],[data-v2-switch-ws],[data-v2-manage-ws],[data-v2-preview-login],[data-v2-admin-entry],[data-v2-logout],[data-v2-ov-range],[data-v2-ov-grain],[data-v2-ov-clear],[data-v2-ov-remove],[data-v2-ov-page],[data-v2-ov-reset],[data-v2-ov-tab],[data-v2-tg-add],[data-v2-tg-enable],[data-v2-tg-edit],[data-v2-tg-remove],[data-v2-tg-rules],[data-v2-tg-metric],[data-v2-tg-clear],[data-v2-tg-page],[data-v2-tg-side-page],[data-v2-tg-reset],[data-v2-tg-save],[data-v2-tg-member-add],[data-v2-tg-member-remove],[data-v2-td-limit],[data-v2-td-config],[data-v2-overview-ingest],[data-v2-overview-evo],[data-v2-copy-endpoint],[data-v2-admin-tab],[data-v2-open-ws],[data-v2-members-ws],[data-v2-quota-ws],[data-v2-create-ws],[data-v2-add-member],[data-v2-self-admin],[data-v2-remove-member],[data-v2-copy],[data-v2-rotate-token],[data-v2-close],[data-v2-save-ws],[data-v2-save-member],[data-v2-label-add],[data-v2-label-remove],[data-v2-label-save]');
+  const el = e.target.closest('[data-v2-login-user],[data-v2-switch-ws],[data-v2-manage-ws],[data-v2-preview-login],[data-v2-admin-entry],[data-v2-logout],[data-v2-ov-range],[data-v2-ov-grain],[data-v2-ov-clear],[data-v2-ov-remove],[data-v2-ov-page],[data-v2-ov-reset],[data-v2-ov-tab],[data-v2-tg-add],[data-v2-tg-enable],[data-v2-tg-edit],[data-v2-tg-remove],[data-v2-tg-rules],[data-v2-tg-metric],[data-v2-tg-clear],[data-v2-tg-page],[data-v2-tg-side-page],[data-v2-tg-reset],[data-v2-tg-save],[data-v2-tg-member-add],[data-v2-tg-member-remove],[data-v2-td-limit],[data-v2-td-config],[data-v2-overview-ingest],[data-v2-overview-evo],[data-v2-copy-endpoint],[data-v2-admin-tab],[data-v2-open-ws],[data-v2-members-ws],[data-v2-quota-ws],[data-v2-create-ws],[data-v2-add-member],[data-v2-self-admin],[data-v2-remove-member],[data-v2-copy],[data-v2-rotate-token],[data-v2-close],[data-v2-save-ws],[data-v2-save-member],[data-v2-label-menu],[data-v2-label-all],[data-v2-label-none],[data-v2-label-remove],[data-v2-label-save]');
   if (!el) return;
   const ds = el.dataset;
   if (ds.v2LoginUser) { V2.loginChoice = ds.v2LoginUser; v2RenderLogin(); return; }
@@ -9268,7 +9303,8 @@ document.addEventListener('click', e => {
     if (V2.admin.tab === 'bad-case-labels' && leaving !== 'bad-case-labels') {
       const state = v2LabelState();
       state.draft = [...state.items];
-      state.input = '';
+      state.menuOpen = false;
+      state.query = '';
       state.error = '';
     }
     v2WriteUrl(sp => {
@@ -9279,15 +9315,27 @@ document.addEventListener('click', e => {
     document.querySelector(`[data-v2-admin-tab="${ds.v2AdminTab}"]`)?.focus();
     return;
   }
-  if (ds.v2LabelAdd !== undefined) {
+  if (ds.v2LabelMenu !== undefined) {
     const state = v2LabelState();
-    state.error = v2ValidateLabel(state.input, state.draft);
-    if (!state.error) {
-      state.draft = [...state.draft, state.input.trim()].sort();
-      state.input = '';
-    }
+    state.menuOpen = !state.menuOpen;
+    state.query = '';
+    state.error = '';
     v2RenderAdmin();
-    document.getElementById('v2LabelInput')?.focus();
+    if (state.menuOpen) requestAnimationFrame(() => document.querySelector('[data-v2-label-search]')?.focus());
+    return;
+  }
+  if (ds.v2LabelAll !== undefined) {
+    const state = v2LabelState();
+    state.draft = V2_CATALOG_LABELS.map(option => option.label);
+    state.error = '';
+    v2RenderAdmin();
+    return;
+  }
+  if (ds.v2LabelNone !== undefined) {
+    const state = v2LabelState();
+    state.draft = [];
+    state.error = '';
+    v2RenderAdmin();
     return;
   }
   if (ds.v2LabelRemove) {
@@ -9369,11 +9417,26 @@ document.addEventListener('change', e => {
   if (e.target.matches('[data-v2-tg-list-status]')) { V2.targetOv.listStatus = e.target.value; V2.targetOv.page = 1; v2RenderOverview(); return; }
   if (e.target.matches('[data-v2-tg-list-from]')) { V2.targetOv.listFrom = e.target.value; V2.targetOv.page = 1; v2RenderOverview(); return; }
   if (e.target.matches('[data-v2-tg-list-to]')) { V2.targetOv.listTo = e.target.value; V2.targetOv.page = 1; v2RenderOverview(); return; }
+  if (e.target.matches('[data-v2-label-check]')) {
+    const state = v2LabelState();
+    const label = e.target.value;
+    state.draft = e.target.checked ? [...state.draft, label].sort() : state.draft.filter(item => item !== label);
+    state.error = '';
+    v2RenderAdmin();
+    return;
+  }
   if (e.target.id === 'v2RoleSwitch') { v2LoginAs(e.target.value, { keepPage: true }); return; }
   if (e.target.matches('[data-v2-role]')) { v2SetMemberRole(e.target.dataset.v2Role, e.target.value); return; }
 });
 document.addEventListener('input', e => {
-  if (e.target.id === 'v2LabelInput') v2LabelState().input = e.target.value;
+  if (e.target.matches('[data-v2-label-search]')) {
+    const state = v2LabelState();
+    state.query = e.target.value;
+    const query = state.query.trim().toLowerCase();
+    document.querySelectorAll('[data-v2-label-option]').forEach(element => {
+      element.style.display = !query || element.dataset.v2LabelOption.toLowerCase().includes(query) ? '' : 'none';
+    });
+  }
   // 成员行：对象名称变化时，子目录仍为自动值就跟着补 skills/<name> 或 agents/<Name>。
   if (e.target.classList.contains('tgm-name')) {
     const sub = e.target.closest('[data-v2-tg-member]')?.querySelector('.tgm-subdir');
@@ -9390,6 +9453,8 @@ document.addEventListener('click', e => {
   const bg = e.target.closest('[data-v2-close-bg]');
   if (bg && e.target === bg) v2CloseModal();
   if (!e.target.closest('details.tn-ws, details.tn-user, details.tn-sync')) v2CloseMenus();
+  const labels = V2.admin.labels.get(V2.wsId);
+  if (labels?.menuOpen && !e.target.closest('.label-picker')) { labels.menuOpen = false; labels.query = ''; v2RenderAdmin(); }
 });
 
 document.addEventListener('toggle', e => {

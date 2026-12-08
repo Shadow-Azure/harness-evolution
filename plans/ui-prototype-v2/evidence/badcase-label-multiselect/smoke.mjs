@@ -1,0 +1,81 @@
+// Smoke: exercise the label multi-select interactions in the modified prototype.
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { createBrowserPage } from "../../../../tests/support/runtime.mjs";
+
+const target = process.argv[2];
+const url = pathToFileURL(path.resolve(target)).href + "?u=admin&page=admin&tab=bad-case-labels";
+const page = await createBrowserPage();
+
+async function evaluate(session, expression) {
+  const result = await session.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+  if (result.exceptionDetails) {
+    throw new Error(`${result.exceptionDetails.text} ${result.exceptionDetails.exception?.description ?? ""}`);
+  }
+  return result.result.value;
+}
+async function waitUntil(session, expression, label) {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    if (await evaluate(session, expression)) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`timed out: ${label}`);
+}
+
+try {
+  await page.session.send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 900, deviceScaleFactor: 1, mobile: false });
+  await page.session.send("Page.navigate", { url });
+  await waitUntil(page.session, `!!document.querySelector('.badcase-labels-tab .label-trigger')`, "tab");
+  // open menu
+  await evaluate(page.session, `document.querySelector('[data-v2-label-menu]').click()`);
+  await waitUntil(page.session, `!!document.querySelector('.label-menu')`, "menu");
+  // check api-regression
+  await evaluate(page.session, `document.querySelector('[data-v2-label-check][value="api-regression"]').click()`);
+  await waitUntil(page.session, `document.querySelectorAll('.badcase-label-chips .chip').length === 3`, "chip added");
+  // search filters options in place
+  await evaluate(page.session, `(() => {
+    const input = document.querySelector('[data-v2-label-search]');
+    input.value = 'swe';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  const visible = await evaluate(
+    page.session,
+    `[...document.querySelectorAll('[data-v2-label-option]')].filter(el => el.style.display !== 'none').length`,
+  );
+  console.log(`visible options after search 'swe': ${visible}`);
+  // clear search
+  await evaluate(page.session, `(() => {
+    const input = document.querySelector('[data-v2-label-search]');
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  // select all
+  await evaluate(page.session, `document.querySelector('[data-v2-label-all]').click()`);
+  await waitUntil(page.session, `document.querySelectorAll('.badcase-label-chips .chip').length === 8`, "select all");
+  // clear all
+  await evaluate(page.session, `document.querySelector('[data-v2-label-none]').click()`);
+  await waitUntil(page.session, `!!document.querySelector('.empty-chips')`, "empty chips");
+  // outside click closes menu
+  const closedAfterOutside = await evaluate(page.session, `
+    document.querySelector('.admin-head h2').click();
+    !document.querySelector('.label-menu');
+  `);
+  console.log(`menu closed on outside click: ${closedAfterOutside}`);
+  // restore draft via re-enter tab, pick 2, save
+  await evaluate(page.session, `document.querySelector('[data-v2-admin-tab="bad-case-labels"]').click()`);
+  await waitUntil(page.session, `!!document.querySelector('.badcase-labels-tab .label-trigger')`, "tab again");
+  await evaluate(page.session, `document.querySelector('[data-v2-label-menu]').click()`);
+  await evaluate(page.session, `document.querySelector('[data-v2-label-check][value="swe-bench"]').click()`);
+  await evaluate(page.session, `document.querySelector('[data-v2-label-check][value="code-review"]').click()`);
+  await waitUntil(page.session, `!document.querySelector('[data-v2-label-save]').disabled`, "save enabled");
+  await evaluate(page.session, `document.querySelector('[data-v2-label-save]').click()`);
+  await waitUntil(page.session, `document.body.innerText.includes('Badcase 类型已保存')`, "toast");
+  const finalChips = await evaluate(page.session, `document.querySelectorAll('.badcase-label-chips .chip').length`);
+  const finalTrigger = await evaluate(page.session, `document.querySelector('.label-trigger span').textContent`);
+  console.log(`after save chips=${finalChips} trigger="${finalTrigger}"`);
+  console.log("SMOKE OK");
+} finally {
+  await page.close();
+}
