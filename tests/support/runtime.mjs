@@ -102,6 +102,19 @@ export async function stop(child) {
   child.stdout?.destroy();
   child.stderr?.destroy();
   if (child.exitCode !== null) return;
+  if (process.platform === "win32") {
+    // Windows has no process-group signals: killing a wrapper (pnpm.cmd,
+    // run-api.mjs) would orphan its grandchildren, which then keep holding
+    // ports or sqlite files after cleanup. Terminate the whole tree instead.
+    await new Promise((resolve) => {
+      const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+        stdio: "ignore",
+      });
+      killer.once("exit", resolve);
+      killer.once("error", resolve);
+    });
+    if (child.exitCode !== null) return;
+  }
   const signal = (command) => {
     if (process.platform === "win32") {
       child.kill(command);

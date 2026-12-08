@@ -28,7 +28,9 @@ const runId = "run-attribution-partial-smoke";
 const successCaseId = "bc-attribution-partial-success";
 const failedCaseId = "bc-attribution-partial-failure";
 const sessionId = "96000000-0000-4000-8000-000000000001";
-const failedMember = "codespec-subagent-driven-development";
+const failedMemberIds = ["member-code-generator", "member-codespec"];
+const failedCaseObject = "codespec-subagent-driven-development";
+const successCaseObject = "code-generator";
 const jobId = "job-attribution-partial-smoke";
 const timeoutDetail = "TimeoutError: attribution timed out after 1200 seconds";
 
@@ -43,7 +45,9 @@ let webLogs = "";
 async function cleanup() {
   await stop(web);
   await stop(api);
-  if (dataDir) await rm(dataDir, { recursive: true, force: true });
+  if (dataDir) {
+    await rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
   if (screenshotDir && process.env.HE_KEEP_E2E_ARTIFACTS !== "1") {
     await rm(screenshotDir, { recursive: true, force: true });
   }
@@ -190,7 +194,7 @@ before(async () => {
     HE_PHASE: "demo",
     PYTHONPATH: apiDir,
   };
-  const setup = spawn(pnpm, ["fixtures:seed"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+  const setup = spawn(pnpm, ["fixtures:seed"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
   let setupOutput = "";
   capture(setup, (chunk) => { setupOutput += chunk; });
   const setupExit = await new Promise((resolve) => setup.once("exit", resolve));
@@ -219,6 +223,8 @@ before(async () => {
     env: { ...process.env, HE_API_PROXY_URL: `http://127.0.0.1:${apiPort}` },
     detached: process.platform !== "win32",
     stdio: ["ignore", "pipe", "pipe"],
+    // Windows: Node refuses to spawn .cmd shims without a shell (EINVAL).
+    shell: process.platform === "win32",
   });
   capture(web, (chunk) => { webLogs += chunk; });
   await waitFor(baseUrl, web, () => webLogs);
@@ -289,14 +295,18 @@ test("issue #828: partial attribution failure is visible and never blocks the ru
           text: row.innerText,
           groupText: group?.innerText ?? "",
           badge: row.querySelector("[data-testid='attribution-failure-badge']")?.innerText ?? "",
-          memberChips: row.querySelectorAll(".member-chip").length,
+          memberChips: Array.from(row.querySelectorAll(".member-chip")).map((chip) => chip.innerText.trim()),
         } : null;
       })()`,
     );
     assert.ok(failureRow, "the failed case must have its own 归因失败 row");
-    assert.equal(failureRow.memberChips, 1, "failure row must not duplicate the member chip");
+    assert.deepEqual(
+      failureRow.memberChips,
+      failedMemberIds,
+      "joint failure row must name the full frozen member set",
+    );
     includes(failureRow.groupText, failedCaseId, "failure row case id");
-    includes(failureRow.text, failedMember, "failure row member");
+    includes(failureRow.groupText, failedCaseObject, "failure row declared case object");
     includes(failureRow.text, "归因失败", "failure row badge label");
     includes(failureRow.text, "归因执行超时（上限 1200 秒）", "failure row reason");
     includes(failureRow.text, "不进入聚类", "failure row membership");
@@ -316,9 +326,31 @@ test("issue #828: partial attribution failure is visible and never blocks the ru
     );
     assert.ok(successRow, "the successful report row must still exist");
     includes(successRow.groupText, successCaseId, "success row case id");
-    includes(successRow.text, "code-generator", "success row member");
-    includes(successRow.text, "提示词问题", "success row category");
+    includes(successRow.groupText, successCaseObject, "success row declared case object");
+    includes(successRow.text, "联合归因 · 2 个对象", "success row joint shape");
+    includes(successRow.text, "成员簇 2 个", "success row clusters both member findings");
+    includes(successRow.text, "逐对象结论（2）", "success row per-object conclusions");
     assert.ok(successRow.reportId, "success row keeps its attribution report id");
+
+    await evaluate(
+      page,
+      `Array.from(document.querySelectorAll("[data-testid='attribution-report-row']"))
+        .find((item) => !item.classList.contains("is-failed"))
+        ?.querySelector("[data-testid='attribution-joint-findings'] summary")
+        ?.click()`,
+    );
+    const jointFindings = await evaluate(
+      page,
+      `(() => {
+        const row = Array.from(document.querySelectorAll("[data-testid='attribution-report-row']")).find((item) => !item.classList.contains("is-failed"));
+        return row ? { text: row.innerText, open: row.querySelector("[data-testid='attribution-joint-findings']")?.open === true } : null;
+      })()`,
+    );
+    assert.equal(jointFindings?.open, true, "joint findings details expand");
+    includes(jointFindings.text, successCaseObject, "joint findings name the first member");
+    includes(jointFindings.text, failedCaseObject, "joint findings name the second member");
+    includes(jointFindings.text, "主因", "joint findings mark the primary role");
+    includes(jointFindings.text, "次因", "joint findings mark the contributing role");
 
     await scrollIntoView(page, "[data-testid='attribution-failure-banner']");
     await captureShot(page, "01-step4-partial-failure");
@@ -331,7 +363,9 @@ test("issue #828: partial attribution failure is visible and never blocks the ru
     );
     const failureDetails = await textOf(page, "[data-testid='attribution-failure-details'] .attr-failure-detail");
     includes(failureDetails, "成员", "details member label");
-    includes(failureDetails, failedMember, "details member value");
+    for (const memberId of failedMemberIds) {
+      includes(failureDetails, memberId, "details member value names every frozen member");
+    }
     includes(failureDetails, "错误类型", "details error type label");
     includes(failureDetails, "TimeoutError", "details error type value");
     includes(failureDetails, "脱敏 detail", "details detail label");
@@ -339,8 +373,8 @@ test("issue #828: partial attribution failure is visible and never blocks the ru
     includes(failureDetails, "尝试次数", "details attempt label");
     includes(failureDetails, "第 1 次", "details attempt value");
     includes(failureDetails, "起止时间", "details time label");
-    includes(failureDetails, "2026-11-17 09:00:04", "details start time");
-    includes(failureDetails, "2026-11-17 09:00:06", "details finish time");
+    includes(failureDetails, "2026-11-17 09:00:06", "details start time");
+    includes(failureDetails, "2026-11-17 09:00:08", "details finish time");
     includes(failureDetails, "Job", "details job label");
     includes(failureDetails, jobId, "details job value");
     includes(failureDetails, "只展示脱敏摘要，不含异常堆栈 / Prompt / Session 正文。", "details sanitization note");
@@ -406,7 +440,9 @@ test("issue #828: partial attribution failure is visible and never blocks the ru
     const failureNote = await textOf(page, "[data-testid='case-attribution-failure']");
     includes(failureNote, "最近一次归因失败", "latest failure note title");
     includes(failureNote, "归因执行超时（上限 1200 秒）", "latest failure reason");
-    includes(failureNote, failedMember, "latest failure member");
+    for (const memberId of failedMemberIds) {
+      includes(failureNote, memberId, "latest failure names every frozen member");
+    }
     includes(failureNote, "TimeoutError", "latest failure error type");
     includes(failureNote, "第 1 次", "latest failure attempt");
     includes(failureNote, jobId, "latest failure job id");

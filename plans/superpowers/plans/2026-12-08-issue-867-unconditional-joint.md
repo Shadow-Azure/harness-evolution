@@ -1,6 +1,6 @@
 # Issue #867 多成员归因一律无条件整对象联合实现计划
 
-> **For agentic workers:** this plan follows the superpowers task-by-task style; the linked issue `.agents/flow/issues/bugfix-unconditional-joint-attribution.md`（GitHub #867，flow id `bugfix-127`）is the implementation contract. Every interactive question is answered from `plans/fullstack-design`, not by asking the user.
+> **For agentic workers:** this plan follows the superpowers task-by-task style; the linked issue `.agents/flow/issues/bugfix-unconditional-joint-attribution.md`（GitHub #867，flow id `bugfix-129`）is the implementation contract. Every interactive question is answered from `plans/fullstack-design`, not by asking the user.
 
 **目标：** 多成员（`len(targets) >= 2`）进化对象的归因不再由平台预决定成员归属：`_candidate_scope` 的三条短路规则（`_target_for` 预绑定、`bad_case_type == "discovery"` 限制、`_session_hit_targets` 命中门槛）全部删除，self 与 discovery 同规则走一次无条件联合执行（`scope="joint"`、`object_members=全部冻结成员`），BindingBatch 同样 joint；上报成员（`candidate.member_id`）与 Session 命中（`hit_members`）降级为随输入下发的提示（hint, not whitelist）；object scope 不再产生新报告；单成员 run/batch 保持 member 路径与缓存键逐字节兼容；第 3/4 步投影、统计与前端展示同步，self 纳入联合口径。
 
@@ -12,7 +12,7 @@
 
 - 段落一行到底；每个非平凡变更在同一 PR 内新增或更新 Agent Note（中英成对），改文档侧后跑 `pnpm record:i18n`。
 - 跨端字段变化先改契约：`packages/contracts` 是唯一来源；`openapi.json` 与生成类型禁止手改，改接口后 `pnpm contract:generate`。
-- 提交与 PR 标题含 `(#867)`；代码改动挂在 flow issue `bugfix-127` 下（`status: ready → in-progress`）。
+- 提交与 PR 标题含 `(#867)`；代码改动挂在 flow issue `bugfix-129` 下（`status: ready → in-progress`）。
 - 命令一律用仓库命令；worktree 未配全局 pnpm，调用方式为 `node C:\Users\zhang\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs <cmd>`。
 - TDD：每个行为改动手先写失败测试（RED），实现转绿（GREEN），测试与实现不同任务混做。
 - 单成员 run/batch 的 member 路径与缓存键字节兼容是硬约束：任何提示字段不得进入 member scope 的 manifest 快照与 input_badcase.json 字节。
@@ -151,7 +151,7 @@ node C:\Users\zhang\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\
 - [ ] PR 标题含 `(#867)`，描述引用 #867 与 18 §5.2/§6.4 修订；等 CI 全绿（覆盖率不低于 80%）。
 - [ ] `pr-review` 产出 `plans/2026-12-08-pr<PR>-review.md`；需修复意见走 `pr-review-fix`。
 - [ ] `computer-use-smoke-reporting` 生成 `reports/` HTML（不入库），与截图对照后放 PR 描述。
-- [ ] 人合并 PR；合并后按 flow 规则闭环 bugfix-127 / #867。
+- [ ] 人合并 PR；合并后按 flow 规则闭环 bugfix-129 / #867。
 
 ## 核对（2026-12-08 差异核对）
 

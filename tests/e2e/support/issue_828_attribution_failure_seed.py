@@ -1,11 +1,15 @@
 """Seed a partial attribution-failure run for the issue #828 browser smoke.
 
-The run deliberately holds two included member-level cases: one succeeds and
-one raises the real ``TimeoutError`` that the provider boundary uses. The
-``AttributionRunner`` persists the successful report, this script persists the
-sanitized per-case failure annotation, and the run stays at step 4 as a
-non-blocked ``running`` run with a completed ``attribution_batch`` job and the
-``attribution_partial`` warn event.
+The run holds two included cases of a two-member evolution object, and since
+the unconditional-joint change (#867) both cases run one joint attribution
+over the whole frozen member set. One case succeeds and persists one joint
+row plus one clusterable row per member finding; the other raises the real
+``TimeoutError`` that the provider boundary uses, so the ``AttributionRunner``
+records one case-level failure annotation (``member_id=None`` carrying the
+frozen member set, never a fabricated per-member fan-out). This script
+persists that sanitized annotation, and the run stays at step 4 as a
+non-blocked ``running`` run with a completed ``attribution_batch`` job and
+the ``attribution_partial`` warn event.
 """
 
 from __future__ import annotations
@@ -69,17 +73,25 @@ TIMEOUT_MESSAGE = "attribution timed out after 1200 seconds"
 
 
 class PartialFailureEngine(RecordingEngine):
-    """Deterministic engine that times out on exactly one member case."""
+    """Deterministic engine that times out on exactly one joint case."""
 
     async def attribute(self, item: AttributionInput) -> AttributionResult:
-        """Record success for the sibling and raise the timeout for the failure."""
+        """Record success for the sibling and raise the timeout for the failure.
+
+        Both cases arrive as joint scope: the failure surfaces as one case-level
+        failure over the frozen member set, not as a per-member fan-out.
+        """
         if item.bad_case_id == FAILED_CASE_ID:
             raise TimeoutError(TIMEOUT_MESSAGE)
         return await super().attribute(item)
 
 
 def _runner_cases():
-    """Return the two included member-level candidates the runner consumes."""
+    """Return the two included candidates the runner consumes.
+
+    ``member_id`` stays the candidate-stage reporting hint; joint routing
+    ignores it as a binding and only forwards it as ``reported_by``.
+    """
     return (
         potential_case(
             SUCCESS_CASE_ID,
@@ -105,7 +117,7 @@ def _candidate(
     member_id: str,
     member_name: str,
 ) -> CandidateWrite:
-    """Build one included member-bound candidate snapshot."""
+    """Build one included candidate snapshot keeping its reporting-member hint."""
     return CandidateWrite(
         id=f"candidate-{RUN_ID}-{case_id}",
         run_id=RUN_ID,
@@ -165,12 +177,17 @@ def _run_stats() -> dict[str, object]:
 
 
 def _job_result(failure_payload: dict[str, object]) -> dict[str, object]:
-    """Return the completed attribution_batch result with one failed case."""
+    """Return the completed attribution_batch result with one failed case.
+
+    Counters follow the joint caliber (#867): the successful joint case writes
+    one joint row plus one row per member finding, so ``reports`` counts all
+    three rows while ``jointCases`` counts completed joint executions only.
+    """
     return {
-        "total": 2,
-        "completed": 2,
+        "total": 4,
+        "completed": 4,
         "processed": 2,
-        "created": 1,
+        "created": 3,
         "reused": 0,
         "nonTarget": 0,
         "skipped": 0,
@@ -178,8 +195,8 @@ def _job_result(failure_payload: dict[str, object]) -> dict[str, object]:
         "averageLatencyMs": 1200.0,
         "p95LatencyMs": 1200.0,
         "tokenCount": 3,
-        "warningCount": 1,
-        "evidenceCoverageRate": 1.0,
+        "warningCount": 0,
+        "evidenceCoverageRate": 0.0,
         "executor": "rule-v1",
         "skillRevision": None,
         "contextHash": None,
@@ -189,6 +206,11 @@ def _job_result(failure_payload: dict[str, object]) -> dict[str, object]:
         "evidenceSkipsTruncated": 0,
         "objectLevelAttributed": 0,
         "objectLevelSkipped": 0,
+        "reports": 3,
+        "memberReports": 2,
+        "jointCases": 1,
+        "multiObjectCases": 1,
+        "unattributedCases": 0,
         "failedCases": [failure_payload],
         "failureReasons": {"timeout": 1},
         "failedCasesTruncated": 0,
@@ -253,11 +275,20 @@ async def _seed(database) -> None:
         engine_factory=lambda _: engine,
         now=tick,
     ).run(run, _runner_cases(), cache_enabled=True)
-    assert summary.created == 1, summary
+    # Both cases route joint (#867): the success case persists one joint row
+    # plus one row per member finding, the failure stays one case-level fact.
+    assert summary.processed == 2, summary
+    assert summary.created == 3, summary
     assert summary.failed == 1, summary
+    assert summary.reports == 3, summary
+    assert summary.member_reports == 2, summary
+    assert summary.joint_cases == 1, summary
+    assert summary.multi_object_cases == 1, summary
     (failure,) = summary.failures
     assert failure.bad_case_id == FAILED_CASE_ID, failure
     assert failure.reason == "timeout", failure
+    assert failure.member_id is None, failure
+    assert failure.member_ids == (MEMBER_ONE_ID, MEMBER_TWO_ID), failure
 
     failures = persisted_failure_payloads(
         (replace(failure, job_id=JOB_ID, attempt=1),),
