@@ -1,6 +1,7 @@
 import type {
   Workspace,
   WorkspaceBadCaseLabelConfiguration,
+  WorkspaceBadCaseLabelOptions,
   WorkspaceBadCaseLabelRequest,
   WorkspaceCreateRequest,
   WorkspaceCredentialCreated,
@@ -221,6 +222,19 @@ export function listWorkspaceBadCaseLabels(
 ): Promise<WorkspaceBadCaseLabelConfiguration> {
   return request<WorkspaceBadCaseLabelConfiguration>(
     workspacePath(workspaceId, "/bad-case-labels"),
+  );
+}
+
+/**
+ * Read every distinct public catalog label with its carrying case count.
+ * @param workspaceId Route workspace identifier.
+ * @returns Lexicographic label options; the source stays read-only.
+ */
+export function listWorkspaceBadCaseLabelOptions(
+  workspaceId: string,
+): Promise<WorkspaceBadCaseLabelOptions> {
+  return request<WorkspaceBadCaseLabelOptions>(
+    workspacePath(workspaceId, "/bad-case-labels/options"),
   );
 }
 

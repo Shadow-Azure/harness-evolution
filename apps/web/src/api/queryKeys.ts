@@ -29,6 +29,8 @@ export const queryKeys = {
     ["ws", workspaceId, "admin", "credentials"] as const,
   adminBadCaseLabels: (workspaceId: string) =>
     ["ws", workspaceId, "admin", "bad-case-labels"] as const,
+  adminBadCaseLabelOptions: (workspaceId: string) =>
+    ["ws", workspaceId, "admin", "bad-case-labels-options"] as const,
   attributionSkillPackages: (workspaceId: string) =>
     ["ws", workspaceId, "admin", "attribution-skill-packages"] as const,
   users: () => ["users"] as const,
