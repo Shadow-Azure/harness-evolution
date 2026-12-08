@@ -549,7 +549,7 @@ function labelErrorMessage(error: unknown): string {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg-card);
-  box-shadow: 0 10px 28px rgba(20, 30, 50, 0.16);
+  box-shadow: var(--shadow-popover);
 }
 
 .label-options {
