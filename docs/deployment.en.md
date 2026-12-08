@@ -78,7 +78,7 @@ Secrets `HE_AUTH_PROVIDER` (`password` / `cookie-stub`), `HE_AUTH_LOGIN_URL`, `H
 
 Model review and patch generation take Secrets `AI_AGENT_PROVIDER`, `HE_AI_AGENT_FAILURE_POLICY`, and `HE_PATCH_SOURCE_MODE`: a present, non-empty value is written to `.env`, a missing or empty one is explicitly `--unset`, and the service falls back to the Settings defaults (defaults and allowed values are in the [template](../.env.example)). A newline or carriage return in a value fails the deploy before injection (a skipped value is not a deletion); other keys still warn, skip, and keep their old value on decode failures. When `HE_AI_AGENT_FAILURE_POLICY` is empty it derives from the provider: `degrade` for `fake` and `strict` for every other provider (including the default `claude-code`); under `strict`, a cluster AI failure fails the run explicitly at the cluster stage without fallback values.
 
-`agent-edit` needs a configured provider. The home-less `harness` account reads shared settings via `CLAUDE_CONFIG_DIR`. Set `HE_AI_AGENT_CLAUDE_BIN` to use an existing CLI.
+`agent-edit` needs a configured provider. The home-less `harness` account reads shared settings via `CLAUDE_CONFIG_DIR`. Set `HE_AI_AGENT_CLAUDE_BIN` to use an existing CLI. A model can be pinned manually in the shared `.env` with `AI_AGENT_MODEL` (the `HE_` alias is accepted); Deploy does not inject this key. Empty keeps the shared settings model, the API restarts to apply changes, and an explicit frozen-snapshot model still wins.
 
 ### Attribution runtime
 

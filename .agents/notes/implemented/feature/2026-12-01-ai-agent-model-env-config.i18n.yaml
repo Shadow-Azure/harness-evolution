@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/notes/implemented/feature/2026-12-01-ai-agent-model-env-config.md
+2026-12-01-ai-agent-model-env-config.md: d2b16c24be4312376810c8d059ccb4f8e455cccc
+2026-12-01-ai-agent-model-env-config.en.md: cb2a0d0f6f6896a5e74c9391877c25c3f5f647e1
