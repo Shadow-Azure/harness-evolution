@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import tempfile
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
+from typing import cast
 
 import pytest
 import pytest_asyncio
@@ -18,22 +18,24 @@ from app.db.crud.attributions import (
     AttributionRepository,
     CandidateWrite,
     EvolutionRunCandidateRepository,
+    ProbeWrite,
     attribution_cache_key,
 )
+from app.db.crud.bad_cases import BadCaseRepository
 from app.db.crud.evolution import EvolutionRepository
+from app.db.crud.probe_query import ProbeQueryRepository
 from app.db.factory import create_database
 from app.db.migrate import upgrade_database
 from app.db.models.domain import bad_case_analysis
 from app.db.models.evolution import EvolutionRunCandidateRecord, EvolutionRunRecord
 from app.service.evolution.attribution import (
-    OBJECT_LEVEL_ATTRIBUTION_FAILED,
     AttributionInput,
     AttributionResult,
     AttributionRunner,
     AttributionRunSummary,
     AttributionTarget,
     BindingBatch,
-    _target_for,
+    _candidate_scope,
 )
 from app.service.evolution.attribution import (
     _member_target as resolve_member_target,
@@ -47,6 +49,8 @@ from app.service.evolution.attribution_contracts import (
 from app.service.evolution.attribution_failure import persisted_failure_payloads
 from app.service.evolution.potential import PotentialCase
 from app.service.evolution.stages import (
+    EvolutionStageService,
+    StepAttributionPayload,
     _cluster_cases,
     _RunFacts,
     _v2_attribution_rows,
@@ -410,21 +414,35 @@ async def _facts_with(
     )
 
 
+def _stage_service(database: Database) -> EvolutionStageService:
+    """Compose the seven-step projection over one migrated database."""
+    return EvolutionStageService(
+        EvolutionRepository(database),
+        ProbeQueryRepository(database),
+        EvolutionRunCandidateRepository(database),
+        AttributionRepository(database),
+        BadCaseRepository(database),
+    )
+
+
 async def test_two_member_run_attributes_the_discovery_case_jointly(
     two_member: ObjectLevelHarness,
 ) -> None:
-    """A discovery case runs once jointly and splits its findings per member."""
+    """Every case of a two-member run runs once jointly and splits per member."""
     harness = two_member
     run = await _load_run(harness.database, harness.run_id)
     candidates = await _candidates(harness.database, harness.run_id)
     discovery = candidates[DISCOVERY_CASE_ID]
     member = candidates[MEMBER_CASE_ID]
     discovery_case = _runner_cases()[0]
+    member_case = _runner_cases()[1]
 
     assert discovery.member_id is None
     assert discovery.probe_id is not None
-    assert _target_for(run, discovery_case) is None
+    assert _candidate_scope(run, discovery_case) == "joint"
+    assert _candidate_scope(run, member_case) == "joint"
     assert await _probe_count(harness.database, DISCOVERY_CASE_ID) == 3
+    assert await _probe_count(harness.database, MEMBER_CASE_ID) == 3
 
     assert member.member_id == MEMBER_ONE_ID
     assert member.probe_id is not None
@@ -434,24 +452,26 @@ async def test_two_member_run_attributes_the_discovery_case_jointly(
     assert len(discovery_items) == 1
     assert discovery_items[0].scope == "joint"
     assert discovery_items[0].member_id is None
-    assert {member.member_id for member in discovery_items[0].object_members} == {
+    assert {m.member_id for m in discovery_items[0].object_members} == {
         MEMBER_ONE_ID,
         MEMBER_TWO_ID,
     }
     member_item = next(item for item in harness.engine.items if item.bad_case_id == MEMBER_CASE_ID)
-    assert member_item.scope == "member"
-    assert member_item.member_id == MEMBER_ONE_ID
+    assert member_item.scope == "joint"
+    assert member_item.member_id is None
+    assert member_item.reported_by == MEMBER_ONE_ID
 
     summary = harness.summary
     assert summary.processed == 2
-    assert summary.created == 4
+    assert summary.created == 6
     assert summary.reused == 0
     assert summary.skipped == 0
     assert summary.object_level_attributed == 0
-    assert summary.member_reports == 3
-    assert summary.multi_member_cases == 1
-    assert summary.joint_cases == 1
-    assert summary.multi_object_cases == 1
+    # member_reports counts the clusterable member rows: two per joint case.
+    assert summary.member_reports == 4
+    assert summary.multi_member_cases == 2
+    assert summary.joint_cases == 2
+    assert summary.multi_object_cases == 2
     assert summary.unattributed_cases == 0
 
     records = [
@@ -479,10 +499,11 @@ async def test_two_member_run_attributes_the_discovery_case_jointly(
     assert {finding.member_id for finding in rows[0].findings} == {MEMBER_ONE_ID, MEMBER_TWO_ID}
 
 
-async def test_object_level_report_failure_is_an_explicit_skip() -> None:
-    """A failing object-scope report records a skip without blocking member cases."""
-    tmp = Path(tempfile.mkdtemp(prefix="object-failure-"))
-    database = await _open_database(tmp, "object-failure")
+async def test_cases_without_session_hits_run_joint_and_never_object(
+    tmp_path: Path,
+) -> None:
+    """Missing Session hits keep joint routing and never write an object report."""
+    database = await _open_database(tmp_path, "object-failure")
     try:
         await _seed_run(
             database,
@@ -495,34 +516,30 @@ async def test_object_level_report_failure_is_an_explicit_skip() -> None:
         )
         run = await _load_run(database, "run-object-level-failure")
 
-        class FailingObjectEngine(RecordingEngine):
-            async def attribute(self, item: AttributionInput) -> AttributionResult:
-                if item.scope == "object":
-                    raise RuntimeError("object scope unavailable")
-                return await super().attribute(item)
-
-        engine = FailingObjectEngine()
+        engine = RecordingEngine()
         summary = await AttributionRunner(
             AttributionRepository(database),
             engine_factory=lambda _: engine,
         ).run(run, _runner_cases(), cache_enabled=True)
-        assert summary.created == 1
+        assert {item.scope for item in engine.items} == {"joint"}
+        assert all(item.hit_members == () for item in engine.items)
+        assert summary.joint_cases == 2
+        assert summary.evidence_skipped == 0
         assert summary.object_level_attributed == 0
-        assert summary.object_level_skipped == 1
-        assert summary.evidence_skipped == 1
-        assert summary.evidence_skip_reasons == {OBJECT_LEVEL_ATTRIBUTION_FAILED: 1}
-        assert await _probe_count(database, DISCOVERY_CASE_ID) == 0
+        assert summary.object_level_skipped == 0
+        assert await _probe_count(database, DISCOVERY_CASE_ID) == 3
         candidates = await _candidates(database, "run-object-level-failure")
-        assert candidates[DISCOVERY_CASE_ID].probe_id is None
+        assert candidates[DISCOVERY_CASE_ID].probe_id is not None
         assert candidates[MEMBER_CASE_ID].probe_id is not None
     finally:
         await database.dispose()
 
 
-async def test_joint_failure_records_member_set_and_keeps_sibling_step_row() -> None:
+async def test_joint_failure_records_member_set_and_keeps_sibling_step_row(
+    tmp_path: Path,
+) -> None:
     """One joint failure lists every frozen member and never hides the self report."""
-    tmp = Path(tempfile.mkdtemp(prefix="object-mixed-"))
-    database = await _open_database(tmp, "object-mixed")
+    database = await _open_database(tmp_path, "object-mixed")
     try:
         await _seed_run(
             database,
@@ -546,7 +563,7 @@ async def test_joint_failure_records_member_set_and_keeps_sibling_step_row() -> 
             engine_factory=lambda _: engine,
         ).run(run, _runner_cases(), cache_enabled=True)
 
-        assert summary.created == 1
+        assert summary.created == 3
         assert summary.failed == 1
         assert summary.failure_reasons == {"timeout": 1}
         (failure,) = summary.failures
@@ -644,8 +661,8 @@ async def test_object_scope_manifest_keeps_the_evolution_object_identity() -> No
     assert canonical_json_hash(snapshot) == manifest.content_hash
 
 
-async def test_binding_batch_never_falls_back_to_the_first_member() -> None:
-    """BindingBatch uses the same member resolution and has no first-member fallback."""
+def test_member_target_only_resolves_single_member_batches() -> None:
+    """A multi-member batch never pre-binds a member; a single-member batch does."""
     batch = BindingBatch(
         id="batch-772",
         owner="worker-772",
@@ -686,7 +703,6 @@ async def test_binding_batch_never_falls_back_to_the_first_member() -> None:
         object_name=DISCOVERY_OBJECT,
         object_type="agent",
     )
-    assert resolve_member_target(batch, discovery) is None
     member = potential_case(
         MEMBER_CASE_ID,
         bad_case_type="self",
@@ -694,7 +710,29 @@ async def test_binding_batch_never_falls_back_to_the_first_member() -> None:
         object_name=MEMBER_ONE_NAME,
         object_type="agent",
     )
-    resolved = resolve_member_target(batch, member)
+    # Both cases stay joint regardless of the reporting-member hint.
+    assert _candidate_scope(batch, discovery) == "joint"
+    assert _candidate_scope(batch, member) == "joint"
+    assert resolve_member_target(batch) is None
+
+    single = BindingBatch(
+        id="batch-773",
+        owner="worker-773",
+        workspace_id=WORKSPACE_ID,
+        target_type="agent",
+        target_name=MEMBER_ONE_NAME,
+        target_version="v2.0.0",
+        target_revision="tag:v2.0.0",
+        repo_url="https://example.invalid/targets.git",
+        sub_dir="agents/code-generator",
+        attribution_engine="rule-v1",
+        attribution_skill_key="attribute-badcases",
+        attribution_skill_revision=1,
+        attribution_skill_content_hash="a" * 64,
+        targets=(batch.targets[0],),
+    )
+    assert _candidate_scope(single, member) == "member"
+    resolved = resolve_member_target(single)
     assert resolved is not None and resolved.member_id == MEMBER_ONE_ID
 
 
@@ -719,11 +757,11 @@ async def test_legacy_report_without_member_keeps_category(
     assert row.attribution_id == legacy.probe_id
 
 
-async def test_two_member_projection_creates_object_level_rows(
+async def test_projection_shows_joint_rows_and_no_new_object_reports(
     tmp_path: Path,
 ) -> None:
-    """Step 3/4/5 project a real object-level report without a member name."""
-    database = await _open_database(tmp_path, "object-projection")
+    """A no-hit two-member run persists joint rows; object reports stop being written."""
+    database = await _open_database(tmp_path, "joint-projection")
     try:
         await _seed_run(
             database,
@@ -742,57 +780,43 @@ async def test_two_member_projection_creates_object_level_rows(
         ).run(run, _runner_cases(), cache_enabled=True)
         facts = await _facts_with(database, run, with_reports=True)
 
+        records = await AttributionRepository(database).list_run_attributions(run.id)
+        assert {record.member_id for record in records} == {
+            MEMBER_ONE_ID,
+            MEMBER_TWO_ID,
+            None,
+        }
+        assert not any(
+            (record.report_payload or {}).get("targetScope") == "object" for record in records
+        )
+
         attribution_rows = {row.bad_case_id: row for row in _v2_attribution_rows(facts)}
         discovery_row = attribution_rows[DISCOVERY_CASE_ID]
-        assert discovery_row.object_level is True
+        assert discovery_row.joint is True
+        assert discovery_row.object_level is False
         assert discovery_row.attribution_id
-        assert discovery_row.category == "prompt"
-        assert discovery_row.conclusion == "attributed"
-        assert discovery_row.confidence == 0.8
         assert discovery_row.source == "fresh"
-        assert discovery_row.member_id is None
-        assert discovery_row.member_name is None
-        assert discovery_row.object_name is None
-        assert discovery_row.description == "归因结论"
-
+        assert {finding.member_id for finding in discovery_row.findings} == {
+            MEMBER_ONE_ID,
+            MEMBER_TWO_ID,
+        }
         member_row = attribution_rows[MEMBER_CASE_ID]
-        assert member_row.object_level is False
+        assert member_row.joint is True
         assert member_row.source == "fresh"
-        assert member_row.category == "prompt"
-        assert member_row.member_id == MEMBER_ONE_ID
-        assert member_row.member_name == MEMBER_ONE_NAME
-        assert member_row.attribution_id
 
         potential_rows = {row.bad_case_id: row for row in _v2_potential_rows(facts)}
-        assert potential_rows[DISCOVERY_CASE_ID].object_level is True
         assert potential_rows[DISCOVERY_CASE_ID].member_id is None
         assert potential_rows[DISCOVERY_CASE_ID].object_name == DISCOVERY_OBJECT
         assert potential_rows[DISCOVERY_CASE_ID].hit_members == []
-        assert potential_rows[MEMBER_CASE_ID].object_level is False
         assert potential_rows[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
+        # ``objectLevel`` is report-driven: without a persisted object-scope
+        # report no step-3 row carries the retired flag, whatever its hint is.
+        assert potential_rows[DISCOVERY_CASE_ID].object_level is False
+        assert potential_rows[MEMBER_CASE_ID].object_level is False
 
-        cluster_cases = {case.bad_case_id: case for case in _cluster_cases(facts, "cluster-member")}
-        assert len(cluster_cases) == len(facts.cluster_links["cluster-member"])
-        object_case = cluster_cases[DISCOVERY_CASE_ID]
-        assert object_case.object_level is True
-        assert object_case.member_id is None
-        assert object_case.member_name is None
-        assert object_case.attribution_id
-        assert len(object_case.report_revision or "") == 64
-        assert object_case.session_id
-        assert object_case.report_category == "prompt"
-        assert object_case.report_conclusion == "attributed"
-        assert object_case.report_description == "归因结论"
-        assert object_case.report_at is not None
-        member_case = cluster_cases[MEMBER_CASE_ID]
-        assert member_case.member_id == MEMBER_ONE_ID
-        assert member_case.member_name == MEMBER_ONE_NAME
-        assert member_case.object_level is False
-        assert member_case.attribution_id
-
-        # A report-less member case keeps its candidate member instead of being
-        # silently promoted to object-level; only a member-less candidate is
-        # object-level.
+        # Report-less rows read as pending joint attribution: a multi-member run
+        # never projects them as object-level, and the member case keeps its
+        # candidate hint instead of being silently promoted.
         facts_without_reports = await _facts_with(database, run, with_reports=False)
         unreported = {
             case.bad_case_id: case
@@ -804,7 +828,7 @@ async def test_two_member_projection_creates_object_level_rows(
         assert unreported[MEMBER_CASE_ID].attribution_id is None
         assert unreported[MEMBER_CASE_ID].report_description is None
         assert unreported[MEMBER_CASE_ID].report_at is None
-        assert unreported[DISCOVERY_CASE_ID].object_level is True
+        assert unreported[DISCOVERY_CASE_ID].object_level is False
         assert unreported[DISCOVERY_CASE_ID].attribution_id is None
         unreported_attr = {
             row.bad_case_id: row for row in _v2_attribution_rows(facts_without_reports)
@@ -813,7 +837,7 @@ async def test_two_member_projection_creates_object_level_rows(
         assert unreported_attr[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
         assert unreported_attr[MEMBER_CASE_ID].member_name == MEMBER_ONE_NAME
         assert unreported_attr[MEMBER_CASE_ID].object_level is False
-        assert unreported_attr[DISCOVERY_CASE_ID].object_level is True
+        assert unreported_attr[DISCOVERY_CASE_ID].object_level is False
         assert unreported_attr[DISCOVERY_CASE_ID].attribution_id == ""
 
     finally:
@@ -852,3 +876,135 @@ async def test_single_member_run_still_attributes_the_discovery_case(
 
     potential_rows = {row.bad_case_id: row for row in _v2_potential_rows(facts)}
     assert potential_rows[DISCOVERY_CASE_ID].hit_members == [MEMBER_ONE_NAME]
+
+
+async def test_historical_object_report_keeps_the_object_level_projection(
+    tmp_path: Path,
+) -> None:
+    """Only a persisted object-scope report revives the retired objectLevel flag."""
+    database = await _open_database(tmp_path, "historical-object")
+    try:
+        await _seed_run(
+            database,
+            TWO_MEMBER_RUN_ID,
+            targets=[
+                _member_target(MEMBER_ONE_ID, MEMBER_ONE_NAME, "agents/code-generator"),
+                _member_target(MEMBER_TWO_ID, MEMBER_TWO_NAME, "skills/codespec"),
+            ],
+        )
+        run = await _load_run(database, TWO_MEMBER_RUN_ID)
+        probe_id = "probe-historical-object"
+        await AttributionRepository(database).write_probe_and_link(
+            ProbeWrite(
+                probe_id=probe_id,
+                workspace_id=WORKSPACE_ID,
+                session_id=SESSION_ID,
+                bad_case_id=MEMBER_CASE_ID,
+                probe_type="agent",
+                probe_object=TWO_MEMBER_RUN_ID,
+                object_version="digest:members",
+                attribute_type=None,
+                conclusion="non_target",
+                confidence=0.5,
+                probe_description="历史对象级结论",
+                probe_analysis="历史对象级分析",
+                policy_version="v1",
+                attribution_engine="rule-v1",
+                created_run_id=TWO_MEMBER_RUN_ID,
+                created_at=NOW,
+                updated_at=NOW,
+                report_payload={"targetScope": "object", "outcome": "unattributed"},
+                execution_manifest={"scope": "object"},
+                execution_manifest_hash=canonical_json_hash({"scope": "object"}),
+                member_id=None,
+            ),
+            TWO_MEMBER_RUN_ID,
+            NOW,
+        )
+        facts = await _facts_with(database, run, with_reports=True)
+
+        # Step 3 reads the flag from the report, not from the candidate hint:
+        # the case carries MEMBER_ONE_ID yet still shows the historical caliber.
+        potential_rows = {row.bad_case_id: row for row in _v2_potential_rows(facts)}
+        assert potential_rows[MEMBER_CASE_ID].object_level is True
+        assert potential_rows[MEMBER_CASE_ID].member_id == MEMBER_ONE_ID
+        assert potential_rows[DISCOVERY_CASE_ID].object_level is False
+
+        attribution_rows = {row.bad_case_id: row for row in _v2_attribution_rows(facts)}
+        object_row = attribution_rows[MEMBER_CASE_ID]
+        assert object_row.object_level is True
+        assert object_row.member_id is None
+        assert object_row.member_name is None
+        assert object_row.attribution_id == probe_id
+        assert attribution_rows[DISCOVERY_CASE_ID].object_level is False
+
+        facts.cluster_links["cluster-object"] = (probe_id,)
+        cluster_cases = {case.bad_case_id: case for case in _cluster_cases(facts, "cluster-object")}
+        assert cluster_cases[MEMBER_CASE_ID].object_level is True
+        assert cluster_cases[MEMBER_CASE_ID].member_id is None
+
+        step = await _stage_service(database).build_step_payload(facts, "attribution")
+        summary = cast(StepAttributionPayload, step.payload).summary
+        assert summary.object_level == 1
+        assert summary.object_level_attributed == 1
+        assert summary.object_level_skipped == 0
+    finally:
+        await database.dispose()
+
+
+async def test_step4_summary_counts_self_cases_in_the_joint_caliber(
+    tmp_path: Path,
+) -> None:
+    """The stats card folds self cases into the joint and unattributed counts."""
+    database = await _open_database(tmp_path, "self-joint-summary")
+    try:
+        await _seed_run(
+            database,
+            TWO_MEMBER_RUN_ID,
+            targets=[
+                _member_target(MEMBER_ONE_ID, MEMBER_ONE_NAME, "agents/code-generator"),
+                _member_target(MEMBER_TWO_ID, MEMBER_TWO_NAME, "skills/codespec"),
+            ],
+        )
+        run = await _load_run(database, TWO_MEMBER_RUN_ID)
+
+        class ZeroFindingEngine(RecordingEngine):
+            """Return the unattributed verdict for every joint case."""
+
+            async def attribute(self, item: AttributionInput) -> AttributionResult:
+                result = await super().attribute(item)
+                if item.scope == "joint":
+                    return replace(
+                        result,
+                        findings=(),
+                        conclusion="inconclusive",
+                        category=None,
+                        reason="证据不足",
+                        case_summary="无法定位到冻结成员",
+                        outcome="unattributed",
+                    )
+                return result
+
+        engine = ZeroFindingEngine()
+        await AttributionRunner(
+            AttributionRepository(database),
+            engine_factory=lambda _: engine,
+        ).run(run, _runner_cases(), cache_enabled=True)
+        facts = await _facts_with(database, run, with_reports=True)
+        step = await _stage_service(database).build_step_payload(facts, "attribution")
+        payload = cast(StepAttributionPayload, step.payload)
+
+        summary = payload.summary
+        assert summary.joint_cases == 2
+        assert summary.unattributed_cases == 2
+        assert summary.multi_object_cases == 0
+        assert summary.multi_member_cases == 0
+        assert summary.object_level == 0
+        rows = {row.bad_case_id: row for row in payload.rows}
+        assert set(rows) == {DISCOVERY_CASE_ID, MEMBER_CASE_ID}
+        for row in rows.values():
+            assert row.joint is True
+            assert row.outcome == "unattributed"
+            assert row.findings == []
+    finally:
+        await database.dispose()

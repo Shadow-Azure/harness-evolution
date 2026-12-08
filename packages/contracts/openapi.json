@@ -711,6 +711,20 @@
             ],
             "title": "Evolutionobjectid"
           },
+          "hitMembers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hitmembers"
+          },
           "manifestVersion": {
             "const": "attribution-execution/v1",
             "default": "attribution-execution/v1",
@@ -763,6 +777,18 @@
             "minLength": 1,
             "title": "Policyversion",
             "type": "string"
+          },
+          "reportedBy": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reportedby"
           },
           "scope": {
             "default": "member",
@@ -11215,7 +11241,7 @@
       },
       "StepPotentialRow": {
         "additionalProperties": false,
-        "description": "One included bad case row of step 3.\n\n``member_id`` records the member only when the case's own object is a\nmember; ``objectLevel`` marks a candidate that stays at the evolution-object\nlevel. ``hit_members`` is Session context (members that appeared in the\ncase's trace), never candidate ownership.",
+        "description": "One included bad case row of step 3.\n\n``member_id`` is the reporting-member hint written by the candidate stage;\nit never decides candidate ownership or an attribution whitelist.\n``objectLevel`` is retired for new runs — multi-member candidates are\njoint, and the flag stays readable only for historical runs whose\nattributions carry a real object-scope report. ``hit_members`` is Session\ncontext (members that appeared in the case's trace), never ownership.",
         "properties": {
           "anchorSource": {
             "enum": [

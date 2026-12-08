@@ -7,7 +7,7 @@ import type {
 import { computed } from "vue";
 
 import { badCaseDeepLink, shortBadCaseId } from "../../../utils/badCaseId";
-import { formatLocalDateTime } from "../runDetail";
+import { formatLocalDateTime, runTargets } from "../runDetail";
 
 const props = defineProps<{
   wid: string;
@@ -23,6 +23,7 @@ const payload = computed(() => props.step.payload);
 const evolutionObjectLabel = computed(
   () => props.run.evolutionObjectName ?? props.run.target.name,
 );
+const multiMember = computed(() => runTargets(props.run).length > 1);
 const summary = computed(() => payload.value.summary);
 const anchorSourceLabels: Record<StepPotentialRow["anchorSource"], string> = {
   event: "事件锚点",
@@ -63,6 +64,19 @@ function hitMembers(row: StepPotentialRow): string[] {
   return [...new Set((row.hitMembers ?? []).filter((member) => member !== ""))];
 }
 
+/**
+ * Resolve one candidate's reporting-member hint to its display name.
+ * @param row Potential row carrying the candidate-stage member id.
+ * @returns The frozen member name, the raw id as fallback, or "" without a hint.
+ */
+function reportedMember(row: StepPotentialRow): string {
+  if (!row.memberId) return "";
+  const members = runTargets(props.run);
+  return (
+    members.find((member) => member.memberId === row.memberId)?.name ?? row.memberId
+  );
+}
+
 function changePage(delta: number): void {
   const next = payload.value.page + delta;
   if (next < 1 || next > pageCount.value) return;
@@ -97,6 +111,7 @@ function changePage(delta: number): void {
             <th>bad case</th>
             <th>进化对象</th>
             <th>case 对象</th>
+            <th>上报成员（提示）</th>
             <th>Session 命中成员</th>
             <th>类型</th>
             <th>触发点</th>
@@ -128,9 +143,24 @@ function changePage(delta: number): void {
                 v-if="row.objectLevel"
                 class="cell-sub"
               >潜在关联 · 对象级</span>
+              <span
+                v-else-if="multiMember"
+                class="cell-sub"
+              >联合待归因</span>
             </td>
             <td class="mono case-object">
               {{ row.objectName }}
+            </td>
+            <td class="reported-by">
+              <span
+                v-if="reportedMember(row)"
+                class="member-chip"
+                title="上报成员提示：仅随归因输入下发，不构成归属结论"
+              >{{ reportedMember(row) }}</span>
+              <span
+                v-else
+                class="empty"
+              >—</span>
             </td>
             <td class="hit-members">
               <span
@@ -183,7 +213,7 @@ function changePage(delta: number): void {
       class="object-level-note"
       data-testid="potential-object-level-note"
     >
-      候选关联保持对象级：case 自身的对象不是成员时不会被强行归到某个成员；成员归属由第 4 步的归因结论判断。
+      多成员 run 的候选一律进入第 4 步的整对象联合归因，case 自身的对象不是成员时不会被强行归到某个成员，上报成员与 Session 命中成员只是提示；「潜在关联 · 对象级」仅保留给带历史对象级报告的 run，成员归属由第 4 步的归因结论判断。
     </p>
     <div
       v-if="payload.total > 0"
@@ -330,6 +360,10 @@ td.id a:hover {
 }
 
 .hit-members {
+  white-space: nowrap;
+}
+
+.reported-by {
   white-space: nowrap;
 }
 

@@ -2530,6 +2530,8 @@ export interface components {
             engine: string;
             /** Evolutionobjectid */
             evolutionObjectId?: string | null;
+            /** Hitmembers */
+            hitMembers?: string[] | null;
             /**
              * Manifestversion
              * @default attribution-execution/v1
@@ -2550,6 +2552,8 @@ export interface components {
             outputSchemaVersion: "probe-report/v2" | "probe-report/v3";
             /** Policyversion */
             policyVersion: string;
+            /** Reportedby */
+            reportedBy?: string | null;
             /**
              * Scope
              * @default member
@@ -6604,10 +6608,12 @@ export interface components {
          * StepPotentialRow
          * @description One included bad case row of step 3.
          *
-         *     ``member_id`` records the member only when the case's own object is a
-         *     member; ``objectLevel`` marks a candidate that stays at the evolution-object
-         *     level. ``hit_members`` is Session context (members that appeared in the
-         *     case's trace), never candidate ownership.
+         *     ``member_id`` is the reporting-member hint written by the candidate stage;
+         *     it never decides candidate ownership or an attribution whitelist.
+         *     ``objectLevel`` is retired for new runs — multi-member candidates are
+         *     joint, and the flag stays readable only for historical runs whose
+         *     attributions carry a real object-scope report. ``hit_members`` is Session
+         *     context (members that appeared in the case's trace), never ownership.
          */
         StepPotentialRow: {
             /**

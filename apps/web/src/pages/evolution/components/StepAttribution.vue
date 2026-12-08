@@ -727,6 +727,14 @@ async function cancelJob(jobId: string): Promise<void> {
           data-testid="attribution-object-level-input"
           title="对象级输入中产出报告的条数，包括最终解析到成员的报告；统计卡的「对象级已归因」只统计仍为对象级的报告。"
         >对象级输入 {{ jobObjectLevelAttributed }}</span>
+        <span
+          data-testid="attribution-joint-input"
+          title="本次按 case 做整对象联合归因的条数，self 与 discovery 同口径。"
+        >联合归因 {{ latestJob.observation.jointCases }}</span>
+        <span
+          data-testid="attribution-unattributed-input"
+          title="联合分析后证据无法归因到任何成员的 case 数；不进入聚类。"
+        >未归因 {{ latestJob.observation.unattributedCases }}</span>
         <span>失败 {{ latestJob.observation.failed }}</span>
         <span>P95 {{ latestJob.observation.p95LatencyMs.toFixed(0) }}ms</span>
         <span>Token {{ latestJob.observation.tokenCount ?? "—" }}</span>

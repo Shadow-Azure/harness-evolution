@@ -260,6 +260,7 @@ class BindingWorker:
                 member_id=member.id or None,
                 blocks=blocks_from_json(item.get("blocks")),
                 has_separator=bool(item.get("has_separator", False)),
+                sub_dir=member.sub_dir,
             )
             for member, item in zip(members, member_snapshots, strict=True)
         )
@@ -279,6 +280,11 @@ class BindingWorker:
         if association.pending:
             await self.acquisition.trigger("target_binding")
         match = await self.matcher.potential_cases(condition, association, resolve_policy(None))
+        # Completion is judged here under the attribution identity of every
+        # included case: single-member conditions look up each owning member,
+        # multi-member conditions look up the evolution-object joint row. Only
+        # the cases the lookup cannot complete are handed to the runner, whose
+        # generation-scoped cache-key upserts keep a re-run idempotent.
         completed = await latest_candidate_reports(
             self.reports, condition, match.included, generation=claim.generation
         )

@@ -31,7 +31,11 @@ from app.db.crud.potential import (
     window_day_boundaries,
 )
 from app.errors import AppError, ErrorCode
-from app.service.evolution.attribution_contracts import default_execution_manifest, is_platform_rule
+from app.service.evolution.attribution_contracts import (
+    canonical_json_hash,
+    default_execution_manifest,
+    is_platform_rule,
+)
 from app.service.evolution.candidate_policy import CandidatePolicy, policy_version
 from app.service.evolution.target_content import (
     DEFAULT_TEMPLATE_SEPARATOR,
@@ -412,6 +416,7 @@ class MatchTarget:
     member_id: str | None = None
     blocks: tuple[TemplateBlock, ...] | None = None
     has_separator: bool = False
+    sub_dir: str = ""
 
     @property
     def revision_candidates(self) -> frozenset[str]:
@@ -830,6 +835,29 @@ def _window_invalid(reason: str, start: date, end: date) -> AppError:
     )
 
 
+def object_scope_version(targets: Sequence[MatchTarget]) -> str:
+    """Hash the frozen member manifest into the joint report's object version.
+
+    Joint attribution files every case under the evolution-object identity with
+    this hash as the report's object version, so cache lookups and completion
+    checks must derive the value from the same member manifest.
+    """
+    return canonical_json_hash(
+        {
+            "members": [
+                {
+                    "objectType": target.object_type,
+                    "objectName": target.object_name,
+                    "version": target.target_version,
+                    "revision": target.target_revision,
+                    "subDir": target.sub_dir,
+                }
+                for target in targets
+            ],
+        },
+    )
+
+
 def target_for_case(condition: MatchCondition, item: PotentialCase) -> MatchTarget:
     """Return the member identity that owns one evaluated case."""
     for target in condition.objects:
@@ -845,7 +873,28 @@ async def latest_candidate_reports(
     *,
     generation: str | None = None,
 ) -> dict[str, tuple[str, str, str]]:
-    """Look up each included case under the revision of its owning member."""
+    """Look up each included case's completed report for its attribution identity.
+
+    A multi-member condition attributes every case jointly under the
+    evolution-object identity (object name = object id, ``member_id`` null, and
+    the member-manifest hash as object version). The object-scoped joint row is
+    the case's completion marker because the runner writes it last: a crash
+    between writes leaves member rows only, and the case re-runs as a whole with
+    the runner's generation-scoped cache-key upserts converging the rows. A
+    single-member condition keeps the historical per-member lookup.
+    """
+    objects = condition.objects
+    if len(objects) >= 2:
+        return await reports.latest_reports(
+            condition.workspace_id,
+            condition.target_type,
+            condition.evolution_object_id or condition.target_name,
+            object_scope_version(objects),
+            tuple(candidate.bad_case_id for candidate in candidates),
+            generation=generation,
+            evolution_object_id=condition.evolution_object_id,
+            member_id=None,
+        )
     grouped: dict[MatchTarget, list[str]] = {}
     for candidate in candidates:
         grouped.setdefault(target_for_case(condition, candidate), []).append(candidate.bad_case_id)
@@ -1608,6 +1657,7 @@ def target_match_condition(
                 member_id=member.id or None,
                 blocks=item.blocks,
                 has_separator=item.has_separator,
+                sub_dir=member.sub_dir,
             )
             for member, item in zip(members, resolved_members, strict=True)
         ),

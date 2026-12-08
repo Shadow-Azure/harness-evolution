@@ -188,10 +188,12 @@ class StepPotentialSummary(IdentityModel):
 class StepPotentialRow(IdentityModel):
     """One included bad case row of step 3.
 
-    ``member_id`` records the member only when the case's own object is a
-    member; ``objectLevel`` marks a candidate that stays at the evolution-object
-    level. ``hit_members`` is Session context (members that appeared in the
-    case's trace), never candidate ownership.
+    ``member_id`` is the reporting-member hint written by the candidate stage;
+    it never decides candidate ownership or an attribution whitelist.
+    ``objectLevel`` is retired for new runs — multi-member candidates are
+    joint, and the flag stays readable only for historical runs whose
+    attributions carry a real object-scope report. ``hit_members`` is Session
+    context (members that appeared in the case's trace), never ownership.
     """
 
     bad_case_id: str
@@ -1221,8 +1223,15 @@ def _session_hit_members(facts: _RunFacts) -> dict[str, list[str]]:
 
 
 def _v2_potential_rows(facts: _RunFacts) -> list[StepPotentialRow]:
-    """Map included candidates to step-3 rows."""
+    """Map included candidates to step-3 rows.
+
+    ``object_level`` is report-driven: only a case whose persisted attributions
+    carry a historical object-scope report shows the retired flag. Joint
+    candidates — self and discovery alike — keep the reporting-member hint and
+    never inherit object-level semantics from a null ``member_id``.
+    """
     hit_members = _session_hit_members(facts)
+    object_cases = _object_scope_cases(facts)
     return [
         StepPotentialRow(
             bad_case_id=candidate.bad_case_id,
@@ -1239,9 +1248,7 @@ def _v2_potential_rows(facts: _RunFacts) -> list[StepPotentialRow]:
             order_state=cast(OrderState, candidate.order_state),
             anchor_source=cast(AnchorSource, candidate.case_anchor_kind or "unknown"),
             member_id=candidate.member_id,
-            object_level=(
-                candidate.member_id is None and _single_member_fallback(facts)[1] is None
-            ),
+            object_level=candidate.bad_case_id in object_cases,
             hit_members=list(hit_members.get(candidate.session_id, ())),
         )
         for candidate in facts.candidates
@@ -1325,6 +1332,20 @@ def _is_object_level_report(facts: _RunFacts, record: AttributionRecord) -> bool
     if len(facts.run.targets) <= 1 or record.member_id is not None:
         return False
     return _report_scope(record) == "object"
+
+
+def _object_scope_cases(facts: _RunFacts) -> set[str]:
+    """Return the cases whose persisted reports include an object-scope report.
+
+    Object scope no longer produces new reports, so this set only ever names
+    the cases of historical runs. The step-3 ``objectLevel`` flag reads from it
+    instead of guessing from a null ``member_id``.
+    """
+    return {
+        record.bad_case_id
+        for record in facts.attributions
+        if _is_object_level_report(facts, record)
+    }
 
 
 def _failure_row(
@@ -1446,10 +1467,12 @@ def _v2_attribution_rows(
 ) -> list[StepAttributionRow]:
     """Map every included candidate and its attribution to step-4 rows.
 
-    A candidate without a report is projected as an object-level row instead of
-    being dropped. A candidate carrying a durable failure annotation gets an
-    independent ``source="failed"`` row with no attribution identity; successful
-    member rows are never replaced by it.
+    A candidate without a report is projected as a pending row instead of being
+    dropped. Multi-member runs no longer give that row object-level semantics:
+    joint routing keeps the reporting-member hint and the row reads as joint
+    attribution that has not run yet. A candidate carrying a durable failure
+    annotation gets an independent ``source="failed"`` row with no attribution
+    identity; successful member rows are never replaced by it.
     """
     primary = reports if reports is not None else facts.attributions_by_case
     member_names = _member_names(facts)
@@ -1467,13 +1490,11 @@ def _v2_attribution_rows(
                 continue
             member_id = candidate.member_id
             member_name = member_names.get(member_id) if member_id else None
-            object_level = member_id is None
             if member_id is None:
                 fallback_id, fallback_name = _single_member_fallback(facts)
                 if fallback_name is not None:
                     member_id = fallback_id
                     member_name = fallback_name
-                    object_level = False
             rows.append(
                 StepAttributionRow(
                     bad_case_id=candidate.bad_case_id,
@@ -1486,7 +1507,7 @@ def _v2_attribution_rows(
                     confidence=None,
                     member_id=member_id,
                     member_name=member_name,
-                    object_level=object_level,
+                    object_level=False,
                     case_object_name=candidate.object_name,
                     object_name=candidate.object_name,
                     object_version=candidate.object_revision,
@@ -1710,11 +1731,9 @@ def _cluster_case_row(
         else (candidate.member_id if candidate is not None else None)
     )
     member_name = member_names.get(member_id) if member_id else None
-    object_level = (
-        _is_object_level_report(facts, record)
-        if record is not None
-        else (member_id is None and len(facts.run.targets) > 1)
-    )
+    # A report-less row is never object-level: object scope no longer produces
+    # new reports, so only a persisted object-scope report can claim the flag.
+    object_level = _is_object_level_report(facts, record) if record is not None else False
     if record is not None and not object_level and member_name is None:
         # Pre-backfill reports keep their probe object name; they are not
         # object-level conclusions just because member_id is null.
