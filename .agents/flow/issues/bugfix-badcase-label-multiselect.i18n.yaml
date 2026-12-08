@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
 #   pnpm run record:i18n -- .agents/flow/issues/bugfix-badcase-label-multiselect.md
-bugfix-badcase-label-multiselect.md: 86a7d5f83e8a03b852403f0658e9efb3316d9ecf
-bugfix-badcase-label-multiselect.en.md: a2b97ae8099d8670cd920d0b38f5b28b6883aa8f
+bugfix-badcase-label-multiselect.md: 9fc2a2c649d6a1c984702a296cb1a7e45e49681d
+bugfix-badcase-label-multiselect.en.md: b4c305f0580023125e0bb08a847d9200cb10a1c9
