@@ -8,7 +8,7 @@ id: bugfix-127
 milestone: bugfix
 depends: []
 priority: P2
-status: backlog
+status: ready
 scope:
   - apps/api/**
   - apps/web/**
