@@ -1,5 +1,5 @@
-// Capture before/after V2 prototype screenshots for the Badcase 类型 tab:
-// the free-text "输入 label" row becomes a multi-select dropdown whose options
+﻿// Capture before/after V2 prototype screenshots for the Badcase 绫诲瀷 tab:
+// the free-text "杈撳叆 label" row becomes a multi-select dropdown whose options
 // are the labels already present in the public badcase catalog.
 // Usage: node capture.mjs <before|after|open>
 //   PROTOTYPE_HTML=<path>  optional prototype file; defaults to ../../harness-evolution.html.
@@ -13,8 +13,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createBrowserPage } from "../../../../tests/support/runtime.mjs";
 
 const phase = process.argv[2];
-if (!["before", "after", "open"].includes(phase)) {
-  console.error("usage: node capture.mjs <before|after|open>");
+if (!["before", "after", "open", "filtered"].includes(phase)) {
+  console.error("usage: node capture.mjs <before|after|open|filtered>");
   process.exit(2);
 }
 
@@ -80,7 +80,7 @@ async function writeShot(session, name, clip) {
 }
 
 /**
- * Capture the Badcase 类型 tab, widening the clip to include the open menu.
+ * Capture the Badcase 绫诲瀷 tab, widening the clip to include the open menu.
  * @param {object} session CDP session.
  * @returns {Promise<void>} Resolves after the PNG is written.
  */
@@ -115,8 +115,9 @@ async function shootTab(session) {
 
 const expect = {
   before: `!!window.V2_READY && !!document.querySelector('.badcase-labels-tab .label-input')`,
-  after: `!!window.V2_READY && !!document.querySelector('.badcase-labels-tab .label-trigger')`,
-  open: `!!window.V2_READY && !!document.querySelector('.badcase-labels-tab .label-trigger')`,
+  after: `!!window.V2_READY && !!document.querySelector('.badcase-labels-tab .label-search') && !document.querySelector('.badcase-labels-tab .label-menu')`,
+  open: `!!window.V2_READY && !!document.querySelector('.badcase-labels-tab .label-search')`,
+  filtered: `!!window.V2_READY && !!document.querySelector('.badcase-labels-tab .label-search')`,
 };
 
 await mkdir(evidenceDir, { recursive: true });
@@ -133,16 +134,27 @@ try {
   });
   await waitUntil(page.session, expect[phase], `${phase} tab`);
   await sleep(900);
-  if (phase === "open") {
+  if (phase === "open" || phase === "filtered") {
     await evaluate(
       page.session,
-      `document.querySelector('[data-v2-label-menu]').click()`,
+      `document.querySelector('[data-v2-label-search]').click()`,
     );
     await waitUntil(
       page.session,
       `!!document.querySelector('.badcase-labels-tab .label-menu')`,
       "open menu",
     );
+    if (phase === "filtered") {
+      // The focus pass re-rendered the picker; set the query on the live node.
+      await evaluate(
+        page.session,
+        `(() => {
+          const search = document.querySelector('[data-v2-label-search]');
+          search.value = 'a';
+          search.dispatchEvent(new Event('input', { bubbles: true }));
+        })()`,
+      );
+    }
     await sleep(400);
   }
   await shootTab(page.session);
