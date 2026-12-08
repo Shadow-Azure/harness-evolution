@@ -43,6 +43,7 @@ from app.third_party_api.git.workspace import (
     GitWorkspaceManager,
     Patch,
     PreparedWorkspace,
+    candidate_branch_ref,
     candidate_local_branch,
     retry_push,
 )
@@ -391,7 +392,7 @@ class EvolutionCandidateService:
             raise ConfigError("patch generation produced no stored patch payload")
         await self._record_patch_generated(run.id, current, bundle, job_id=job_id)
         await checkpoint(self._runs, run.id)
-        candidate_ref = f"{prepared.branch}/candidate/r{current.seq}"
+        candidate_ref = candidate_branch_ref(prepared.branch, current.seq)
         files = tuple(patch.file for patch in bundle.files)
         message = build_candidate_message(
             run,

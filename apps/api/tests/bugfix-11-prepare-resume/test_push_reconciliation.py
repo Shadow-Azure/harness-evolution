@@ -200,7 +200,7 @@ async def test_candidate_resume_resets_a_half_finished_workspace(
     candidate = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
         patch=Patch(file="skills/deep-research/CHANGE.md", lines=("change",)),
         message=f"fix: candidate\n\nHarness-Run-Id: {run.id}",
         reset_workspace=True,
@@ -220,7 +220,7 @@ async def test_candidate_push_reconciles_when_remote_tag_already_advanced(
     run = _run(str(upstream), base_commit)
     manager = _manager(tmp_path, fork)
     prepared = await manager.prepare(run)
-    candidate_ref = f"{prepared.branch}/candidate/r1"
+    candidate_ref = f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1"
     candidate = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
@@ -242,7 +242,7 @@ async def test_candidate_push_reconciles_when_remote_tag_already_advanced(
     resumed = _manager(tmp_path, fork, killed_client)
     await resumed.push_candidate(candidate, expected_remote_commit=None)
 
-    assert _git(fork, "rev-parse", f"refs/tags/{candidate.ref}") == candidate.commit
+    assert _git(fork, "rev-parse", f"refs/heads/{candidate.ref}") == candidate.commit
 
 
 async def test_publish_skips_push_when_remote_already_matches(
