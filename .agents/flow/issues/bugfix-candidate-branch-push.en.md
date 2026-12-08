@@ -8,7 +8,7 @@ id: bugfix-128
 milestone: bugfix
 depends: []
 priority: P2
-status: in-progress
+status: done
 scope:
   - apps/api/**
   - tests/**
