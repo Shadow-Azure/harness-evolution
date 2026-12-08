@@ -25,6 +25,14 @@ class WorkspaceBadCaseLabelRecord:
     assigned_bad_case_count: int
 
 
+@dataclass(frozen=True, slots=True)
+class WorkspaceBadCaseLabelOptionRecord:
+    """One distinct public catalog label and its carrying case count."""
+
+    label: str
+    count: int
+
+
 class WorkspaceBadCaseLabelRepository:
     """Atomically replace label rules and their derived historical assignments."""
 
@@ -154,4 +162,25 @@ class WorkspaceBadCaseLabelRepository:
         return WorkspaceBadCaseLabelRecord(
             items=tuple(labels),
             assigned_bad_case_count=assigned_count,
+        )
+
+    async def options(self) -> tuple[WorkspaceBadCaseLabelOptionRecord, ...]:
+        """Return every distinct public catalog label with its case count.
+
+        The catalog label column is a plain VARCHAR projection, so a single
+        SQL aggregate stays identical across SQLite and MySQL without parsing
+        JSON in the database.
+        """
+        async with self._database.session() as session:
+            rows = await session.execute(
+                select(
+                    bad_cases.c.catalog_label,
+                    func.count().label("case_count"),
+                )
+                .where(bad_cases.c.catalog_label.is_not(None))
+                .group_by(bad_cases.c.catalog_label)
+                .order_by(bad_cases.c.catalog_label),
+            )
+        return tuple(
+            WorkspaceBadCaseLabelOptionRecord(label=str(row[0]), count=int(row[1])) for row in rows
         )

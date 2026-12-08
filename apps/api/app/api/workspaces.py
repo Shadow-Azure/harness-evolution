@@ -14,6 +14,7 @@ from app.service.workspaces.bad_case_labels import WorkspaceBadCaseLabelService
 from app.service.workspaces.schemas import (
     Workspace,
     WorkspaceBadCaseLabelConfiguration,
+    WorkspaceBadCaseLabelOptions,
     WorkspaceBadCaseLabelRequest,
     WorkspaceCreateRequest,
     WorkspaceCredentialCreated,
@@ -133,6 +134,23 @@ async def get_bad_case_labels(
 ) -> WorkspaceBadCaseLabelConfiguration:
     """Return the public badcase labels accepted by this workspace."""
     return await bad_case_labels_from(request).get(access.workspace_id)
+
+
+@router.get(
+    "/{wid}/bad-case-labels/options",
+    dependencies=[Security(BEARER_AUTH)],
+    responses={
+        401: {"model": ErrorResponse, "description": "Authentication is required"},
+        404: {"model": ErrorResponse, "description": "Workspace does not exist"},
+    },
+)
+async def list_bad_case_label_options(
+    wid: WorkspaceId,
+    request: Request,
+    access: Annotated[WorkspaceAccess, Depends(require_workspace_role("viewer"))],
+) -> WorkspaceBadCaseLabelOptions:
+    """Return every distinct public catalog label with its case count."""
+    return await bad_case_labels_from(request).options()
 
 
 @router.put(

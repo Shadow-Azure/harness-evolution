@@ -7,7 +7,11 @@ from app.db.crud.workspace_bad_case_labels import (
     WorkspaceBadCaseLabelRepository,
 )
 from app.errors import AppError, ErrorCode
-from app.service.workspaces.schemas import WorkspaceBadCaseLabelConfiguration
+from app.service.workspaces.schemas import (
+    WorkspaceBadCaseLabelConfiguration,
+    WorkspaceBadCaseLabelOption,
+    WorkspaceBadCaseLabelOptions,
+)
 
 
 class WorkspaceBadCaseLabelService:
@@ -20,6 +24,21 @@ class WorkspaceBadCaseLabelService:
     async def get(self, workspace_id: str) -> WorkspaceBadCaseLabelConfiguration:
         """Return one workspace's complete label configuration."""
         return self._to_configuration(await self._repository.get(workspace_id))
+
+    async def options(self) -> WorkspaceBadCaseLabelOptions:
+        """Return every distinct public catalog label with its case count.
+
+        The option source is a read-only live fact of the shared badcase
+        warehouse, so it is intentionally not scoped to the caller's
+        workspace and never reads the rule table.
+        """
+        records = await self._repository.options()
+        return WorkspaceBadCaseLabelOptions(
+            items=[
+                WorkspaceBadCaseLabelOption(label=record.label, count=record.count)
+                for record in records
+            ],
+        )
 
     async def replace(
         self,
