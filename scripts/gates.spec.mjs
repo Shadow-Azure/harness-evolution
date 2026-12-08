@@ -835,7 +835,8 @@ test("test gates execute frontend, backend, integration, and 80% coverage", () =
 test("focused backend tests forward path arguments through the API runner", async () => {
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
-  const output = await promisify(execFile)("pnpm", ["test:api", "--", "tests/identity"], {
+  const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+  const output = await promisify(execFile)(pnpm, ["test:api", "--", "tests/identity"], {
     cwd: process.cwd(),
     encoding: "utf8",
   });

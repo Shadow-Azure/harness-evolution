@@ -28,6 +28,7 @@ from app.third_party_api.git.workspace import (
     Patch,
     _is_scratch_status_line,
     _run_process,
+    candidate_local_branch,
     retry_push,
 )
 
@@ -326,7 +327,7 @@ async def test_replaying_an_unacknowledged_local_commit_keeps_the_candidate_bran
     message = build_candidate_message(
         run, round_seq=1, trace=trace, patch_sha256=patch.sha256, created_at=NOW, web_base_url=None
     )
-    ref = f"{prepared.branch}/candidate/r1"
+    ref = f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1"
     candidate = await manager.create_candidate(
         prepared, run_branch=prepared.branch, candidate_ref=ref, patch=patch, message=message
     )
@@ -337,7 +338,7 @@ async def test_replaying_an_unacknowledged_local_commit_keeps_the_candidate_bran
     assert len(commits) == 1
     assert replay.push_url == str(fork)
     await manager.push_candidate(replay, expected_remote_commit=None)
-    assert _git(fork, "rev-parse", f"refs/tags/{ref}") == candidate.commit
+    assert _git(fork, "rev-parse", f"refs/heads/{ref}") == candidate.commit
     assert _git(bare, "tag", "--list", ref) == ""
 
 
@@ -370,7 +371,7 @@ async def test_create_candidate_bundle_commits_stageable_files_and_reuses_the_co
         created_at=NOW,
         web_base_url=None,
     )
-    ref = f"{prepared.branch}/candidate/r1"
+    ref = f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1"
 
     candidate = await manager.create_candidate_bundle(
         prepared,
@@ -491,7 +492,7 @@ async def test_legacy_create_candidate_still_rejects_git_paths(
         await manager.create_candidate(
             prepared,
             run_branch=prepared.branch,
-            candidate_ref=f"{prepared.branch}/candidate/r1",
+            candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
             patch=patch,
             message=message,
         )
@@ -526,7 +527,7 @@ async def test_create_candidate_still_commits_the_legacy_harness_evolution_patch
     candidate = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
         patch=patch,
         message=message,
     )
@@ -587,7 +588,7 @@ async def test_untracked_harness_evolution_scratch_does_not_block_a_candidate(
     candidate = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
         patch=patch,
         message=message,
     )
@@ -627,7 +628,7 @@ async def test_modified_tracked_file_still_blocks_a_candidate(
         await manager.create_candidate(
             prepared,
             run_branch=prepared.branch,
-            candidate_ref=f"{prepared.branch}/candidate/r1",
+            candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
             patch=patch,
             message=message,
         )
@@ -668,7 +669,7 @@ async def test_candidate_accept_amends_ffs_run_branch_and_removes_candidate(
     candidate = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
         patch=Patch(
             file="skills/deep-research/EVOLUTION.md",
             lines=("placeholder candidate",),
@@ -676,7 +677,7 @@ async def test_candidate_accept_amends_ffs_run_branch_and_removes_candidate(
         message=candidate_message,
     )
     await manager.push_candidate(candidate, expected_remote_commit=None)
-    remote_candidate = _git(bare, "rev-parse", f"refs/tags/{candidate.ref}")
+    remote_candidate = _git(bare, "rev-parse", f"refs/heads/{candidate.ref}")
     assert remote_candidate == candidate.commit
 
     accepted_message = build_accepted_message(
@@ -706,7 +707,7 @@ async def test_candidate_accept_amends_ffs_run_branch_and_removes_candidate(
     run_branch_log = _git(bare, "log", "--format=%s", prepared.branch)
     assert "修复检索索引读取失败" in run_branch_log
     remote_candidate_after = subprocess.run(
-        ("git", "ls-remote", "--tags", str(bare), f"refs/tags/{candidate.ref}"),
+        ("git", "ls-remote", "--heads", str(bare), f"refs/heads/{candidate.ref}"),
         check=True,
         capture_output=True,
         text=True,
@@ -731,7 +732,7 @@ async def test_accept_is_replayable_after_transient_candidate_push_failure(
     candidate = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
         patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("candidate",)),
         message=build_candidate_message(
             run,
@@ -760,7 +761,7 @@ async def test_accept_is_replayable_after_transient_candidate_push_failure(
 
     async def fail_first_candidate_push(cwd: Path, argv: tuple[str, ...]) -> None:
         nonlocal candidate_push_count
-        if any(f"refs/tags/{candidate.ref}" in argument for argument in argv):
+        if any(f"refs/heads/{candidate.ref}" in argument for argument in argv):
             candidate_push_count += 1
             if candidate_push_count == 1:
                 raise GitOperationError("candidate push timed out", stage="push", retryable=True)
@@ -806,7 +807,7 @@ async def test_accept_is_replayable_after_run_branch_push_failure(
     candidate = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
         patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("candidate",)),
         message=build_candidate_message(
             run,
@@ -874,7 +875,7 @@ async def test_accept_cleanup_failures_are_non_blocking_with_warnings(
     candidate = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
         patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("candidate",)),
         message=build_candidate_message(
             run,
@@ -902,7 +903,7 @@ async def test_accept_cleanup_failures_are_non_blocking_with_warnings(
     async def fail_delete(*_args: object, **_kwargs: object) -> None:
         raise GitOperationError("delete denied", stage="push")
 
-    monkeypatch.setattr(manager, "_delete_remote_tag", fail_delete)
+    monkeypatch.setattr(manager, "_delete_candidate_ref", fail_delete)
     remote_cleanup = await manager.accept_candidate(
         candidate,
         run_branch=prepared.branch,
@@ -919,7 +920,7 @@ async def test_accept_cleanup_failures_are_non_blocking_with_warnings(
     local_candidate = await local_manager.create_candidate(
         local_prepared,
         run_branch=local_prepared.branch,
-        candidate_ref=f"{local_prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{local_prepared.branch.removeprefix('evo/')}-r1",
         patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("candidate",)),
         message=build_candidate_message(
             replace(run, id="run-local-cleanup"),
@@ -981,7 +982,7 @@ async def test_accept_does_not_read_commit_message_after_run_branch_publication(
     candidate = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
         patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("candidate",)),
         message=build_candidate_message(
             run,
@@ -1048,7 +1049,7 @@ async def test_accept_replay_rejects_amended_tree_with_a_different_parent(
     candidate = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
         patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("candidate",)),
         message=build_candidate_message(
             run,
@@ -1130,7 +1131,7 @@ async def test_reject_deletes_candidate_and_leaves_run_branch_unchanged(
     candidate = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
         patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("rejected",)),
         message=build_candidate_message(
             _run(str(bare), base_commit),
@@ -1154,12 +1155,174 @@ async def test_reject_deletes_candidate_and_leaves_run_branch_unchanged(
     assert _git(bare, "rev-parse", prepared.branch) == base_commit
     assert _git(candidate.workspace_path, "branch", "--show-current") == prepared.branch
     remote_candidate_after = subprocess.run(
-        ("git", "ls-remote", "--tags", str(bare), f"refs/tags/{candidate.ref}"),
+        ("git", "ls-remote", "--heads", str(bare), f"refs/heads/{candidate.ref}"),
         check=True,
         capture_output=True,
         text=True,
     ).stdout
     assert remote_candidate_after == ""
+
+
+async def test_legacy_tag_candidate_reject_keeps_tag_semantics(
+    tmp_path: Path,
+    remote_repo: tuple[Path, Path, str],
+) -> None:
+    """Rounds persisted before the branch migration still resolve and delete tags."""
+    bare, _seed, base_commit = remote_repo
+    manager = GitWorkspaceManager(
+        repos_root=tmp_path / "repos",
+        workspaces_root=tmp_path / "workspaces",
+    )
+    run = _run(str(bare), base_commit)
+    prepared = await manager.prepare(run)
+    staged = await manager.create_candidate(
+        prepared,
+        run_branch=prepared.branch,
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
+        patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("legacy",)),
+        message=build_candidate_message(
+            run,
+            round_seq=1,
+            trace=CandidateTrace(
+                "cluster-1", "检索索引读取失败", ("probe-1",), ("case-1",), "分析"
+            ),
+            patch_sha256="a" * 64,
+            created_at=NOW,
+            web_base_url=None,
+        ),
+    )
+    legacy_ref = f"{prepared.branch}/candidate/r1"
+    legacy_local = candidate_local_branch(legacy_ref)
+    await manager._git_checked(
+        staged.workspace_path,
+        ("git", "branch", "-m", staged.local_branch, legacy_local),
+        stage="workspace",
+        failure="legacy branch rename failed",
+    )
+    await manager._push_checked(
+        staged.workspace_path,
+        ("git", "push", "origin", f"{staged.commit}:refs/tags/{legacy_ref}"),
+    )
+    legacy = replace(staged, local_branch=legacy_local, ref=legacy_ref)
+    assert _git(bare, "rev-parse", f"refs/tags/{legacy_ref}") == staged.commit
+
+    await manager.reject_candidate(legacy, run_branch=prepared.branch)
+
+    assert _git(bare, "rev-parse", prepared.branch) == base_commit
+    remote_tag_after = subprocess.run(
+        ("git", "ls-remote", "--tags", str(bare), f"refs/tags/{legacy_ref}"),
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert remote_tag_after == ""
+    assert _git(staged.workspace_path, "branch", "--show-current") == prepared.branch
+
+
+async def test_legacy_tag_candidate_accept_keeps_tag_semantics(
+    tmp_path: Path,
+    remote_repo: tuple[Path, Path, str],
+) -> None:
+    """Accepting a legacy round amends, fast-forwards, and deletes only the tag."""
+    bare, _seed, base_commit = remote_repo
+    manager = GitWorkspaceManager(
+        repos_root=tmp_path / "repos",
+        workspaces_root=tmp_path / "workspaces",
+    )
+    run = _run(str(bare), base_commit)
+    prepared = await manager.prepare(run)
+    trace = CandidateTrace("cluster-1", "检索索引读取失败", ("probe-1",), ("case-1",), "分析")
+    staged = await manager.create_candidate(
+        prepared,
+        run_branch=prepared.branch,
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
+        patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("legacy",)),
+        message=build_candidate_message(
+            run,
+            round_seq=1,
+            trace=trace,
+            patch_sha256="a" * 64,
+            created_at=NOW,
+            web_base_url=None,
+        ),
+    )
+    legacy_ref = f"{prepared.branch}/candidate/r1"
+    legacy_local = candidate_local_branch(legacy_ref)
+    await manager._git_checked(
+        staged.workspace_path,
+        ("git", "branch", "-m", staged.local_branch, legacy_local),
+        stage="workspace",
+        failure="legacy branch rename failed",
+    )
+    await manager._push_checked(
+        staged.workspace_path,
+        ("git", "push", "origin", f"{staged.commit}:refs/tags/{legacy_ref}"),
+    )
+    legacy = replace(staged, local_branch=legacy_local, ref=legacy_ref)
+
+    final = await manager.accept_candidate(
+        legacy,
+        run_branch=prepared.branch,
+        message=build_accepted_message(
+            run,
+            round_seq=1,
+            trace=trace,
+            patch_sha256="a" * 64,
+            created_at=NOW,
+            evaluated_commit=staged.commit,
+            current_score=80.0,
+            candidate_score=85.0,
+            reason="候选分高于基线",
+            web_base_url=None,
+        ),
+    )
+
+    assert final.commit != staged.commit
+    assert _git(bare, "rev-parse", prepared.branch) == final.commit
+    remote_tag_after = subprocess.run(
+        ("git", "ls-remote", "--tags", str(bare), f"refs/tags/{legacy_ref}"),
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert remote_tag_after == ""
+    remote_heads = subprocess.run(
+        ("git", "ls-remote", "--heads", str(bare)),
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert f"refs/heads/{prepared.branch}" in remote_heads
+    assert "evo-candidate/" not in remote_heads
+
+
+async def test_create_candidate_rejects_the_legacy_tag_ref_format(
+    tmp_path: Path,
+    remote_repo: tuple[Path, Path, str],
+) -> None:
+    """New rounds can no longer create candidates under the legacy tag-shaped ref."""
+    bare, _seed, base_commit = remote_repo
+    manager = GitWorkspaceManager(
+        repos_root=tmp_path / "repos",
+        workspaces_root=tmp_path / "workspaces",
+    )
+    prepared = await manager.prepare(_run(str(bare), base_commit))
+
+    with pytest.raises(GitOperationError, match="candidate ref does not match the run"):
+        await manager.create_candidate(
+            prepared,
+            run_branch=prepared.branch,
+            candidate_ref=f"{prepared.branch}/candidate/r1",
+            patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("x",)),
+            message=build_candidate_message(
+                _run(str(bare), base_commit),
+                round_seq=1,
+                trace=CandidateTrace("cluster-1", "检索", (), (), "分析"),
+                patch_sha256="a" * 64,
+                created_at=NOW,
+                web_base_url=None,
+            ),
+        )
 
 
 async def test_prepare_rebuilds_a_ref_cache_when_the_target_repo_url_changes(
@@ -1224,7 +1387,7 @@ async def test_disabled_push_performs_no_remote_mutation_for_any_candidate_stage
     first = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
         patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("local accepted",)),
         message=build_candidate_message(
             run,
@@ -1257,7 +1420,7 @@ async def test_disabled_push_performs_no_remote_mutation_for_any_candidate_stage
     second = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r2",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r2",
         patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("local rejected",)),
         message=build_candidate_message(
             run,
@@ -1292,7 +1455,7 @@ async def test_candidate_publication_rejects_dirty_missing_trailer_and_divergent
         await manager.create_candidate(
             prepared,
             run_branch=prepared.branch,
-            candidate_ref=f"{prepared.branch}/candidate/r1",
+            candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
             patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("x",)),
             message="candidate",
         )
@@ -1302,7 +1465,7 @@ async def test_candidate_publication_rejects_dirty_missing_trailer_and_divergent
         await manager.create_candidate(
             prepared,
             run_branch=prepared.branch,
-            candidate_ref=f"{prepared.branch}/candidate/r1",
+            candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
             patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("x",)),
             message="candidate",
         )
@@ -1322,7 +1485,7 @@ async def test_candidate_publication_rejects_dirty_missing_trailer_and_divergent
     )
     from app.third_party_api.git.workspace import CandidateWorkspace, candidate_local_branch
 
-    candidate_ref = f"{prepared.branch}/candidate/r1"
+    candidate_ref = f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1"
     local_branch = candidate_local_branch(candidate_ref)
     _git(prepared.path, "branch", "-m", local_branch)
 
@@ -1401,7 +1564,7 @@ async def test_reject_returns_cleanup_warning_only_for_candidate_deletion_failur
     candidate = await manager.create_candidate(
         prepared,
         run_branch=prepared.branch,
-        candidate_ref=f"{prepared.branch}/candidate/r1",
+        candidate_ref=f"evo-candidate/{prepared.branch.removeprefix('evo/')}-r1",
         patch=Patch(file="skills/deep-research/EVOLUTION.md", lines=("reject",)),
         message=build_candidate_message(
             run,
@@ -1417,7 +1580,7 @@ async def test_reject_returns_cleanup_warning_only_for_candidate_deletion_failur
     async def fail_delete(*_args: object, **_kwargs: object) -> None:
         raise GitOperationError("delete denied", stage="push")
 
-    monkeypatch.setattr(manager, "_delete_remote_tag", fail_delete)
+    monkeypatch.setattr(manager, "_delete_candidate_ref", fail_delete)
     warning = await manager.reject_candidate(candidate, run_branch=prepared.branch)
 
     assert warning == "delete denied"

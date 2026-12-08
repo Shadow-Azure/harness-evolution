@@ -78,7 +78,7 @@ Harness Evolution 是一个**面向 coding agent 的轨迹查看与问题诊断 
 | D3 | 契约事实源 | **FastAPI OpenAPI 为唯一事实源**，`openapi-typescript` 生成 TS 类型存入 `packages/contracts` | 保留仓库"contracts 是共享协议唯一来源"的约定，但内容改为生成物 + CI 防漂移校验 |
 | D4 | 演示数据与外部数据（2026-10-22；V2 由 D21/D23 修订） | **V1 问题数据来自外部同步，V2 主通道改为空间上报；演示数据用 `fixtures/` + `seed` 灌入真实表**，运行时没有 Stub Provider 分支 | API 契约全真；UI 永远读真实表；V2 的 bad case 写入与归因生成都在本服务边界内。详见 [01 §5](01-architecture.md) |
 | D5 | 部署形态（2026-10-22 修订） | **SaaS 服务**：多用户、远程访问、MySQL 主库；不再是本地单机工具 | 引入鉴权、用户体系与远程部署；原先"预留服务化"的接缝全部兑现 |
-| D6 | 自进化边界（2026-10-23 修订） | **V1 真实修改 skill/agent 文件、candidate commit、push 临时 ref 供评测，接纳后 fast-forward run 分支**；聚类与 patch 内容、评测分数为占位 | candidate 先 push 到 `.../candidate/r{n}` 再评测；接纳 amend + ff，拒绝删 candidate；run 分支只含已接纳 commit；push 失败 blocked |
+| D6 | 自进化边界（2026-10-23 修订；2026-12-08 候选改分支） | **V1 真实修改 skill/agent 文件、candidate commit、push 临时 ref 供评测，接纳后 fast-forward run 分支**；聚类与 patch 内容、评测分数为占位 | candidate 以分支 `evo-candidate/{date}-{runId}-r{n}` push 后再评测（旧 run 的 tag 形态按旧语义清理）；接纳 amend + ff，拒绝删候选分支；run 分支只含已接纳 commit；push 失败 blocked |
 | D7 | 进度推送 | **页面级 SSE**：仅 `preparing/running` 的 run 订阅；ticket 绑定 topics 与 cursor，完成/阻塞即关闭；轨迹归一化走 REST 轮询 | EventSource 不能带头，用一次性票据；已完成任务不建 SSE |
 | D8 | 范围裁剪（2026-10-22） | **时间线页面（原型 B 页）不做，完整时间线由外部平台承担** | 本服务只保留 `user_turns` 用户输入锚点，消息/内容块不落库；移除时间线路由、接口、组件与对应里程碑 issue。见 [02 §2.1](02-features.md) |
 | D9 | 数据库可替换（2026-10-22） | **MySQL 是默认主库**；存储层提供统一 `Database` 接口，SQLite 适配器保留用于测试与本地开发 | 表结构按跨库通用类型设计；生产连 MySQL，测试用 SQLite，业务代码与前端零改动。见 [04 §4](04-backend-architecture.md) |
@@ -86,7 +86,7 @@ Harness Evolution 是一个**面向 coding agent 的轨迹查看与问题诊断 
 | D11 | 鉴权（2026-10-22） | **自建账号 + JWT**（users 表 + argon2 + access/refresh token） | 不依赖外部 SSO；初始管理员由 env 播种；后续用户由管理员创建 |
 | D12 | 轨迹来源（2026-10-24 修订） | **第三方脚本只写 `trajectory_payloads`（每 agent 一行原始 JSONL，带 `runtime_key`）；本服务后台定时（默认 60s）+ 单飞锁读取并归一化，admin 可手动立即处理，不采集/扫描外部源表**；上游接口 pull 保留，拉到后写同一张 payload 表 | payload 只存一份；`source_records` 只是处理索引；定时 + 单飞锁避免并发；手动 sync 复用运行中的任务；幂等靠 `(runtime_key, root_session_id, agent_id)` + hash + per-runtime `parser_version` |
 | D13 | 进化对象配置（2026-10-23；V2 按空间） | **只有当前空间配置且启用的 skill/agent 才能自进化**；配置含 repoUrl/subDir/defaultRef/enabled；入口在向导提示文案内的「配置页」链接 → 配置页 | 从远端仓库拉取并按分支/tag 取基线；版本列表来自远端 tag；V2 向导不再做模型多选 |
-| D14 | 自进化 git 流程（2026-10-23） | **candidate commit → push 临时 candidate ref → 评测 → 接纳 amend + fast-forward run 分支 / 拒绝删 candidate；push 是评测前置条件** | run 分支只含已接纳 commit，评测用 `.../candidate/r{n}`；push 失败 run 进入 blocked，3 次立即 + 1/5/15min 退避，`/retry` 恢复 |
+| D14 | 自进化 git 流程（2026-10-23；2026-12-08 候选改分支） | **candidate commit → push 临时 candidate 分支 → 评测 → 接纳 amend + fast-forward run 分支 / 拒绝删候选分支；push 是评测前置条件** | run 分支只含已接纳 commit，评测用 `evo-candidate/{date}-{runId}-r{n}` 分支（旧 run 的 tag 形态按旧语义清理）；push 失败 run 进入 blocked，3 次立即 + 1/5/15min 退避，`/retry` 恢复 |
 | D15 | 执行过程与异常（2026-10-23） | **所有阶段/候选/评测/推送事件与异常写 `evolution_run_events`**；Web UI 读库展示，SSE 只做实时通知 | 刷新/重进不丢执行历史；失败与中断可定位；异常脱敏后入库 |
 
 | D16 | UI 控件与主题（2026-10-24） | **Element Plus 只做表单控件、弹窗、日期、分页与消息；布局和业务组件自研；首版只做亮色，令牌结构保留暗色扩展位** | 视觉以原型设计令牌为准；Element Plus 只做少量变量映射，避免整站组件化导致视觉偏离原型。见 [03 §2](03-frontend-architecture.md) · [03 §9](03-frontend-architecture.md) |

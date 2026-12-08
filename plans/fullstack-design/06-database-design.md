@@ -707,7 +707,7 @@ erDiagram
 | `duration_ms` | `INTEGER` NULL | 耗时（毫秒） |
 | `error_message` | `TEXT` NULL | 本轮失败原因（脱敏）；`status=failed` 时非空 |
 | `patch` | JSON | `{file, lines[]}`（占位内容，真实落盘） |
-| `candidate_ref` | `VARCHAR(255)` | 本轮 candidate 的逻辑 ref，如 `evo/.../candidate/r1`；远端发布模式同时存在对应临时 tag，本地模式只保留该追踪名与本地 commit；与同名 run 分支分处 tag/head 命名空间以避免 Git ref 前缀冲突 |
+| `candidate_ref` | `VARCHAR(255)` | 本轮 candidate 的远端分支名，如 `evo-candidate/{date}-{run_id}-r1`（`refs/heads` 下真实分支）；迁移前的旧 run 持久化 `evo/.../candidate/r1` 形态，按旧 tag 语义解析与清理 |
 | `candidate_commit` | `CHAR(40)` NULL | candidate commit SHA（评测对象） |
 | `candidate_message` | `TEXT` NULL | candidate commit message |
 | `push_status` | `VARCHAR(16)` | `pending` / `pushing` / `succeeded` / `skipped` / `failed` |
