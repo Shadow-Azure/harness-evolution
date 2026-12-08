@@ -348,4 +348,40 @@ describe("Badcase 类型 label management tab", () => {
       "已选 1 / 1",
     );
   });
+
+  it("treats reordering the same label set as clean when the server order differs", async () => {
+    // Server snapshots arrive in SQL collation order; the draft re-sorts with
+    // JS order after every toggle, so equal sets may sit in different orders.
+    mockLabelEndpoints(["tool-use", "code-review"]);
+    const wrapper = await mountTab();
+
+    await openPicker(wrapper);
+    await checkOption(wrapper, "code-review", false);
+    await checkOption(wrapper, "code-review", true);
+
+    expect(chipLabels(wrapper)).toEqual(["code-review", "tool-use"]);
+    expect(wrapper.find("[data-testid='bad-case-label-dirty']").exists()).toBe(false);
+  });
+
+  it("compares mixed-case label sets by content, not by sort order", async () => {
+    // Under a case-insensitive MySQL collation the server may return
+    // ["review", "Review"] while the JS draft sorts it as ["Review", "review"];
+    // dirty tracking follows the label content, never the ordering.
+    mockLabelEndpoints(
+      ["review", "Review"],
+      0,
+      optionPayload([
+        { label: "review", count: 1 },
+        { label: "Review", count: 2 },
+      ]),
+    );
+    const wrapper = await mountTab();
+
+    await openPicker(wrapper);
+    await checkOption(wrapper, "Review", false);
+    await checkOption(wrapper, "Review", true);
+
+    expect(chipLabels(wrapper)).toEqual(["Review", "review"]);
+    expect(wrapper.find("[data-testid='bad-case-label-dirty']").exists()).toBe(false);
+  });
 });

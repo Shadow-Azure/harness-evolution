@@ -110,6 +110,33 @@ async def test_options_are_deduplicated_sorted_and_counted(
     }
 
 
+async def test_options_keep_case_variant_labels_distinct(
+    workspace_client: tuple[FastAPI, httpx.AsyncClient],
+) -> None:
+    """Labels differing only in case are distinct contract values, never one row."""
+    app, client = workspace_client
+    database = app.state.database
+    workspace_id = await insert_workspace(database, name="Options case variants")
+    member_id = await create_user(database, username="case-variant-member")
+    await insert_member(database, workspace_id=workspace_id, user_id=member_id, role="member")
+    await _insert_catalog_case(app, case_id="case-review-upper-a", label="Review")
+    await _insert_catalog_case(app, case_id="case-review-upper-b", label="Review")
+    await _insert_catalog_case(app, case_id="case-review-lower", label="review")
+
+    response = await client.get(
+        f"/api/workspaces/{workspace_id}/bad-case-labels/options",
+        headers=bearer(access_token(app, user_id=member_id)),
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [
+            {"label": "Review", "count": 2},
+            {"label": "review", "count": 1},
+        ],
+    }
+
+
 async def test_options_stay_read_only_over_label_rule_changes(
     workspace_client: tuple[FastAPI, httpx.AsyncClient],
 ) -> None:

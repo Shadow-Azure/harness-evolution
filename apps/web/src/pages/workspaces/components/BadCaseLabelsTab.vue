@@ -36,9 +36,24 @@ const operationError = ref("");
 const pickerRoot = ref<HTMLElement | null>(null);
 const searchInput = ref<HTMLInputElement | null>(null);
 
-/** Identity comparison for label lists; order-sensitive because both sides sort. */
+/**
+ * Multiset comparison for label lists: the same labels with the same
+ * repetitions compare clean in any order, because the draft sorts with JS
+ * order while the server snapshot arrives in SQL collation order.
+ * @param left One label list.
+ * @param right The other label list.
+ * @returns Whether both lists hold the same labels with equal repetitions.
+ */
 function sameLabels(left: string[], right: string[]): boolean {
-  return left.join("\u0000") === right.join("\u0000");
+  if (left.length !== right.length) return false;
+  const counts = new Map<string, number>();
+  for (const label of left) counts.set(label, (counts.get(label) ?? 0) + 1);
+  for (const label of right) {
+    const remaining = (counts.get(label) ?? 0) - 1;
+    if (remaining < 0) return false;
+    counts.set(label, remaining);
+  }
+  return true;
 }
 
 // Switching workspace discards unsaved edits: adopt the new workspace's snapshot.

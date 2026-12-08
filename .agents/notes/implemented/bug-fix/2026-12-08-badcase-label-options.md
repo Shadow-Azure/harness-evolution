@@ -10,7 +10,7 @@ Status: implemented
 
 ## Decision
 
-新增只读 `GET /api/workspaces/{wid}/bad-case-labels/options`：路由沿用既有 `require_workspace_role("viewer")` 的空间成员读边界，业务规则在 `WorkspaceBadCaseLabelService.options()`，存储在 `WorkspaceBadCaseLabelRepository.options()` 的单条 SQL 聚合（`SELECT catalog_label, COUNT(*) … WHERE catalog_label IS NOT NULL GROUP BY catalog_label ORDER BY catalog_label`；该列是同步验证后的 VARCHAR 投影，SQLite 与 MySQL 行为一致，不在 SQL 中解析 JSON，不需要分页）。不建持久 label 字典表：options 每次实时查询公共事实，不读规则表。前端 `BadCaseLabelsTab.vue` 移除自由文本入口，改为对齐 V2 原型（`plans/ui-prototype-v2/harness-evolution.html` 的 `v2LabelPicker` 与 `.label-picker` CSS）的手写搜索组合框：常驻搜索框点击或聚焦展开多选列表，输入实时大小写不敏感过滤，「全选」只把当前过滤可见项并入草稿，「清空」清空全部草稿，勾选写既有 draft 后保存仍走完整集合替换的 PUT。不使用 `ElSelect`：原型要求勾选后回焦搜索框、页脚常显计数等细节，组件库多选无法贴合。
+新增只读 `GET /api/workspaces/{wid}/bad-case-labels/options`：路由沿用既有 `require_workspace_role("viewer")` 的空间成员读边界，业务规则在 `WorkspaceBadCaseLabelService.options()`，存储在 `WorkspaceBadCaseLabelRepository.options()` 的单条 SQL 聚合（`SELECT catalog_label, COUNT(*) … WHERE catalog_label IS NOT NULL`，GROUP BY 与 ORDER BY 走 `binary_key` 字节键——MySQL 下 `CAST(catalog_label AS BINARY)`，SQLite 保持原列——使仅大小写不同的 label 保持独立行，与「匹配区分大小写」契约一致；该列是同步验证后的 VARCHAR 投影，不在 SQL 中解析 JSON，不需要分页）。不建持久 label 字典表：options 每次实时查询公共事实，不读规则表。前端 `BadCaseLabelsTab.vue` 移除自由文本入口，改为对齐 V2 原型（`plans/ui-prototype-v2/harness-evolution.html` 的 `v2LabelPicker` 与 `.label-picker` CSS）的手写搜索组合框：常驻搜索框点击或聚焦展开多选列表，输入实时大小写不敏感过滤，「全选」只把当前过滤可见项并入草稿，「清空」清空全部草稿，草稿与服务端快照按多重集比较（序不敏感、重复度敏感，两端排序键不同不产生虚假脏状态），勾选写既有 draft 后保存仍走完整集合替换的 PUT。不使用 `ElSelect`：原型要求勾选后回焦搜索框、页脚常显计数等细节，组件库多选无法贴合。
 
 ## Alternatives considered
 
