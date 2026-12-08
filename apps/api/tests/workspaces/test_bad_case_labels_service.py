@@ -88,3 +88,79 @@ async def test_reconciliation_rolls_back_rules_and_assignments_together(
 
     assert labels == ["old-label"]
     assert assignments == []
+
+
+async def test_options_project_distinct_labels_with_public_counts(
+    workspace_client: tuple[FastAPI, object],
+) -> None:
+    """The options source is a live read-only fact of the public warehouse."""
+    app, _client = workspace_client
+    database = app.state.database
+    now = now_shanghai()
+    async with database.transaction() as session:
+        await session.execute(
+            insert(bad_cases).values(
+                bad_case_id="options-tools-a",
+                workspace_id="ws-default",
+                bad_case_session_id="session-options-tools-a",
+                bad_case_type="self",
+                object_name="review",
+                object_type="skill",
+                title="Options tools a",
+                bad_case_description="Options fixture.",
+                catalog_label="tool-use",
+                created_at=now,
+                updated_at=now,
+            ),
+        )
+        await session.execute(
+            insert(bad_cases).values(
+                bad_case_id="options-tools-b",
+                workspace_id="ws-default",
+                bad_case_session_id="session-options-tools-b",
+                bad_case_type="self",
+                object_name="review",
+                object_type="skill",
+                title="Options tools b",
+                bad_case_description="Options fixture.",
+                catalog_label="tool-use",
+                created_at=now,
+                updated_at=now,
+            ),
+        )
+        await session.execute(
+            insert(bad_cases).values(
+                bad_case_id="options-api",
+                workspace_id="ws-default",
+                bad_case_session_id="session-options-api",
+                bad_case_type="self",
+                object_name="review",
+                object_type="skill",
+                title="Options api",
+                bad_case_description="Options fixture.",
+                catalog_label="api-regression",
+                created_at=now,
+                updated_at=now,
+            ),
+        )
+        await session.execute(
+            insert(bad_cases).values(
+                bad_case_id="options-null",
+                workspace_id="ws-default",
+                bad_case_session_id="session-options-null",
+                bad_case_type="self",
+                object_name="review",
+                object_type="skill",
+                title="Options null",
+                bad_case_description="Options fixture.",
+                created_at=now,
+                updated_at=now,
+            ),
+        )
+
+    options = await app.state.bad_case_labels.options()
+
+    assert [(option.label, option.count) for option in options.items] == [
+        ("api-regression", 1),
+        ("tool-use", 2),
+    ]
