@@ -71,5 +71,13 @@ export type WorkspaceBadCaseLabelConfiguration =
 export type WorkspaceBadCaseLabelRequest =
   components["schemas"]["WorkspaceBadCaseLabelRequest"];
 
+/** One distinct public catalog label with its carrying case count. */
+export type WorkspaceBadCaseLabelOption =
+  components["schemas"]["WorkspaceBadCaseLabelOption"];
+
+/** Every distinct public catalog label in lexicographic label order. */
+export type WorkspaceBadCaseLabelOptions =
+  components["schemas"]["WorkspaceBadCaseLabelOptions"];
+
 /** Current user plus every workspace they can see for this session. */
 export type SessionPayload = components["schemas"]["SessionPayload"];

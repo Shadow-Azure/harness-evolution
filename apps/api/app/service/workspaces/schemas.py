@@ -176,3 +176,16 @@ class WorkspaceBadCaseLabelConfiguration(WorkspaceModel):
 
     items: list[str]
     assigned_bad_case_count: int = Field(ge=0)
+
+
+class WorkspaceBadCaseLabelOption(WorkspaceModel):
+    """One distinct public catalog label with its carrying case count."""
+
+    label: str
+    count: int = Field(ge=0)
+
+
+class WorkspaceBadCaseLabelOptions(WorkspaceModel):
+    """Every distinct public catalog label in lexicographic label order."""
+
+    items: list[WorkspaceBadCaseLabelOption]

@@ -512,6 +512,8 @@ export type {
   Workspace,
   WorkspaceAdmin,
   WorkspaceBadCaseLabelConfiguration,
+  WorkspaceBadCaseLabelOption,
+  WorkspaceBadCaseLabelOptions,
   WorkspaceBadCaseLabelRequest,
   WorkspaceCreateRequest,
   WorkspaceCredential,
