@@ -51,7 +51,7 @@ from app.third_party_api.git.workspace import (
 NOW = datetime(2026, 10, 28, 12, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
 RUN_ID = "run-retry"
 ROUND_ID = "round-retry"
-CANDIDATE_REF = "evo/20261028-run-retry/candidate/r1"
+CANDIDATE_REF = "evo-candidate/20261028-run-retry-r1"
 CANDIDATE_COMMIT = "b" * 40
 
 
