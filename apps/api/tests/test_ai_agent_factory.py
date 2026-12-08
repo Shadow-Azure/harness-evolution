@@ -73,6 +73,8 @@ def isolated_ai_agent_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "HE_AI_AGENT_FAILURE_POLICY",
         "AI_AGENT_ANALYZE_TIMEOUT_SECONDS",
         "HE_AI_AGENT_ANALYZE_TIMEOUT_SECONDS",
+        "AI_AGENT_MODEL",
+        "HE_AI_AGENT_MODEL",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -256,6 +258,35 @@ def test_blank_generic_bin_fails_startup_and_blank_settings_is_unset() -> None:
     with pytest.raises(ValidationError, match="AI_AGENT_BIN"):
         settings(ai_agent_bin="   ")
     assert settings(ai_agent_settings="   ").effective_ai_agent_settings is None
+
+
+def test_ai_agent_model_defaults_to_unset_and_trims_configured_values() -> None:
+    """The optional selector stays None until set, and whitespace never survives."""
+    assert settings().ai_agent_model is None
+    assert settings(ai_agent_model="   ").ai_agent_model is None
+    configured = settings(ai_agent_model="  MiniMax-M3.1-Flash[1m]  ")
+    assert configured.ai_agent_model == "MiniMax-M3.1-Flash[1m]"
+
+
+def test_ai_agent_model_reads_the_documented_environment_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """HE_AI_AGENT_MODEL and the bare AI_AGENT_MODEL alias are interchangeable."""
+    monkeypatch.setenv("HE_AI_AGENT_MODEL", "claude-sonnet-4")
+    monkeypatch.delenv("AI_AGENT_MODEL", raising=False)
+    assert Settings(_env_file=None).ai_agent_model == "claude-sonnet-4"  # type: ignore[call-arg]
+
+    monkeypatch.delenv("HE_AI_AGENT_MODEL", raising=False)
+    monkeypatch.setenv("AI_AGENT_MODEL", "claude-opus-4")
+    assert Settings(_env_file=None).ai_agent_model == "claude-opus-4"  # type: ignore[call-arg]
+
+
+def test_configured_model_parent_surface_resolves_the_bound_settings() -> None:
+    """One parent read surface serves backends that honor model selection."""
+    honoring = build_agent_provider(settings(ai_agent_provider="fake", ai_agent_model="m1"))
+    assert honoring.configured_model() == "m1"
+    assert build_agent_provider(settings(ai_agent_provider="fake")).configured_model() is None
+    assert FakeAIAgentProvider(None).configured_model() is None
 
 
 def test_provider_health_rejects_an_unknown_auth_state() -> None:

@@ -78,7 +78,7 @@ Secrets `HE_AUTH_PROVIDER`（`password` / `cookie-stub`）、`HE_AUTH_LOGIN_URL`
 
 模型审查与 patch 生成经 Secrets 注入 `AI_AGENT_PROVIDER`、`HE_AI_AGENT_FAILURE_POLICY`、`HE_PATCH_SOURCE_MODE`：非空写入 `.env`，缺失或空显式 `--unset`。`HE_AI_AGENT_FAILURE_POLICY` 留空按 provider 推导（`fake` → `degrade`，其余 → `strict`）；`strict` 下聚类 AI 失败让 run 在聚类阶段显式失败。值含换行/回车时注入前失败，其余解码失败告警跳过并保留旧值（默认值与合法值见[模板](../.env.example)）。
 
-`agent-edit` 需配置 Provider。API 以无 home 的 `harness` 读取共享 settings 和 `CLAUDE_CONFIG_DIR`。自带 CLI 可用 `HE_AI_AGENT_CLAUDE_BIN` 指定。
+`agent-edit` 需配置 Provider。API 以无 home 的 `harness` 读取共享 settings 和 `CLAUDE_CONFIG_DIR`。自带 CLI 可用 `HE_AI_AGENT_CLAUDE_BIN` 指定。模型可用 `AI_AGENT_MODEL`（兼容 `HE_` 前缀）手工写入共享 `.env` 固定，Deploy 不注入该键；留空保持共享 settings 的模型，修改后重启 API，冻结快照的显式模型优先。
 
 ### 归因运行时
 
