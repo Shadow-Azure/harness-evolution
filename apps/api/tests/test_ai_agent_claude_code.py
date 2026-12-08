@@ -136,12 +136,15 @@ def _settings(
     *,
     binary: Path | None = None,
     analyze_timeout_seconds: int | None = None,
+    model: str | None = None,
 ) -> Settings:
     """Build settings pinned to one test binary and the real provider."""
     resolved = binary if binary is not None else _binary(tmp_path)
     overrides: dict[str, Any] = {}
     if analyze_timeout_seconds is not None:
         overrides["ai_agent_analyze_timeout_seconds"] = analyze_timeout_seconds
+    if model is not None:
+        overrides["ai_agent_model"] = model
     return Settings(
         _env_file=None,  # type: ignore[call-arg]
         ai_agent_provider="claude-code",
@@ -339,6 +342,42 @@ async def test_analyze_uses_the_configured_timeout_for_both_attempts(tmp_path: P
     await provider.analyze(_request())
 
     assert [call.timeout_seconds for call in runner.calls] == [900, 900]
+
+
+async def test_analyze_pins_the_configured_model_on_every_attempt(tmp_path: Path) -> None:
+    """A configured selector adds an explicit ``--model`` to analyze calls."""
+    runner = MockRunner(
+        _analyze_step({"confidence": 2.0, "summary": "too high"}),
+        _analyze_step({"confidence": 0.5, "summary": "fixed"}),
+    )
+    provider = ClaudeCodeProvider(
+        _settings(tmp_path, model="MiniMax-M3.1-Flash[1m]"),
+        runner=runner,
+        settings_path=tmp_path / "missing-settings.json",
+    )
+
+    await provider.analyze(_request())
+
+    assert [call.argv[call.argv.index("--model") + 1] for call in runner.calls] == [
+        "MiniMax-M3.1-Flash[1m]",
+        "MiniMax-M3.1-Flash[1m]",
+    ]
+
+
+async def test_analyze_without_a_configured_model_keeps_the_historical_argv(
+    tmp_path: Path,
+) -> None:
+    """Unset and blank selectors leave analyze argv without ``--model``."""
+    runner = MockRunner(_analyze_step({"confidence": 0.5, "summary": "ok"}))
+    provider = ClaudeCodeProvider(
+        _settings(tmp_path, model="   "),
+        runner=runner,
+        settings_path=tmp_path / "missing-settings.json",
+    )
+
+    await provider.analyze(_request())
+
+    assert "--model" not in runner.calls[0].argv
 
 
 async def test_analyze_without_settings_keeps_the_code_default(tmp_path: Path) -> None:
@@ -1298,6 +1337,55 @@ async def test_edit_omits_settings_when_the_deployment_file_is_absent(
     await provider.edit_workspace(EditRequest(workspace=workspace, prompt="edit"))
 
     assert "--settings" not in runner.calls[0].argv
+
+
+async def test_edit_pins_the_configured_model(tmp_path: Path) -> None:
+    """The edit phase carries the same deployment selector as analyze."""
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    runner = MockRunner(_edit_step({"summary": "no-op plan", "edits": []}))
+    provider = ClaudeCodeProvider(
+        _settings(tmp_path, model="claude-opus-4"),
+        runner=runner,
+        settings_path=tmp_path / "missing-settings.json",
+    )
+
+    await provider.edit_workspace(EditRequest(workspace=workspace, prompt="edit"))
+
+    argv = runner.calls[0].argv
+    assert argv[argv.index("--model") + 1] == "claude-opus-4"
+
+
+def test_default_skill_model_prefers_the_configured_model(tmp_path: Path) -> None:
+    """A configured selector freezes into new Skill tasks ahead of shared settings."""
+    settings_file = tmp_path / "settings.json"
+    settings_file.write_text(json.dumps({"model": "deployed-model"}), encoding="utf-8")
+    provider = ClaudeCodeProvider(
+        _settings(tmp_path, model="configured-model"),
+        runner=MockRunner(),
+        settings_path=settings_file,
+    )
+
+    assert provider.default_skill_model() == "configured-model"
+    identity = provider.skill_model_identity(provider.default_skill_model())
+    assert identity["selector"] == "configured-model"
+
+
+def test_default_skill_model_falls_back_to_the_shared_settings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a configured selector the shared settings file still decides."""
+    monkeypatch.delenv("ANTHROPIC_MODEL", raising=False)
+    settings_file = tmp_path / "settings.json"
+    settings_file.write_text(json.dumps({"model": "deployed-model"}), encoding="utf-8")
+    provider = ClaudeCodeProvider(
+        _settings(tmp_path),
+        runner=MockRunner(),
+        settings_path=settings_file,
+    )
+
+    assert provider.default_skill_model() == "deployed-model"
 
 
 async def test_edit_invalid_plan_retries_once_with_feedback(tmp_path: Path) -> None:

@@ -206,6 +206,11 @@ class Settings(BaseSettings):
         ),
     )
     """Per-analyze-call timeout; the backend subclass reads it, the parent does not."""
+    ai_agent_model: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("AI_AGENT_MODEL", "HE_AI_AGENT_MODEL"),
+    )
+    """Optional model selector; ``None`` keeps each provider's own default model."""
     # Deprecated Claude-specific aliases kept for existing deploy injection; reads
     # normalize through effective_ai_agent_bin / effective_ai_agent_settings.
     ai_agent_claude_bin: str = "~/.local/bin/claude"
@@ -498,6 +503,14 @@ class Settings(BaseSettings):
     @classmethod
     def validate_ai_agent_settings(cls, value: str | None) -> str | None:
         """Treat a blank generic settings path as unset, matching the legacy alias."""
+        if value is None:
+            return None
+        return value.strip() or None
+
+    @field_validator("ai_agent_model")
+    @classmethod
+    def validate_ai_agent_model(cls, value: str | None) -> str | None:
+        """Treat a blank model selector as unset; the provider decides usability."""
         if value is None:
             return None
         return value.strip() or None
