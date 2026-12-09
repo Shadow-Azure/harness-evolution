@@ -372,7 +372,7 @@ const jobObjectLevelAttributed = computed(
 /**
  * Joint-caliber metrics of the latest job, or null when the job payload predates them.
  *
- * A result persisted before the report-unit keys (#829) has no `jointCases`/
+ * A result persisted before the report-unit keys (introduced by issue 829) has no `jointCases`/
  * `unattributedCases`; the API restores those counters as zeros, which is
  * indistinguishable from real zeros, so an absent key or an all-zero
  * report-unit/joint block both count as "no joint caliber" and the run panel
