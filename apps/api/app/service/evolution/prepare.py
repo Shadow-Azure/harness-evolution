@@ -534,6 +534,7 @@ class EvolutionPrepareService:
                     member_id=item.member_id,
                     blocks=item.blocks,
                     has_separator=item.has_separator,
+                    sub_dir=item.sub_dir,
                 )
                 for item in run.targets
             ),

@@ -821,4 +821,218 @@ describe("attribution job observability", () => {
     queryClient.clear();
     wrapper.unmount();
   });
+
+  it("counts self cases in the joint stats and job observation metrics", async () => {
+    const job = {
+      ...failedJob(),
+      jobId: "job-joint-self",
+      status: "completed",
+      error: null,
+      observation: {
+        ...failedJob().observation,
+        total: 3,
+        completed: 3,
+        created: 2,
+        reused: 1,
+        failed: 0,
+        jointCases: 2,
+        multiObjectCases: 1,
+        unattributedCases: 1,
+      },
+    };
+    server.use(http.get(endpoint, () => HttpResponse.json({ items: [job] })));
+    const jointStep: EvolutionStepAttribution = {
+      ...step,
+      payload: {
+        summary: {
+          ...step.payload.summary,
+          potential: 3,
+          reports: 3,
+          memberReports: 1,
+          multiMemberCases: 2,
+          jointCases: 2,
+          multiObjectCases: 1,
+          unattributedCases: 1,
+        },
+        rows: [
+          {
+            badCaseId: "case-self-joint",
+            sessionId: "session-self",
+            attributionId: "attr-self-joint",
+            excluded: false,
+            category: null,
+            conclusion: "attributed",
+            memberId: null,
+            memberName: null,
+            objectLevel: false,
+            joint: true,
+            targetScope: "joint",
+            outcome: "attributed",
+            caseObjectName: "deep-research",
+            caseSummary: "self case 联合归因到两个成员",
+            description: "self 联合归因结论",
+            source: "fresh",
+            confidence: 0.8,
+            findings: [
+              {
+                memberId: "member-deep-research",
+                memberName: "deep-research",
+                objectType: "agent",
+                objectName: "deep-research",
+                objectVersion: "v1",
+                role: "primary",
+                conclusion: "attributed",
+                category: "prompt",
+                problem: "检索越界",
+                analysis: "索引未校验",
+                evidence: [],
+                confidence: 0.8,
+                suggestionClues: [],
+                warnings: [],
+              },
+              {
+                memberId: "member-code-review",
+                memberName: "code-review",
+                objectType: "skill",
+                objectName: "code-review",
+                objectVersion: "v1",
+                role: "contributing",
+                conclusion: "attributed",
+                category: "error",
+                problem: "未拦截越界",
+                analysis: "缺少校验",
+                evidence: [],
+                confidence: 0.7,
+                suggestionClues: [],
+                warnings: [],
+              },
+            ],
+          },
+          {
+            badCaseId: "case-self-unattributed",
+            sessionId: "session-self-2",
+            attributionId: "attr-self-unattributed",
+            excluded: false,
+            category: null,
+            conclusion: "non_target",
+            memberId: null,
+            memberName: null,
+            objectLevel: false,
+            joint: true,
+            targetScope: "joint",
+            outcome: "unattributed",
+            caseObjectName: "deep-research",
+            caseSummary: "证据不足以定位到单一成员",
+            description: "self 联合分析未归因",
+            source: "fresh",
+            confidence: null,
+            findings: [],
+          },
+          {
+            badCaseId: "case-discovery-member",
+            sessionId: "session-discovery",
+            attributionId: "attr-discovery",
+            excluded: false,
+            category: "error",
+            conclusion: "attributed",
+            memberId: "member-code-review",
+            memberName: "code-review",
+            objectLevel: false,
+            joint: false,
+            description: "discovery 单成员报告",
+            source: "cached",
+            confidence: 0.75,
+          },
+        ],
+      },
+    };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const wrapper = mount(StepAttribution, {
+      props: { wid: workspaceId, canWrite: true, step: jointStep, run },
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+    });
+    await flushPromises();
+
+    const stats = wrapper.get(".wz-stats").text();
+    expect(stats).toContain("2联合归因");
+    expect(stats).toContain("1多对象 case");
+    expect(stats).toContain("1未归因到成员");
+
+    expect(wrapper.get("[data-testid='attribution-joint-input']").text()).toBe(
+      "联合归因 2",
+    );
+    expect(wrapper.get("[data-testid='attribution-unattributed-input']").text()).toBe(
+      "未归因 1",
+    );
+
+    const rows = wrapper.findAll("[data-testid='attribution-report-row']");
+    expect(rows).toHaveLength(3);
+    expect(
+      rows[0]!.get("[data-testid='attribution-joint-chip']").text(),
+    ).toContain("联合归因 · 2 个对象");
+    expect(wrapper.get("[data-testid='attribution-joint-findings']").text()).toContain(
+      "主因",
+    );
+    expect(
+      wrapper.get("[data-testid='attribution-case-group']").text(),
+    ).toContain("case 对象：deep-research");
+    expect(
+      rows[1]!.get("[data-testid='attribution-joint-chip']").text(),
+    ).toBe("未归因到成员");
+    expect(rows[1]!.get(".joint-unattributed").text()).toContain(
+      "证据不足以定位到单一成员",
+    );
+    expect(rows[2]!.get(".af-member .member-chip").text()).toBe("code-review");
+
+    queryClient.clear();
+    wrapper.unmount();
+  });
+
+  it("hides the joint caliber metrics for a historical job without the keys", async () => {
+    const historicalJob = {
+      ...failedJob(),
+      jobId: "job-historical",
+      status: "completed",
+      error: null,
+      observation: {
+        ...failedJob().observation,
+        total: 2,
+        completed: 2,
+        created: 2,
+        // #829 之前落盘的 result：没有 reports/memberReports/jointCases 等键。
+      },
+    };
+    // 历史 result 经 API 还原后的形态：键在、值全 0。
+    const normalizedJob = {
+      ...historicalJob,
+      jobId: "job-historical-normalized",
+      observation: {
+        ...historicalJob.observation,
+        reports: 0,
+        memberReports: 0,
+        jointCases: 0,
+        multiObjectCases: 0,
+        unattributedCases: 0,
+      },
+    };
+    for (const job of [historicalJob, normalizedJob]) {
+      server.use(http.get(endpoint, () => HttpResponse.json({ items: [job] })));
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const wrapper = mount(StepAttribution, {
+        props: { wid: workspaceId, canWrite: true, step, run },
+        global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+      });
+      await flushPromises();
+      expect(wrapper.find("[data-testid='attribution-joint-input']").exists()).toBe(false);
+      expect(wrapper.find("[data-testid='attribution-unattributed-input']").exists()).toBe(
+        false,
+      );
+      queryClient.clear();
+      wrapper.unmount();
+    }
+  });
 });

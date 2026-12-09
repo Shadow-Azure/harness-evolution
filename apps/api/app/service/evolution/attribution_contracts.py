@@ -179,6 +179,8 @@ class AttributionExecutionManifest(IdentityModel):
     member_id: str | None = Field(default=None, max_length=36)
     scope: AttributionTargetScope = "member"
     members: list[AttributionMemberRef] | None = None
+    reported_by: str | None = Field(default=None, max_length=36)
+    hit_members: list[str] | None = None
 
     @property
     def content_hash(self) -> str:
@@ -186,10 +188,21 @@ class AttributionExecutionManifest(IdentityModel):
         return canonical_json_hash(self.snapshot())
 
     def snapshot(self) -> dict[str, Any]:
-        """Keep the historical manifest shape and hash for the default policy."""
+        """Keep the historical manifest shape and hash for the default policy.
+
+        The reporter and Session-hit hints never take part in cache identity:
+        they are omitted when empty and unconditionally omitted for member
+        scope, so a single-member manifest keeps its exact historical bytes.
+        """
         omitted = {
             key
-            for key in ("candidate_policy", "source_matches", "members")
+            for key in (
+                "candidate_policy",
+                "source_matches",
+                "members",
+                "reported_by",
+                "hit_members",
+            )
             if not getattr(self, key)
         }
         if self.scope in {"object", "joint"}:
@@ -201,6 +214,7 @@ class AttributionExecutionManifest(IdentityModel):
             omitted.update(("evolution_object_id", "member_id"))
         if self.scope == "member":
             omitted.add("scope")
+            omitted.update(("reported_by", "hit_members"))
         return self.model_dump(mode="json", by_alias=True, exclude=omitted)
 
 
@@ -276,6 +290,8 @@ def default_execution_manifest(
     member_id: str | None = None,
     scope: AttributionTargetScope = "member",
     members: Sequence[AttributionMemberRef] = (),
+    reported_by: str | None = None,
+    hit_members: Sequence[str] = (),
     output_schema_version: ReportSchemaVersion = REPORT_SCHEMA_VERSION,
 ) -> AttributionExecutionManifest:
     """Build a manifest from candidate coordinates and a frozen Skill snapshot."""
@@ -306,6 +322,8 @@ def default_execution_manifest(
         member_id=member_id,
         scope=scope,
         members=list(members) or None,
+        reported_by=reported_by,
+        hit_members=list(hit_members) or None,
         output_schema_version=output_schema_version,
         context_snapshot_hash=(
             prepared_context_snapshot_hash

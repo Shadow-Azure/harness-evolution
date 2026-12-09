@@ -28,6 +28,7 @@ from app.service.evolution.attribution import (
 from app.service.evolution.attribution_contracts import AttributionFinding
 from app.service.evolution.engine.contracts import RunBlocked
 from app.service.evolution.stages import _v2_attribution_rows
+from tests.attribution.support import potential_case
 from tests.attribution.test_object_level_attribution import (
     DISCOVERY_CASE_ID,
     MEMBER_CASE_ID,
@@ -141,24 +142,24 @@ class ZeroFindingEngine:
 
 
 class TimeoutMemberJointWriteEngine:
-    """Engine that times out the member case and emits a zero-finding joint case."""
+    """Engine that times out the self case and emits a zero-finding joint case."""
 
     key = "rule-v1"
 
     async def attribute(self, item: AttributionInput) -> AttributionResult:
-        """Timeout the member case; let the joint case reach persistence."""
-        if item.scope == "joint":
-            return AttributionResult(
-                conclusion="inconclusive",
-                category=None,
-                confidence=0.5,
-                reason="证据不足",
-                reasoning="没有成员 finding",
-                findings=(),
-                case_summary="证据不足",
-                outcome="unattributed",
-            )
-        raise TimeoutError("member attribution timed out")
+        """Timeout the self case; let the sibling joint case reach persistence."""
+        if item.bad_case_id == MEMBER_CASE_ID:
+            raise TimeoutError("self attribution timed out")
+        return AttributionResult(
+            conclusion="inconclusive",
+            category=None,
+            confidence=0.5,
+            reason="证据不足",
+            reasoning="没有成员 finding",
+            findings=(),
+            case_summary="证据不足",
+            outcome="unattributed",
+        )
 
 
 @dataclass
@@ -241,10 +242,10 @@ async def test_joint_attribution_persists_zero_one_and_two_findings(
 
     records = await _records(harness.database, harness.run_id, DISCOVERY_CASE_ID)
     assert len(records) == expected_rows
-    assert summary.joint_cases == 1
-    assert summary.unattributed_cases == unattributed
-    assert summary.multi_object_cases == int(count > 1)
-    assert summary.member_reports == member_rows + 1
+    assert summary.joint_cases == 2
+    assert summary.unattributed_cases == 2 * unattributed
+    assert summary.multi_object_cases == (2 if count > 1 else 0)
+    assert summary.member_reports == 2 * member_rows
     joint = next(record for record in records if record.member_id is None)
     payload = joint.report_payload or {}
     assert payload.get("targetScope") == "joint"
@@ -260,6 +261,71 @@ async def test_joint_attribution_persists_zero_one_and_two_findings(
 
     facts = await _facts_with(harness.database, run, with_reports=True)
     rows = [row for row in _v2_attribution_rows(facts) if row.bad_case_id == DISCOVERY_CASE_ID]
+    assert len(rows) == 1
+    if count == 1:
+        assert rows[0].joint is False
+        assert rows[0].member_id == MEMBER_ONE_ID
+        assert rows[0].findings == []
+    else:
+        assert rows[0].joint is True
+        assert len(rows[0].findings) == count
+
+
+@pytest.mark.parametrize(
+    ("count", "expected_rows", "joint_outcome", "member_rows"),
+    [
+        (0, 1, "unattributed", 0),
+        (1, 2, "attributed", 1),
+        (2, 3, "attributed", 2),
+    ],
+)
+async def test_self_case_persists_zero_one_and_two_findings(
+    joint_run: tuple[JointHarness, EvolutionRunRecord],
+    count: int,
+    expected_rows: int,
+    joint_outcome: str,
+    member_rows: int,
+) -> None:
+    """A self case runs once jointly and persists 0/1/N findings like discovery."""
+    harness, run = joint_run
+    engine = _engine(count)
+    self_case = potential_case(
+        MEMBER_CASE_ID,
+        bad_case_type="self",
+        member_id=MEMBER_ONE_ID,
+        object_name=MEMBER_ONE_NAME,
+        object_type="agent",
+    )
+    summary = await AttributionRunner(
+        AttributionRepository(harness.database),
+        engine_factory=lambda _: engine,
+    ).run(run, (self_case,), cache_enabled=True)
+
+    items = [item for item in engine.items if item.bad_case_id == MEMBER_CASE_ID]
+    assert len(items) == 1
+    assert items[0].scope == "joint"
+    assert items[0].member_id is None
+    assert items[0].reported_by == MEMBER_ONE_ID
+    assert {member.member_id for member in items[0].object_members} == {
+        MEMBER_ONE_ID,
+        MEMBER_TWO_ID,
+    }
+
+    records = await _records(harness.database, harness.run_id, MEMBER_CASE_ID)
+    assert len(records) == expected_rows
+    assert summary.joint_cases == 1
+    assert summary.unattributed_cases == int(count == 0)
+    assert summary.member_reports == member_rows
+    joint = next(record for record in records if record.member_id is None)
+    payload = joint.report_payload or {}
+    assert payload.get("targetScope") == "joint"
+    assert payload.get("outcome") == joint_outcome
+    findings = payload.get("findings")
+    assert isinstance(findings, list)
+    assert len(findings) == count
+
+    facts = await _facts_with(harness.database, run, with_reports=True)
+    rows = [row for row in _v2_attribution_rows(facts) if row.bad_case_id == MEMBER_CASE_ID]
     assert len(rows) == 1
     if count == 1:
         assert rows[0].joint is False
@@ -303,9 +369,24 @@ async def test_unattributed_case_does_not_enter_member_clusters(
         probe.probe_id for probe in clusterable if probe.bad_case_id == DISCOVERY_CASE_ID
     }
     assert discovery_probes == set()
+    # The self case shares the same caliber: its unattributed row never seeds
+    # a clusterable member probe either.
+    self_probes = {probe.probe_id for probe in clusterable if probe.bad_case_id == MEMBER_CASE_ID}
+    assert self_probes == set()
     records = await _records(harness.database, harness.run_id, DISCOVERY_CASE_ID)
     assert len(records) == 1
     assert records[0].member_id is None
+    self_records = await _records(harness.database, harness.run_id, MEMBER_CASE_ID)
+    assert len(self_records) == 1
+    assert self_records[0].member_id is None
+
+    facts = await _facts_with(harness.database, run, with_reports=True)
+    rows = {row.bad_case_id: row for row in _v2_attribution_rows(facts)}
+    self_row = rows[MEMBER_CASE_ID]
+    assert self_row.joint is True
+    assert self_row.outcome == "unattributed"
+    assert self_row.findings == []
+    assert rows[DISCOVERY_CASE_ID].outcome == "unattributed"
 
 
 @pytest.mark.parametrize(
@@ -339,8 +420,8 @@ async def test_zero_finding_joint_verdict_is_preserved(
     warnings = payload.get("warnings")
     assert isinstance(warnings, list)
     assert ("ATTRIBUTION_WITHOUT_MEMBER" in warnings) is warns
-    assert summary.non_target == int(expected == "non_target")
-    assert summary.unattributed_cases == 1
+    assert summary.non_target == 2 * int(expected == "non_target")
+    assert summary.unattributed_cases == 2
     assert summary.failed == 0
 
     clusterable = await AttributionRepository(harness.database).list_clusterable_probes(
@@ -360,7 +441,11 @@ async def test_joint_report_construction_failure_is_case_scoped(
     original = attribution_module.build_attribution_report
 
     def fail_joint(*args: object, **kwargs: object) -> object:
-        if kwargs.get("scope") == "joint":
+        item = args[0] if args else None
+        if (
+            kwargs.get("scope") == "joint"
+            and getattr(item, "bad_case_id", None) == DISCOVERY_CASE_ID
+        ):
             raise ValueError("joint projection invalid")
         return original(*args, **kwargs)  # type: ignore[arg-type]
 
@@ -371,8 +456,9 @@ async def test_joint_report_construction_failure_is_case_scoped(
     assert summary.failures[0].bad_case_id == DISCOVERY_CASE_ID
     assert summary.failures[0].reason == "report_invalid"
     assert await _records(harness.database, harness.run_id, DISCOVERY_CASE_ID) == []
-    # The sibling member case still persists its report.
-    assert await _records(harness.database, harness.run_id, MEMBER_CASE_ID)
+    # The sibling self case still persists its joint rows.
+    sibling = await _records(harness.database, harness.run_id, MEMBER_CASE_ID)
+    assert len(sibling) == 2
 
 
 async def test_batch_error_carries_classified_failures(

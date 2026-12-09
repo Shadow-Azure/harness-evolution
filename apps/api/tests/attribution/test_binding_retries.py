@@ -316,3 +316,64 @@ async def test_binding_polls_missing_session_without_reanalyzing_completed_cases
         current.attribution_snapshot is not None
         and current.attribution_snapshot["hash"] == "f" * 64
     )
+
+
+async def test_multi_member_claim_judges_completion_by_object_identity(
+    attribution_harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A two-member claim looks up the joint rows and re-runs nothing when complete."""
+    repo = EvolutionTargetRepository(attribution_harness.database)
+    target = await repo.insert(
+        {
+            **TARGET,
+            "members": [
+                {
+                    "object_type": "skill",
+                    "object_name": "retry-target",
+                    "sub_dir": "skills/retry",
+                },
+                {
+                    "object_type": "skill",
+                    "object_name": "retry-helper",
+                    "sub_dir": "skills/retry-helper",
+                },
+            ],
+        }
+    )
+    queue = BindingQueue(attribution_harness.database)
+    runtime = LocalAttribution(
+        Mock(attribution_timeout_seconds=60),
+        Mock(),
+        Mock(),
+        attribution_harness.database,
+        Mock(),
+        Mock(),
+        StubRootPayloadStore(),
+    )
+    freeze = AsyncMock(return_value=FrozenSkill("attribute-badcases", 1, "f" * 64))
+    monkeypatch.setattr(runtime, "resolve_package", freeze)
+    resolver = AsyncMock()
+    resolver.resolve.return_value = Mock(target_version="v1", target_revision="fixed")
+    matcher, reports, acquisition, runner = (AsyncMock() for _ in range(4))
+    matcher.associated_sessions.return_value = Mock(pending=0)
+    matcher.potential_cases.return_value = Mock(
+        included=(potential_case(), potential_case(OTHER_CASE_ID)),
+        cases=(potential_case(), potential_case(OTHER_CASE_ID), potential_case("excluded")),
+    )
+    reports.latest_reports.return_value = {
+        CASE_ID: ("report", "bound", "attributed"),
+        OTHER_CASE_ID: ("report-2", "bound", "non_target"),
+    }
+    worker = BindingWorker(queue, acquisition, runtime, resolver, matcher, reports, runner)
+
+    assert await worker.tick()
+    acquisition.trigger.assert_not_awaited()
+    runner.run.assert_not_awaited()
+    # Joint completion is judged once under the evolution-object identity.
+    reports.latest_reports.assert_awaited_once()
+    call = reports.latest_reports.await_args
+    assert call.args[2] == target.id
+    assert call.kwargs["evolution_object_id"] == target.id
+    assert call.kwargs["member_id"] is None
+    current = await repo.get(target.id)
+    assert current is not None and current.attribution_error is None

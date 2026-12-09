@@ -368,6 +368,38 @@ const objectLevelSkipped = computed(
 const jobObjectLevelAttributed = computed(
   () => latestJob.value?.observation.objectLevelAttributed ?? 0,
 );
+
+/**
+ * Joint-caliber metrics of the latest job, or null when the job payload predates them.
+ *
+ * A result persisted before the report-unit keys (introduced by issue 829) has no `jointCases`/
+ * `unattributedCases`; the API restores those counters as zeros, which is
+ * indistinguishable from real zeros, so an absent key or an all-zero
+ * report-unit/joint block both count as "no joint caliber" and the run panel
+ * hides the two metrics instead of showing a misleading 联合归因 0 / 未归因 0.
+ */
+type JobJointObservation = Partial<
+  Pick<
+    AttributionJobView["observation"],
+    "reports" | "memberReports" | "jointCases" | "multiObjectCases" | "unattributedCases"
+  >
+>;
+const jobJointMetrics = computed<{
+  jointCases: number;
+  unattributedCases: number;
+} | null>(() => {
+  const observation = latestJob.value?.observation as JobJointObservation | undefined;
+  if (!observation) return null;
+  const { reports = 0, memberReports = 0, multiObjectCases = 0 } = observation;
+  const { jointCases, unattributedCases } = observation;
+  if (typeof jointCases !== "number" || typeof unattributedCases !== "number") {
+    return null;
+  }
+  if (reports + memberReports + jointCases + multiObjectCases + unattributedCases === 0) {
+    return null;
+  }
+  return { jointCases, unattributedCases };
+});
 const OBJECT_LEVEL_FAILED_DETAIL_LIMIT = 5;
 const SKIP_DETAIL_PREVIEW_LIMIT = 160;
 const objectLevelFailedSkips = computed(() =>
@@ -727,6 +759,16 @@ async function cancelJob(jobId: string): Promise<void> {
           data-testid="attribution-object-level-input"
           title="对象级输入中产出报告的条数，包括最终解析到成员的报告；统计卡的「对象级已归因」只统计仍为对象级的报告。"
         >对象级输入 {{ jobObjectLevelAttributed }}</span>
+        <span
+          v-if="jobJointMetrics"
+          data-testid="attribution-joint-input"
+          title="本次按 case 做整对象联合归因的条数，self 与 discovery 同口径；历史 job 无联合口径键时不显示。"
+        >联合归因 {{ jobJointMetrics.jointCases }}</span>
+        <span
+          v-if="jobJointMetrics"
+          data-testid="attribution-unattributed-input"
+          title="联合分析后证据无法归因到任何成员的 case 数；不进入聚类；历史 job 无联合口径键时不显示。"
+        >未归因 {{ jobJointMetrics.unattributedCases }}</span>
         <span>失败 {{ latestJob.observation.failed }}</span>
         <span>P95 {{ latestJob.observation.p95LatencyMs.toFixed(0) }}ms</span>
         <span>Token {{ latestJob.observation.tokenCount ?? "—" }}</span>

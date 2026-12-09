@@ -44,7 +44,9 @@ let webLogs = "";
 async function cleanup() {
   await stop(web);
   await stop(api);
-  if (dataDir) await rm(dataDir, { recursive: true, force: true });
+  if (dataDir) {
+    await rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
 }
 
 async function loginCookie() {
@@ -247,6 +249,8 @@ before(async () => {
     cwd: root,
     env,
     stdio: ["ignore", "pipe", "pipe"],
+    // Windows: Node refuses to spawn .cmd shims without a shell (EINVAL).
+    shell: process.platform === "win32",
   });
   let setupOutput = "";
   capture(setup, (chunk) => {
@@ -294,6 +298,8 @@ before(async () => {
       env: { ...process.env, HE_API_PROXY_URL: `http://127.0.0.1:${apiPort}` },
       detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
+      // Windows: Node refuses to spawn .cmd shims without a shell (EINVAL).
+      shell: process.platform === "win32",
     },
   );
   capture(web, (chunk) => {

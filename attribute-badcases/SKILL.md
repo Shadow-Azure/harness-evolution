@@ -53,7 +53,7 @@ user-invocable: true
 
 ## 步骤1: 确认本次 Badcase 与选定对象
 
-一次调用只处理输入中的一条 Badcase。Session 提供整棵树的上下文。先确认 `selected_target` 的类型、名称和版本；当 `selected_target.scope == "joint"` 时，它的 `members[]` 列出全部成员，按步骤 4.7 做整对象联合分析。再区分上报位置与实际引入问题的位置。
+一次调用只处理输入中的一条 Badcase。Session 提供整棵树的上下文。先确认 `selected_target` 的类型、名称和版本；当 `selected_target.scope == "joint"` 时，它的 `members[]` 列出全部成员，self 与 discovery 同样按步骤 4.7 做整对象联合分析；`selected_target.reportedBy`（上报成员）与 `hitMembers`（Session 命中）只是提示，可优先验证，但不构成结论或白名单。再区分上报位置与实际引入问题的位置。
 
 ### 输入格式
 
@@ -145,7 +145,7 @@ user-invocable: true
 
 1. `bad_case_type`：
    - `discovery` 强烈暗示"由检视/检查环节发现、根因可能在别处"——检视者只是检出者，不是缺陷引入者。此时**默认假设 real_target ≠ object**，需要 trace 证据才能推翻。
-   - `self` 表示问题归属上报 session 自身，real_target 更可能等于 object，但仍需 trace 验证。
+   - `self` 表示问题归属上报 session 自身——这只是上报成员提示，real_target 仍需 trace 验证；联合 scope 下可归因到冻结集合内任一成员或判定无法归因。
 2. trace 中 `bad_case_session_id`（或子 session）是否真的执行了 `object` 对应的 skill：
    - 未执行 → 对象归属错配（`object_mismatch`），该 badcase 不应归因给 `object`。
    - 执行了 → 继续看执行结果。
@@ -381,7 +381,7 @@ python3 .claude/skills/attribute-badcases/make_probe_report.py \
 
 ## 步骤4.7: 多成员进化对象的联合归因
 
-当 `selected_target.scope == "joint"` 时，本次分析对象是整个进化对象，不是单个成员：`selected_target.members[]` 列出全部冻结成员，`attribute_source.md` 依次给出每个成员的定义。对 discovery case 必须同时读取所有成员定义与本 case 的 trace 证据，先给出 case 级联合结论，再由证据决定输出 0、1 或 N 个对象 finding；Session 命中列表只是上下文，不是可归因成员的白名单。self case 仍只归因上报成员。
+当 `selected_target.scope == "joint"` 时，本次分析对象是整个进化对象，不是单个成员：`selected_target.members[]` 列出全部冻结成员，`attribute_source.md` 依次给出每个成员的定义。每条 case——self 与 discovery 同规则——必须同时读取所有成员定义与本 case 的 trace 证据，先给出 case 级联合结论，再由证据决定输出 0、1 或 N 个对象 finding；`selected_target.reportedBy`（上报成员）与 `hitMembers`（Session 命中）只是可优先验证的提示，不是可归因成员的白名单，也不构成结论。
 
 - 0 个成员：输出空 findings，并在 `--case-summary` 说明无法归因到成员的原因（外部原因、证据不足或无法定位），不能伪造成员报告。
 - 1 个成员：输出一个 finding，role 为 `primary`（或 `contributing`），并写清该成员的问题、证据与改进方向。

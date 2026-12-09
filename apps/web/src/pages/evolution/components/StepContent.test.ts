@@ -355,6 +355,24 @@ const run = {
   final: null,
 };
 
+const memberRun = {
+  ...run,
+  target: { ...run.target, memberId: "member-deep-research" },
+};
+
+const multiMemberRun = {
+  ...memberRun,
+  targets: [
+    { ...memberRun.target },
+    {
+      ...memberRun.target,
+      name: "code-review",
+      subDir: "skills/code-review",
+      memberId: "member-code-review",
+    },
+  ],
+};
+
 const emptyClustersStep = {
   key: "clusters",
   index: 4,
@@ -554,7 +572,7 @@ describe("evolution step content", () => {
 
   it("renders potential rows with hit reasons and order-state caveats", async () => {
     const wrapper = mount(StepPotential, {
-      props: { wid: "ws-test", step: potentialStep, run },
+      props: { wid: "ws-test", step: potentialStep, run: memberRun },
     });
 
     expect(wrapper.text()).toContain("时间段内 bad case");
@@ -564,15 +582,17 @@ describe("evolution step content", () => {
     expect(wrapper.text()).toContain("deep-research");
     expect(wrapper.text()).toContain("进化对象");
     expect(wrapper.text()).toContain("case 对象");
+    expect(wrapper.text()).toContain("上报成员（提示）");
     expect(wrapper.text()).toContain("Session 命中成员");
     expect(wrapper.get("td.evo-object").text()).toContain("research-suite");
     expect(wrapper.get("td.case-object").text()).toBe("deep-research");
+    expect(wrapper.get("td.reported-by .member-chip").text()).toBe("deep-research");
     expect(
       wrapper.findAll("td.hit-members .member-chip").map((chip) => chip.text()),
     ).toEqual(["deep-research", "code-review"]);
     expect(
       wrapper.get("[data-testid='potential-object-level-note']").text(),
-    ).toContain("候选关联保持对象级");
+    ).toContain("整对象联合归因");
     expect(wrapper.text()).toContain("锚点来源");
     expect(wrapper.get("[data-anchor-source='event']").text()).toBe("事件锚点");
 
@@ -635,8 +655,78 @@ describe("evolution step content", () => {
     expect(wrapper.get("td.case-object").text()).toBe("claude-code");
     expect(wrapper.get("td.hit-members").text()).toBe("—");
     expect(wrapper.get("td.hit-members").text()).not.toContain("claude-code");
+    expect(wrapper.get("td.reported-by").text()).toBe("—");
+    expect(wrapper.get("td.evo-object").text()).not.toContain("联合待归因");
     expect(wrapper.find("td.evo-member").exists()).toBe(false);
     expect(wrapper.text()).toContain("不会被强行归到某个成员");
+  });
+
+  it("shows joint-pending potential rows and keeps historical object-level chips in a multi-member run", () => {
+    const jointPendingStep = {
+      ...potentialStep,
+      payload: {
+        ...potentialStep.payload,
+        rows: [
+          {
+            ...potentialStep.payload.rows[0]!,
+            badCaseId: "case-self",
+            objectName: "deep-research",
+            memberId: "member-deep-research",
+            objectLevel: false,
+            hitMembers: ["deep-research"],
+          },
+          {
+            ...potentialStep.payload.rows[0]!,
+            badCaseId: "case-historical",
+            objectName: "claude-code",
+            memberId: null,
+            objectLevel: true,
+            hitMembers: [],
+          },
+        ],
+      },
+    } satisfies EvolutionStepPotential;
+    const wrapper = mount(StepPotential, {
+      props: { wid: "ws-test", step: jointPendingStep, run: multiMemberRun },
+    });
+
+    const rows = wrapper.findAll("tbody tr");
+    expect(rows).toHaveLength(2);
+
+    const jointRow = rows[0]!;
+    expect(jointRow.get("td.evo-object").text()).toContain("research-suite");
+    expect(jointRow.get("td.evo-object").text()).toContain("联合待归因");
+    expect(jointRow.get("td.evo-object").text()).not.toContain("对象级");
+    expect(jointRow.get("td.reported-by .member-chip").text()).toBe("deep-research");
+    expect(jointRow.get("td.hit-members .member-chip").text()).toBe("deep-research");
+
+    const historicalRow = rows[1]!;
+    expect(historicalRow.get("td.evo-object").text()).toContain("潜在关联 · 对象级");
+    expect(historicalRow.get("td.evo-object").text()).not.toContain("联合待归因");
+    expect(historicalRow.get("td.reported-by").text()).toBe("—");
+    expect(
+      wrapper.get("[data-testid='potential-object-level-note']").text(),
+    ).toContain("带历史对象级报告");
+  });
+
+  it("falls back to the raw reporter id when the run snapshot misses the member", () => {
+    const unknownReporterStep = {
+      ...potentialStep,
+      payload: {
+        ...potentialStep.payload,
+        rows: [
+          {
+            ...potentialStep.payload.rows[0]!,
+            memberId: "member-gone",
+          },
+        ],
+      },
+    } satisfies EvolutionStepPotential;
+    const wrapper = mount(StepPotential, {
+      props: { wid: "ws-test", step: unknownReporterStep, run: memberRun },
+    });
+
+    expect(wrapper.get("td.reported-by .member-chip").text()).toBe("member-gone");
   });
 
   it("opens the first cluster and expands its source bad cases", async () => {
@@ -1788,7 +1878,7 @@ describe("evolution step content", () => {
     expect(wrapper.text()).toContain("错误");
   });
 
-  it("renders one joint attribution row with per-object findings", () => {
+  it("renders one joint attribution row for a self case with per-object findings", () => {
     const jointRun = {
       ...run,
       targets: [
@@ -1821,7 +1911,7 @@ describe("evolution step content", () => {
         },
         rows: [
           {
-            badCaseId: "case-joint",
+            badCaseId: "case-joint-self",
             sessionId: "session-joint",
             attributionId: "attr-joint",
             excluded: false,
@@ -1833,6 +1923,7 @@ describe("evolution step content", () => {
             joint: true,
             targetScope: "joint",
             outcome: "attributed",
+            caseObjectName: "deep-research",
             caseSummary: "两个成员共同导致该 case",
             description: "联合归因结论",
             source: "fresh",
@@ -1883,11 +1974,18 @@ describe("evolution step content", () => {
       props: { wid: "ws-test", step: jointStep, run: jointRun },
     });
 
+    const stats = wrapper.get(".wz-stats").text();
+    expect(stats).toContain("1联合归因");
+    expect(stats).toContain("1多对象 case");
+
     expect(wrapper.find("[data-testid='attribution-joint-chip']").text()).toContain(
       "联合归因",
     );
     expect(wrapper.text()).toContain("联合归因");
     expect(wrapper.text()).toContain("两个成员共同导致该 case");
+    expect(
+      wrapper.get("[data-testid='attribution-case-group']").text(),
+    ).toContain("case 对象：deep-research");
     expect(wrapper.find("[data-testid='attribution-joint-findings']").exists()).toBe(
       true,
     );
@@ -1895,6 +1993,130 @@ describe("evolution step content", () => {
     expect(wrapper.text()).toContain("次因");
     expect(wrapper.text()).toContain("deep-research");
     expect(wrapper.text()).toContain("code-review");
+  });
+
+  it("renders a self unattributed joint row beside legacy member and object rows", () => {
+    const legacyRun = {
+      ...run,
+      targets: [
+        { ...run.target },
+        { ...run.target, name: "code-review", subDir: "skills/code-review" },
+      ],
+    };
+    const legacyStep: EvolutionStepAttribution = {
+      key: "attribution",
+      index: 3,
+      title: "对象归因",
+      status: "done",
+      clickable: true,
+      payload: {
+        summary: {
+          potential: 3,
+          reused: 1,
+          fresh: 1,
+          nonTarget: 1,
+          objectLevel: 1,
+          objectLevelAttributed: 0,
+          objectLevelSkipped: 1,
+          reports: 2,
+          memberReports: 1,
+          multiMemberCases: 0,
+          jointCases: 1,
+          multiObjectCases: 0,
+          unattributedCases: 1,
+          failed: 0,
+        },
+        rows: [
+          {
+            badCaseId: "case-self-unattributed",
+            sessionId: "session-self",
+            attributionId: "attr-self-unattributed",
+            excluded: false,
+            category: null,
+            conclusion: "non_target",
+            memberId: null,
+            memberName: null,
+            objectLevel: false,
+            joint: true,
+            targetScope: "joint",
+            outcome: "unattributed",
+            caseObjectName: "deep-research",
+            caseSummary: "证据不足以定位到单一成员",
+            description: "self 联合分析未归因",
+            source: "fresh",
+            confidence: null,
+            findings: [],
+          },
+          {
+            badCaseId: "case-legacy-member",
+            sessionId: "session-legacy",
+            attributionId: "attr-legacy",
+            excluded: false,
+            category: "error",
+            conclusion: "attributed",
+            memberId: "member-code-review",
+            memberName: "code-review",
+            objectLevel: false,
+            joint: false,
+            description: "历史成员报告",
+            source: "cached",
+            confidence: 0.75,
+          },
+          {
+            badCaseId: "case-historical-object",
+            sessionId: "session-object",
+            attributionId: "",
+            excluded: false,
+            category: null,
+            memberId: null,
+            memberName: null,
+            objectLevel: true,
+            joint: false,
+            description: "历史对象级行",
+            source: "skipped",
+            confidence: null,
+          },
+        ],
+      },
+    };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { initialData: { items: [] }, staleTime: Infinity } },
+    });
+    const wrapper = mount(StepAttribution, {
+      global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+      props: { wid: "ws-test", step: legacyStep, run: legacyRun },
+    });
+
+    const stats = wrapper.get(".wz-stats").text();
+    expect(stats).toContain("1联合归因");
+    expect(stats).toContain("0多对象 case");
+    expect(stats).toContain("1未归因到成员");
+
+    const rows = wrapper.findAll("[data-testid='attribution-report-row']");
+    expect(rows).toHaveLength(3);
+
+    const selfUnattributed = rows[0]!;
+    expect(selfUnattributed.get("[data-testid='attribution-joint-chip']").text()).toBe(
+      "未归因到成员",
+    );
+    expect(selfUnattributed.get(".joint-unattributed").text()).toContain(
+      "证据不足以定位到单一成员",
+    );
+    expect(selfUnattributed.find("[data-testid='attribution-joint-findings']").exists()).toBe(
+      false,
+    );
+    expect(
+      selfUnattributed.get("[data-testid='attribution-report-membership']").text(),
+    ).toContain("不参与");
+
+    const legacyMember = rows[1]!;
+    expect(legacyMember.get(".af-member-label").text()).toBe("归因成员");
+    expect(legacyMember.get(".af-member .member-chip").text()).toBe("code-review");
+    expect(legacyMember.find(".joint-unattributed").exists()).toBe(false);
+
+    const historicalObject = rows[2]!;
+    expect(historicalObject.get(".object-level-chip").text()).toContain("对象级");
+    expect(historicalObject.get(".type-chip").text()).toBe("对象级 · 未归因");
   });
 
   it("renders a joint finding row and a failed row in the same step", () => {

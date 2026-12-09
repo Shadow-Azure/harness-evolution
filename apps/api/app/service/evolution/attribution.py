@@ -120,9 +120,9 @@ EVIDENCE_UNAVAILABLE_REASONS: tuple[EvidenceUnavailableReason, ...] = (
     "OBJECT_LEVEL_ATTRIBUTION_FAILED",
 )
 
-# Historical only: runs before the object-scope executor (#783) persisted this
-# reason. New runs emit OBJECT_LEVEL_ATTRIBUTION_FAILED, but this member stays so
-# persisted job observations and the step-4 banner remain readable.
+# Historical read paths only: object scope no longer produces reports, so new
+# runs never emit either reason. Both members stay so persisted job observations
+# and the step-4 banner of historical runs remain readable.
 OBJECT_LEVEL_UNATTRIBUTED: EvidenceUnavailableReason = "OBJECT_LEVEL_UNATTRIBUTED"
 OBJECT_LEVEL_ATTRIBUTION_FAILED: EvidenceUnavailableReason = "OBJECT_LEVEL_ATTRIBUTION_FAILED"
 
@@ -248,6 +248,8 @@ class AttributionInput:
     scope: AttributionTargetScope = "member"
     object_members: tuple[AttributionMemberRef, ...] = ()
     object_label: str = ""
+    reported_by: str | None = None
+    hit_members: tuple[str, ...] = ()
 
     def evidence_signals(self) -> EvidenceSignals:
         """Return the three deterministic evidence checks for this input."""
@@ -316,6 +318,8 @@ class AttributionInput:
             member_id=self.member_id,
             scope=self.scope,
             members=self.object_members,
+            reported_by=self.reported_by,
+            hit_members=self.hit_members,
             output_schema_version=(
                 JOINT_REPORT_SCHEMA_VERSION if self.scope == "joint" else REPORT_SCHEMA_VERSION
             ),
@@ -944,53 +948,16 @@ def _batch_targets(run: EvolutionRunRecord | BindingBatch) -> tuple[AttributionT
     )
 
 
-def _target_for(
-    run: EvolutionRunRecord | BindingBatch,
-    candidate: PotentialCase,
-) -> AttributionTarget | None:
-    """Return the one member owning the case, or ``None`` when none matches.
+def _member_target(run: EvolutionRunRecord | BindingBatch) -> AttributionTarget | None:
+    """Resolve the sole member of a single-member run or batch.
 
-    There is deliberately no first-member fallback: a case is either bound to an
-    exact member or it stays object-level. Falling back to ``targets[0]`` is the
-    multi-member attribution bug this function must not reintroduce.
-    """
-    return _resolve_target(_batch_targets(run), candidate)
-
-
-def _resolve_target(
-    targets: Sequence[AttributionTarget],
-    candidate: PotentialCase,
-) -> AttributionTarget | None:
-    """Match a member id first, then the case's own object identity."""
-    if candidate.member_id is not None:
-        for target in targets:
-            if target.member_id == candidate.member_id:
-                return target
-    for target in targets:
-        if (
-            target.object_type == candidate.object_type
-            and target.object_name == candidate.object_name
-        ):
-            return target
-    return None
-
-
-def _member_target(
-    run: EvolutionRunRecord | BindingBatch,
-    candidate: PotentialCase,
-) -> AttributionTarget | None:
-    """Resolve the single member a member-bound candidate must use.
-
-    A multi-member run requires an exact member or object match so an
-    object-level case cannot silently borrow the first member. A single-member
-    run keeps its historical path: the sole member is the unambiguous owner of
-    every included case, so its cache key and probe identity stay byte-for-byte
-    compatible.
+    Multi-member runs and batches no longer bind a member before attribution:
+    every included case runs jointly under ``(bad_case_id, None)`` and this
+    helper returns ``None`` for them. A single-member run keeps the historical
+    path: the sole member is the unambiguous owner of every included case, so
+    its cache key and probe identity stay byte-for-byte compatible.
     """
     targets = _batch_targets(run)
-    target = _target_for(run, candidate)
-    if target is not None:
-        return target
     return targets[0] if len(targets) == 1 else None
 
 
@@ -998,7 +965,12 @@ def _session_hit_targets(
     run: EvolutionRunRecord | BindingBatch,
     candidate: PotentialCase,
 ) -> tuple[AttributionTarget, ...]:
-    """Return the frozen members whose names appear in the case's Session row."""
+    """Assemble the Session-hit member hint for one candidate.
+
+    This is evidence for the joint input, never a routing decision: multi-member
+    runs and batches are joint with or without Session hits. A binding batch has
+    no run Session snapshot, so its hint is empty.
+    """
     if not isinstance(run, EvolutionRunRecord):
         return ()
     rows = (run.stats or {}).get("sessionRows") or []
@@ -1021,52 +993,17 @@ def _candidate_scope(
     run: EvolutionRunRecord | BindingBatch,
     candidate: PotentialCase,
 ) -> AttributionTargetScope:
-    """Return how one candidate is attributed: member, joint, or object.
+    """Return how one candidate is attributed: member or joint.
 
-    A case whose own object is a member belongs to that member. A discovery case
-    of a multi-member evolution run with Session member hits is analyzed jointly
-    across every frozen member; the hit list selects joint analysis but never
-    shrinks the member input. A discovery case without any hit keeps the
-    historical object-level fallback, a single-member run keeps the sole-member
-    path, and a binding batch keeps the object fallback because it has no run
-    Session snapshot.
+    Multi-member runs and binding batches attribute every included case jointly
+    under one unconditional rule: self and discovery share the same path, the
+    reporting member and the Session hits travel as hints, and no Session hit is
+    required. A single-member run or batch keeps the historical member path so
+    its cache keys stay byte-for-byte identical.
     """
-    if _target_for(run, candidate) is not None:
-        return "member"
     if len(_batch_targets(run)) <= 1:
         return "member"
-    if (
-        isinstance(run, EvolutionRunRecord)
-        and candidate.bad_case_type == "discovery"
-        and _session_hit_targets(run, candidate)
-    ):
-        return "joint"
-    return "object"
-
-
-def _candidate_targets(
-    run: EvolutionRunRecord | BindingBatch,
-    candidate: PotentialCase,
-) -> tuple[AttributionTarget, ...]:
-    """Return the frozen members one candidate may attribute to.
-
-    A member-bound case resolves to exactly its owning member. A joint case
-    receives every frozen member so the Skill can judge 0/1/N from evidence
-    instead of a Session-hit whitelist. An object-level case has no member.
-    """
-    targets = _batch_targets(run)
-    owner = _target_for(run, candidate)
-    if owner is not None:
-        return (owner,)
-    if len(targets) == 1:
-        return targets
-    if (
-        isinstance(run, EvolutionRunRecord)
-        and candidate.bad_case_type == "discovery"
-        and _session_hit_targets(run, candidate)
-    ):
-        return targets
-    return ()
+    return "joint"
 
 
 def _object_scope_id(run: EvolutionRunRecord | BindingBatch) -> str:
@@ -1326,9 +1263,9 @@ class AttributionRunner:
         Already-linked candidates are skipped so a retried step only fills the
         missing tail. A cache hit reuses the existing probe id, advances the
         reuse counter at most once per run, and never calls the engine. A
-        candidate with no single owning member runs in object scope; if that
-        object-scope report fails it is recorded as an
-        ``OBJECT_LEVEL_ATTRIBUTION_FAILED`` skip and writes no probe.
+        multi-member run or batch executes every case once jointly across the
+        frozen members; a joint failure is recorded as a durable case failure
+        and writes no probe.
 
         Args:
             run: Run snapshot providing workspace, target, and engine identity.
@@ -1353,6 +1290,11 @@ class AttributionRunner:
             return AttributionRunSummary(processed=0, created=0, reused=0, non_target=0, skipped=0)
 
         try:
+            # Binding batches keep both maps empty on purpose: the batch has no
+            # run-scoped junction to dedup against. Completion is judged by the
+            # worker's ``latest_candidate_reports`` under the evolution-object
+            # identity; the runner executes exactly the pending cases and its
+            # generation-scoped cache-key upserts keep rewrites idempotent.
             linked_reports = (
                 {}
                 if isinstance(run, BindingBatch)
@@ -1369,7 +1311,7 @@ class AttributionRunner:
             scope = _candidate_scope(run, candidate)
             if scope != "member":
                 return ((candidate.bad_case_id, None),)
-            target = _member_target(run, candidate)
+            target = _member_target(run)
             return () if target is None else ((candidate.bad_case_id, target.member_id),)
 
         def missing(candidate: PotentialCase) -> tuple[tuple[str, str | None], ...]:
@@ -1396,14 +1338,14 @@ class AttributionRunner:
                 skipped=skipped,
             )
 
-        # One work item per pending case: member-bound cases execute once for
-        # their owner, while a discovery case of a multi-member run executes once
-        # jointly across every frozen member.
+        # One work item per pending case: single-member runs execute once for
+        # their sole member, while multi-member runs and binding batches execute
+        # once jointly across every frozen member.
         pending = list(pending_all)
         work: list[tuple[PotentialCase, AttributionTargetScope, AttributionTarget | None]] = []
         for candidate in pending:
             scope = _candidate_scope(run, candidate)
-            target = _member_target(run, candidate) if scope == "member" else None
+            target = _member_target(run) if scope == "member" else None
             if scope == "member" and target is None:
                 continue
             key = (candidate.bad_case_id, target.member_id if target is not None else None)
@@ -1419,7 +1361,6 @@ class AttributionRunner:
                 skipped=skipped,
             )
         pending_cases = tuple(candidate for candidate, _scope, _target in work)
-        object_cases = tuple(candidate for candidate, scope, _target in work if scope == "object")
         joint_cases = tuple(candidate for candidate, scope, _target in work if scope == "joint")
         joint_case_ids = {candidate.bad_case_id for candidate in joint_cases}
         multi_member_case_ids = set(joint_case_ids)
@@ -1515,15 +1456,14 @@ class AttributionRunner:
                             historical_probe_ids=historical_probe_ids,
                         ),
                     )
-                object_level_cases = (*object_cases, *joint_cases)
-                if object_level_cases:
+                if joint_cases:
                     contexts.update(
                         await self._context_provider.prepare(
                             target_type=run.target_type,  # type: ignore[arg-type]
                             target_name=_object_scope_id(run),
                             target_version=_object_scope_version(_batch_targets(run)),
                             target_revision=target_revision,
-                            candidates=tuple(object_level_cases),
+                            candidates=tuple(joint_cases),
                             bad_cases=bad_cases,
                             knowledge=knowledge,
                             historical_probe_ids=historical_probe_ids,
@@ -1581,7 +1521,7 @@ class AttributionRunner:
             started: float,
             started_at: datetime,
         ) -> _CaseOutcome:
-            """Record one case-level failure, or the legacy object-level skip.
+            """Record one case-level failure.
 
             A run-level error never reaches this helper: ``ConfigError``,
             ``RunBlocked``, pause/cancel, and database writes stay fatal. A joint
@@ -1590,27 +1530,6 @@ class AttributionRunner:
             """
             finished_at = self._now()
             latency_ms = (perf_counter() - started) * 1000
-            detail = sanitize_message(f"{type(exc).__name__}: {exc}", limit=200)
-            if item.scope == "object":
-                logger.warning(
-                    "object-level attribution failed; recording an explicit skip",
-                    extra={
-                        "event": "attribution.object_level_failed",
-                        "run_id": run.id,
-                        "bad_case_id": candidate.bad_case_id,
-                        "reason": reason,
-                    },
-                )
-                return _CaseOutcome(
-                    source="evidence_skipped",
-                    object_level=True,
-                    latency_ms=latency_ms,
-                    skipped=AttributionSkippedCase(
-                        candidate.bad_case_id,
-                        OBJECT_LEVEL_ATTRIBUTION_FAILED,
-                        detail,
-                    ),
-                )
             if item.scope == "joint":
                 member_ids = tuple(
                     member.member_id for member in item.object_members if member.member_id
@@ -2394,10 +2313,10 @@ class AttributionRunner:
     ) -> AttributionInput:
         """Join one matcher row with its persisted bad-case and knowledge evidence.
 
-        A joint case receives every frozen member and the evolution-object
-        identity; a multi-member case with no exact member that cannot be joint
-        stays object-level; a single-member run keeps its historical member path
-        and cache identity.
+        A joint case receives every frozen member plus the evolution-object
+        identity and carries the reporting-member and Session-hit hints; a
+        single-member run keeps its historical member path and cache identity.
+        Object scope no longer produces new reports.
         """
         evidence = bad_cases.get(candidate.bad_case_id)
         if evidence is None:
@@ -2405,7 +2324,11 @@ class AttributionRunner:
         targets = _batch_targets(run)
         resolved_scope = scope or _candidate_scope(run, candidate)
         target = owner
-        if resolved_scope in {"object", "joint"}:
+        if resolved_scope == "object":
+            raise LookupError(
+                f"object scope no longer produces attribution reports: {candidate.bad_case_id}"
+            )
+        if resolved_scope == "joint":
             if len(targets) <= 1:
                 raise LookupError(f"no attribution member for case: {candidate.bad_case_id}")
             scope = resolved_scope
@@ -2417,6 +2340,8 @@ class AttributionRunner:
             object_members = _object_scope_members(targets)
             object_label = _object_scope_label(run)
             member_id = None
+            reported_by = candidate.member_id
+            hit_members = tuple(hit.object_name for hit in _session_hit_targets(run, candidate))
         else:
             if target is None:
                 raise LookupError(f"no attribution member for case: {candidate.bad_case_id}")
@@ -2434,6 +2359,8 @@ class AttributionRunner:
             object_members = ()
             object_label = target.object_name
             member_id = target.member_id
+            reported_by = None
+            hit_members = ()
         legacy_rule = False
         if (
             isinstance(run, EvolutionRunRecord)
@@ -2513,6 +2440,8 @@ class AttributionRunner:
             scope=scope,
             object_members=object_members,
             object_label=object_label,
+            reported_by=reported_by,
+            hit_members=hit_members,
         )
 
     async def _resolve_skill_snapshot(

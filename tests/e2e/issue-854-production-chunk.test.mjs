@@ -67,7 +67,12 @@ async function cleanup() {
   }
   await stop(api);
   if (dataDir) {
-    await rm(dataDir, { recursive: true, force: true });
+    await rm(dataDir, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 100,
+    });
   }
 }
 
@@ -76,6 +81,8 @@ async function run(command, args, env) {
     cwd: root,
     env,
     stdio: ["ignore", "pipe", "pipe"],
+    // Windows: Node refuses to spawn .cmd shims without a shell (EINVAL).
+    shell: process.platform === "win32",
   });
   let output = "";
   capture(child, (chunk) => {
@@ -154,14 +161,27 @@ function startStaticServer(apiPort) {
           headers: request.headers,
         },
         (upstream) => {
-          response.writeHead(upstream.statusCode || 502, upstream.headers);
+          try {
+            response.writeHead(upstream.statusCode || 502, upstream.headers);
+          } catch {
+            // Teardown race: the browser or the API vanished mid-request.
+            upstream.destroy();
+            proxy.destroy();
+            return;
+          }
           upstream.pipe(response);
         },
       );
       proxy.on("error", () => {
-        response.writeHead(502);
-        response.end("proxy error");
+        // The upstream or the client can vanish mid-flight during teardown
+        // (page closed, API tree killed); headers may already be on the wire.
+        if (response.headersSent) response.destroy();
+        else {
+          response.writeHead(502);
+          response.end("proxy error");
+        }
       });
+      response.on("error", () => proxy.destroy());
       request.pipe(proxy);
       return;
     }

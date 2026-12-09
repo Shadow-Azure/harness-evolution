@@ -822,7 +822,7 @@ RunDetail.vue
 | 6 迭代优化 | 沿用既有轮次卡（patch/candidate/push/eval/接纳），来源问题为 `cases[]`（与第 5 步同表、同报告口径） |
 | 7 测试集终评 | 沿用 V1（verdict/metrics/changes） |
 
-**第 4 步失败展示**：失败 case 在所属 case 组内追加独立报告行（`source=failed`、`conclusion=failed`、`attributionId=null`），组头 badge 槽显示「N 个成员归因失败」，行内显示「归因失败 · <原因>」徽章；展开后显示成员、错误类型、脱敏 detail、尝试次数与起止时间。统计卡显示「归因失败 N」（取 `summary.failed`，按 case 去重）；同一 case 的成功成员行保留，不替换也不合并。部分失败时在 step 顶部显示 warn 横幅（取 `attribution_partial` 的 message，如「归因失败 N 个，保留其他报告并继续」），不显示 blocked 横幅；对象级失败仍是 `OBJECT_LEVEL_ATTRIBUTION_FAILED` 跳过，不进失败行。重试入口与准入见 §10.2。
+**第 4 步失败展示**：失败 case 在所属 case 组内追加独立报告行（`source=failed`、`conclusion=failed`、`attributionId=null`），组头 badge 槽显示「N 个成员归因失败」，行内显示「归因失败 · <原因>」徽章；展开后显示成员、错误类型、脱敏 detail、尝试次数与起止时间。统计卡显示「归因失败 N」（取 `summary.failed`，按 case 去重）；同一 case 的成功成员行保留，不替换也不合并。部分失败时在 step 顶部显示 warn 横幅（取 `attribution_partial` 的 message，如「归因失败 N 个，保留其他报告并继续」），不显示 blocked 横幅；历史 run 的对象级失败仍是 `OBJECT_LEVEL_ATTRIBUTION_FAILED` 跳过，不进失败行，新 run 不再产生对象级跳过（object scope 不写新报告）。重试入口与准入见 §10.2。
 
 ### 10.2 交互
 

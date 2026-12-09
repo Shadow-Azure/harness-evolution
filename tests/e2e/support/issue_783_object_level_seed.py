@@ -1,4 +1,13 @@
-"""Seed object-level report and legacy-repair runs for issue #783 E2E."""
+"""Seed a historical object-report run and a legacy-repair run for issue #783.
+
+Since #867 a two-member run attributes every case jointly and never writes a
+new object-scope report. The smoke run therefore models a pre-#867 run: its two
+cases carry persisted historical object-scope reports, so the retired read
+path (object-level chips in steps 3-4, the object cluster, and the run-card
+member chips) stays verifiable exactly as historical runs render today. The
+repair run keeps its legacy first-member report, which the repair service
+detaches and re-runs jointly under the unconditional-joint rule.
+"""
 
 from __future__ import annotations
 
@@ -30,19 +39,20 @@ from app.service.evolution.attribution import (
     AttributionRunner,
     RuleBasedEngine,
 )
+from app.service.evolution.attribution_contracts import canonical_json_hash
 from app.service.evolution.attribution_repair import (
     AttributionRepairService,
 )
 from tests.attribution.support import NOW
 from tests.attribution.test_object_level_attribution import (
     DISCOVERY_CASE_ID,
+    MEMBER_CASE_ID,
     MEMBER_ONE_ID,
     MEMBER_ONE_NAME,
     MEMBER_TWO_ID,
     MEMBER_TWO_NAME,
     _create_run,
     _member_target,
-    _runner_cases,
     _seed_candidates,
     _seed_run,
 )
@@ -96,6 +106,33 @@ async def _seed_cluster(database, run_id: str, object_probe_id: str, member_prob
             )
 
 
+def _historical_object_probe(case_id: str, probe_id: str) -> ProbeWrite:
+    """Build one pre-#867 object-scope report row for the retired read path."""
+    return ProbeWrite(
+        probe_id=probe_id,
+        workspace_id="ws-default",
+        session_id="96000000-0000-4000-8000-000000000001",
+        bad_case_id=case_id,
+        probe_type="agent",
+        probe_object=RUN_ID,
+        object_version="digest:members",
+        attribute_type="prompt",
+        conclusion="attributed",
+        confidence=0.8,
+        probe_description="历史对象级报告：联合改造前的对象级兜底结论",
+        probe_analysis="历史对象级分析",
+        policy_version="candidate-policy/v1",
+        attribution_engine="rule-v1",
+        created_run_id=RUN_ID,
+        created_at=NOW,
+        updated_at=NOW,
+        report_payload={"targetScope": "object", "outcome": "attributed"},
+        execution_manifest={"scope": "object"},
+        execution_manifest_hash=canonical_json_hash({"scope": "object"}),
+        member_id=None,
+    )
+
+
 async def _seed_healthy_run(database) -> None:
     await _seed_run(
         database,
@@ -103,15 +140,22 @@ async def _seed_healthy_run(database) -> None:
         targets=_targets(),
         session_members=[],
     )
-    run = await EvolutionRepository(database).get_run(RUN_ID)
-    assert run is not None
-    await AttributionRunner(
-        AttributionRepository(database),
-        engine_factory=lambda _: RuleBasedEngine(),
-    ).run(run, _runner_cases(), cache_enabled=True)
-    candidates = await EvolutionRunCandidateRepository(database).list(RUN_ID)
-    probes = {item.bad_case_id: item.probe_id for item in candidates}
-    await _seed_cluster(database, RUN_ID, probes[DISCOVERY_CASE_ID] or "", probes["bc-object-level-member"] or "")
+    # A pre-#867 run never re-runs: its object-scope reports stay the read
+    # path for steps 3-5, and no new report (joint or object) is written here.
+    repository = AttributionRepository(database)
+    discovery_probe = "probe-historical-object-discovery"
+    member_probe = "probe-historical-object-member"
+    await repository.write_probe_and_link(
+        _historical_object_probe(DISCOVERY_CASE_ID, discovery_probe),
+        RUN_ID,
+        NOW,
+    )
+    await repository.write_probe_and_link(
+        _historical_object_probe(MEMBER_CASE_ID, member_probe),
+        RUN_ID,
+        NOW,
+    )
+    await _seed_cluster(database, RUN_ID, discovery_probe, member_probe)
     async with database.transaction() as session:
         await session.execute(
             update(evolution_runs)
@@ -187,9 +231,9 @@ async def _seed_repair_run(database) -> None:
                     "sessions": 1,
                     "badCases": 2,
                     "potential": 2,
-                    "attributed": 2,
+                    "attributed": 0,
                     "sessionRows": _session_rows(),
-                    "byCategory": {"prompt": 2},
+                    "byCategory": {},
                 },
             ),
         )

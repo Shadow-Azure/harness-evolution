@@ -113,7 +113,7 @@ before(async () => {
     HE_PHASE: "demo",
     PYTHONPATH: apiDir,
   };
-  const setup = spawn(pnpm, ["fixtures:seed"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+  const setup = spawn(pnpm, ["fixtures:seed"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
   let setupOutput = "";
   capture(setup, (chunk) => { setupOutput += chunk; });
   const setupExit = await new Promise((resolve) => setup.once("exit", resolve));
@@ -142,6 +142,8 @@ before(async () => {
     env: { ...process.env, HE_API_PROXY_URL: `http://127.0.0.1:${apiPort}` },
     detached: process.platform !== "win32",
     stdio: ["ignore", "pipe", "pipe"],
+    // Windows: Node refuses to spawn .cmd shims without a shell (EINVAL).
+    shell: process.platform === "win32",
   });
   capture(web, (chunk) => { webLogs += chunk; });
   await waitFor(baseUrl, web, () => webLogs);
@@ -149,7 +151,7 @@ before(async () => {
 
 after(cleanup);
 
-test("issue #772: two-member run attributes the object-level case without the first member", async () => {
+test("issue #772: two-member run keeps no-hit cases joint instead of pre-binding the first member", async () => {
   const page = await createBrowserPage();
   const violations = browserViolations(page.session);
   try {
@@ -175,20 +177,24 @@ test("issue #772: two-member run attributes the object-level case without the fi
     assert.match(potential, /进化对象/);
     assert.match(potential, /case 对象/);
     assert.match(potential, /Session 命中成员/);
-    assert.match(potential, /潜在关联 · 对象级/);
+    // Without a historical object-scope report every candidate row renders
+    // the joint wording instead of the retired object-level chip.
+    assert.match(potential, /联合待归因/);
 
     await evaluate(page, `document.querySelector("[data-step-key='attribution']").click()`);
     await waitForDocument(
       page.session,
-      `document.querySelector("[data-testid='evolution-run-detail']")?.innerText.includes("对象级 · 已归因")`,
-      "step 4 object-level report",
+      `document.querySelector("[data-testid='evolution-run-detail']")?.innerText.includes("未归因到成员")`,
+      "step 4 joint unattributed rows",
     );
     const attribution = await evaluate(page, `document.querySelector("[data-testid='evolution-run-detail']").innerText`);
-    assert.match(attribution, /code-generator/);
-    assert.match(attribution, /codespec-subagent-driven-development/);
-    assert.match(attribution, /对象级 · 已归因/);
-    assert.match(attribution, /提示词问题/);
+    // Both no-hit cases stay one joint execution; the rule engine finds no
+    // member finding, so each case renders an unattributed joint row instead
+    // of falling back to an object report or the first frozen member.
+    assert.match(attribution, /未归因到成员/);
     assert.match(attribution, /2 条报告/);
+    assert.doesNotMatch(attribution, /对象级 · /);
+    assert.doesNotMatch(attribution, /联合归因 · /);
     assert.equal(violations.length, 0, violations.join("\n"));
   } finally {
     await page.close?.();

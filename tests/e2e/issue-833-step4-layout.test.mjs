@@ -155,6 +155,8 @@ before(async () => {
     cwd: root,
     env,
     stdio: ["ignore", "pipe", "pipe"],
+    // Windows: Node refuses to spawn .cmd shims without a shell (EINVAL).
+    shell: process.platform === "win32",
   });
   let setupOutput = "";
   capture(setup, (chunk) => {
@@ -202,6 +204,8 @@ before(async () => {
       env: { ...process.env, HE_API_PROXY_URL: `http://127.0.0.1:${apiPort}` },
       detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
+      // Windows: Node refuses to spawn .cmd shims without a shell (EINVAL).
+      shell: process.platform === "win32",
     },
   );
   capture(web, (chunk) => {
@@ -235,7 +239,7 @@ test("issue #833: step-4 attribution groups every case and clamps long descripti
     await waitForDocument(
       page.session,
       `document.querySelectorAll("[data-testid='attribution-report-row']").length === 4`,
-      "four report rows",
+      "four report rows (joint, historical object, failure, skipped)",
     );
 
     const layout = await evaluate(
@@ -261,7 +265,7 @@ test("issue #833: step-4 attribution groups every case and clamps long descripti
             reportLink: row.querySelector(".af-report-id a")?.getAttribute("href") ?? "",
             groupId: row.closest("[data-testid='attribution-case-group']")?.querySelector(".idlink")?.textContent?.trim() ?? "",
           })),
-          multiRows: [...(groups.find((group) => group.querySelector(".idlink")?.textContent?.trim() === ${JSON.stringify(multiCaseId)})?.querySelectorAll("[data-testid='attribution-report-row']") ?? [])].map((row) => ({
+          multiRows: [...(groups.find((group) => group.querySelector(".idlink")?.textContent?.trim() === ${JSON.stringify(failedCaseId)})?.querySelectorAll("[data-testid='attribution-report-row']") ?? [])].map((row) => ({
             borderTop: getComputedStyle(row).borderTopStyle,
           })),
           descHeight: longDesc?.getBoundingClientRect().height ?? 0,
@@ -285,7 +289,11 @@ test("issue #833: step-4 attribution groups every case and clamps long descripti
     const failedGroup = layout.groups.find((group) => group.id === failedCaseId);
     const skippedGroup = layout.groups.find((group) => group.id === skippedCaseId);
     assert.ok(multiGroup?.object.includes("case 对象"), "case header object");
-    assert.match(multiGroup?.badge ?? "", /2 份成员报告/, "multi-report badge");
+    // Since #867 the two-member case persists one joint row whose findings
+    // expand inside it, so the badge counts one attribution report per case.
+    assert.match(multiGroup?.badge ?? "", /1 份归因报告/, "single joint report badge");
+    // The failed case keeps its historical object report next to the fresh
+    // failure annotation, so the badge names the member-set failure.
     assert.match(failedGroup?.badge ?? "", /归因失败/, "failure badge");
     assert.match(skippedGroup?.badge ?? "", /无报告/, "no-report badge");
     assert.equal(layout.groups[0].borderTop, "none", "first group has no top border");
@@ -293,8 +301,11 @@ test("issue #833: step-4 attribution groups every case and clamps long descripti
       layout.groups.slice(1).every((group) => group.borderTop === "solid"),
       "groups are separated by a solid border",
     );
+    // The failed group holds two rows (historical object report + failure
+    // annotation): the first row has no top border, the next uses dashed.
     assert.equal(layout.multiRows[0]?.borderTop, "none", "first report in a group has no top border");
     assert.equal(layout.multiRows[1]?.borderTop, "dashed", "reports inside a group use a dashed border");
+    assert.equal(layout.multiRows.length, 2, "the failed group holds two rows");
     assert.ok(
       layout.rows.some((row) => row.hasFeedback),
       "report row keeps feedback controls",
