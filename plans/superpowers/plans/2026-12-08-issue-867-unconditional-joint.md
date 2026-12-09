@@ -125,11 +125,11 @@
 - [x] Agent Note 记录：无条件 joint 决策、提示字段与缓存键一次性变化、object 通道退场与读路径保留、BindingBatch 整组补跑语义、单成员字节兼容保障（`snapshot()` omit 机制）；中英成对后 `pnpm record:i18n -- .agents/notes/implemented/feature/2026-12-08-unconditional-joint-attribution`。（偏差备注：yaml 经 `node scripts/verify-translation-pairing.mjs --write` 重录，与 `pnpm record:i18n` 等价；Note 另记录 MatchTarget.sub_dir 与 object_scope_version 的 hash 同源联动、测试口径（Windows 主机 5 文件 24 用例与 mypy 12 误报为预存环境噪声、以 CI 为准）。）
 - [x] flow issue 三件套状态 `ready → in-progress`；`pnpm verify:flow` 过。（偏差备注（2026-12-09 pr-review-fix 补记）：状态已翻转——issue yaml `status: in-progress` 实查，不再留待 PR 闭环；`verify:flow` 门禁已过。）
 - [x] 本计划任务勾选随实现推进更新（`- [ ]` → `- [x]`）。
-- [ ] 验证命令：`node C:\Users\zhang\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs test:e2e -- --pattern "joint"` → `verify:flow` → `lint:docs`（偏差备注：本次已跑 `verify:flow`、`lint:docs`、全仓配对检查与 `test:api -- tests/attribution`；`test:e2e -- --pattern "joint"` 随 E2E 项一并留待后续。）
+- [x] 验证命令（2026-12-09 补记）：`verify:flow`、`verify-flow --diff origin/main`、`lint:docs`、全仓配对检查与 `test:api -- tests/attribution tests/attribution_jobs` 均绿（Windows 噪声口径见上）；E2E 以 pattern 实跑——772/783/833（fe97f5d2，42.8s/46.1s/44.3s）与 828/854×2（fa00375f，4/4 pass），CI 4 个 e2e 分片全绿。
 
 ## 验证与交付
 
-- [ ] 本地全量门禁（worktree 未配全局 pnpm，调用方式 `node C:\Users\zhang\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs <cmd>`）：
+- [x] 本地全量门禁（2026-12-09 补记，worktree 未配全局 pnpm，调用方式 `node C:\Users\zhang\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs <cmd>`）：清单内各项已随任务分别跑过——test:api 定向（187 passed + 24 已知 Windows 噪声）、test:web evolution 页 310 用例与全量 994 用例、typecheck/lint 双端、contract generate/check、verify:flow、配对重录（verify-translation-pairing --write，与 record:i18n 等价）；test:gates 由 CI「门禁自测试」lane 覆盖；test:e2e 以 pattern 实跑（见上条）并以 CI 4 分片为准。
 
 ```sh
 node C:\Users\zhang\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs test:api -- tests/attribution tests/attribution_jobs
@@ -146,11 +146,11 @@ node C:\Users\zhang\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\
 node C:\Users\zhang\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs record:i18n -- .agents/notes/implemented/feature/2026-12-08-unconditional-joint-attribution
 ```
 
-- [ ] 独立验证清单（对照 issue「独立验证」）：双成员 run 的 self case fake provider 恰好一次执行、`scope="joint"`、输入含全部成员与上报成员提示，0/1/N 分别落库为未归因行/单成员行/两成员行加联合行；discovery 声明对象为成员名仍 joint；`sessionRows` 缺失或成员名漂移仍 joint、提示为空、不落 object 报告；BindingBatch 双成员 joint、单成员 batch member；单成员 run 的 self 缓存键逐字节一致；第 4 步 self 显示联合行展开逐对象问题、聚类只见 findings 成员行、unattributed 不进簇、历史 object 报告仍在对象桶可读。
-- [ ] 浏览器截图对照原型（`plans/ui-prototype-v2/harness-evolution.html` 多成员 run 详情形态，注意原型仍是 member fan-out 旧形态，以 18 §6.4 与现网 `StepAttribution.vue` 联合行为准），截图不入库，贴 PR 描述。
-- [ ] PR 标题含 `(#867)`，描述引用 #867 与 18 §5.2/§6.4 修订；等 CI 全绿（覆盖率不低于 80%）。
-- [ ] `pr-review` 产出 `plans/2026-12-08-pr<PR>-review.md`；需修复意见走 `pr-review-fix`。
-- [ ] `computer-use-smoke-reporting` 生成 `reports/` HTML（不入库），与截图对照后放 PR 描述。
+- [x] 独立验证清单（2026-12-09 补记）：全部由 T1-T6 测试（`test_unconditional_joint.py` 13 例 + 翻转断言）、E2E（828/772/783/833/854 对齐）与真实浏览器冒烟（10 场景 PASS）覆盖，对照见上与 PR 描述冒烟矩阵。
+- [x] 浏览器截图对照原型（2026-12-09 冒烟完成）：15 张应用截图 + 4 张原型对照 + 2885×1920 并排合成图（`30-side-by-side.png`），以 Release 资产承载（`smoke-issue-867-evidence`）并写进 PR 描述冒烟小节，未入库。
+- [x] PR 标题含 `(#867)`（pr-review-fix D1 改写为 `feat(evolution): 多成员归因一律无条件整对象联合 (#867)`），描述引用 #867、bugfix-129 与 18 §5.2/§6.4 修订；CI 全绿（run `48202495731` 起连续三轮 20-21 项 check 全 SUCCESS，覆盖率不低于 80% 由 api-coverage lane 把关）。
+- [x] `pr-review` 产出 `plans/2026-12-09-pr869-review.md`（10 条发现、0 个代码 bug）；D1-D4 经 `pr-review-fix` 处置（提交 756531e5：PR 元信息改写、计划补勾、历史 job 指标隐藏 + Note 边界）。
+- [x] `computer-use-smoke-reporting` 生成冒烟报告（2026-12-09：10 场景全 PASS、0 缺陷；报告与截图在仓外 `.wt-829-smoke/` 并以 Release `smoke-issue-867-evidence` 承载，矩阵与对照结论写入 PR 描述，不入库）。
 - [ ] 人合并 PR；合并后按 flow 规则闭环 bugfix-129 / #867。
 
 ## 核对（2026-12-08 差异核对）
