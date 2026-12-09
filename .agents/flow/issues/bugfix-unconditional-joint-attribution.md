@@ -20,6 +20,7 @@ scope:
   - apps/web/src/pages/evolution/**
   - packages/contracts/**
   - tests/e2e/**
+  - tests/support/**
   - plans/**
   - .agents/**
   - attribute-badcases/**
@@ -98,6 +99,7 @@ github:
 ## 依赖与交付边界
 
 - 依赖：bugfix-118（#829 联合输入/报告契约、拆分持久化与缓存键已合入）、bugfix-121（0 finding 空结论合法化）。
+- E2E 运行基建：`tests/support/runtime.mjs` 的 Windows 修复（pnpm.cmd spawn 的 shell 门控、taskkill 树终止、rm 重试护栏）是本 issue E2E 独立验证的必要伴随改动，随本 issue 一并交付。
 - 自定义 Skill：self case 输入形态从 member 变为 joint，legacy v2 单报告由 runner 归一化，不强制迁移、不要求 v3 上传或 schema 选择。
 - 缓存：self case 从 member 键变为 joint 键，历史 self 报告不再被新 run 复用，属预期行为，不做兼容回填。
 - 不重跑、不回填历史 run；历史 member/object 报告在第 3/4 步与对象桶保持原样可读。

@@ -1,10 +1,13 @@
 """Seed a step-4 attribution layout run for the issue #833 browser smoke.
 
-The run deliberately holds one bad case with two member reports (one with a
-long description), one failed member case and one object-level case without a
-report. The attribution runner persists the member reports and the timeout
-annotation; this script adds the second member report and its run link so the
-case-grouped layout can be exercised without a live provider.
+The run deliberately covers one row shape per case: a joint-attributed case
+(findings expand inside the joint row), a failed case that also carries a
+historical object-scope report with an intentionally long description, and a
+case without any report. Since #867 both included cases run one joint
+attribution over the two frozen members: the success case persists one joint
+row, the failure raises the real ``TimeoutError`` and records one case-level
+annotation over the frozen member set. The historical object row keeps the
+clamped-description layout exercisable without a live provider.
 """
 
 from __future__ import annotations
@@ -27,14 +30,12 @@ from app.db.crud.attributions import (
     AttributionRepository,
     CandidateWrite,
     EvolutionRunCandidateRepository,
+    ProbeWrite,
 )
 from app.db.crud.evolution import EvolutionRepository
 from app.db.factory import create_database
-from app.db.models.domain import bad_case_analysis, probe_reports, session_families
-from app.db.models.evolution import (
-    evolution_run_candidate_probes,
-    evolution_runs,
-)
+from app.db.models.domain import session_families
+from app.db.models.evolution import evolution_runs
 from app.db.models.jobs import job_runs
 from app.db.models.run_events import evolution_run_events
 from app.service.evolution.attribution import (
@@ -42,6 +43,7 @@ from app.service.evolution.attribution import (
     AttributionResult,
     AttributionRunner,
 )
+from app.service.evolution.attribution_contracts import canonical_json_hash
 from app.service.evolution.attribution_failure import persisted_failure_payloads
 from tests.attribution.support import (
     NOW,
@@ -67,7 +69,7 @@ MULTI_CASE_ID = "bc-step4-multi"
 FAILED_CASE_ID = "bc-step4-failure"
 SKIPPED_CASE_ID = "bc-step4-skipped"
 JOB_ID = "job-step4-layout-smoke"
-SECOND_PROBE_ID = "probe-step4-second-member"
+HISTORICAL_PROBE_ID = "probe-step4-historical-object"
 TIMEOUT_MESSAGE = "attribution timed out after 1200 seconds"
 LONG_DESCRIPTION = (
     "报告确认检索索引在上下文拼接之前已经越界，并且同一次调用里的证据链没有覆盖快照字段；"
@@ -80,7 +82,7 @@ LONG_DESCRIPTION = (
 
 
 class LayoutEngine(RecordingEngine):
-    """Deterministic engine that times out on exactly one member case."""
+    """Deterministic engine that times out on exactly one joint case."""
 
     async def attribute(self, item: AttributionInput) -> AttributionResult:
         """Record the multi-member report and raise the timeout for the failure."""
@@ -90,7 +92,11 @@ class LayoutEngine(RecordingEngine):
 
 
 def _runner_cases():
-    """Return the two member-bound cases the runner consumes."""
+    """Return the two included candidates the runner consumes.
+
+    ``member_id`` stays the candidate-stage reporting hint; joint routing
+    ignores it as a binding and only forwards it as ``reported_by``.
+    """
     return (
         potential_case(
             MULTI_CASE_ID,
@@ -150,10 +156,10 @@ def _run_stats() -> dict[str, object]:
         "sessions": 1,
         "badCases": 3,
         "potential": 3,
-        "attributed": 2,
+        "attributed": 3,
         "failed": 1,
         "reused": 0,
-        "byCategory": {"prompt": 1, "error": 1},
+        "byCategory": {"prompt": 3},
         "sessionRows": [
             {
                 "sessionId": SESSION_ID,
@@ -177,58 +183,6 @@ async def _run_exists(database) -> bool:
     return value is not None
 
 
-async def _seed_second_member_report(database) -> None:
-    """Add the second member report and link it to the fixed run."""
-    async with database.transaction() as session:
-        exists = (
-            await session.execute(
-                select(probe_reports.c.probe_id).where(
-                    probe_reports.c.probe_id == SECOND_PROBE_ID,
-                ),
-            )
-        ).first()
-        if exists is None:
-            await session.execute(
-                insert(probe_reports).values(
-                    probe_id=SECOND_PROBE_ID,
-                    workspace_id=WORKSPACE_ID,
-                    session_id=SESSION_ID,
-                    probe_type="agent",
-                    probe_object=MEMBER_TWO_NAME,
-                    object_version="v2.0.0",
-                    attribute_type="prompt",
-                    conclusion="attributed",
-                    confidence=0.77,
-                    probe_description=LONG_DESCRIPTION,
-                    probe_analysis="第二成员报告：提示词缺少快照字段约束。",
-                    policy_version="v2",
-                    attribution_engine="rule-v1",
-                    reused_count=0,
-                    created_at=NOW,
-                    updated_at=NOW + timedelta(seconds=1),
-                    member_id=MEMBER_TWO_ID,
-                ),
-            )
-        await session.execute(
-            insert(bad_case_analysis).values(
-                bad_case_id=MULTI_CASE_ID,
-                analysis_status="analyzed_issue",
-                probe_id=SECOND_PROBE_ID,
-                analysis_result={"summary": "second member"},
-                updated_at=NOW,
-            ),
-        )
-        await session.execute(
-            insert(evolution_run_candidate_probes).values(
-                run_id=RUN_ID,
-                bad_case_id=MULTI_CASE_ID,
-                probe_id=SECOND_PROBE_ID,
-                member_id=MEMBER_TWO_ID,
-                created_at=NOW,
-            ),
-        )
-
-
 async def _seed(database) -> None:
     """Create the fixed run, its three cases and the failure annotation."""
     main_agent_id = await seed_session(database)
@@ -245,7 +199,7 @@ async def _seed(database) -> None:
         case_type="self",
         object_name=MEMBER_ONE_NAME,
         object_type="agent",
-        title="多成员长描述 case",
+        title="多成员联合 case",
     )
     await seed_case(
         database,
@@ -307,10 +261,17 @@ async def _seed(database) -> None:
         engine_factory=lambda _: engine,
         now=tick,
     ).run(run, _runner_cases(), cache_enabled=True)
-    assert summary.created == 1, summary
+    assert summary.processed == 2, summary
+    assert summary.created == 3, summary
+    assert summary.reports == 3, summary
+    assert summary.member_reports == 2, summary
+    assert summary.joint_cases == 1, summary
+    assert summary.multi_object_cases == 1, summary
     assert summary.failed == 1, summary
     (failure,) = summary.failures
     assert failure.bad_case_id == FAILED_CASE_ID, failure
+    assert failure.member_id is None, failure
+    assert failure.member_ids == (MEMBER_ONE_ID, MEMBER_TWO_ID), failure
 
     failures = persisted_failure_payloads(
         (replace(failure, job_id=JOB_ID, attempt=1),),
@@ -319,7 +280,36 @@ async def _seed(database) -> None:
         RUN_ID,
         failures,
     )
-    await _seed_second_member_report(database)
+    # The failed case keeps one historical object-scope report from a pre-#867
+    # pass; its long description drives the clamped-description layout while
+    # the fresh joint failure renders next to it as its own row.
+    await AttributionRepository(database).write_probe_and_link(
+        ProbeWrite(
+            probe_id=HISTORICAL_PROBE_ID,
+            workspace_id=WORKSPACE_ID,
+            session_id=SESSION_ID,
+            bad_case_id=FAILED_CASE_ID,
+            probe_type="agent",
+            probe_object=RUN_ID,
+            object_version="digest:members",
+            attribute_type="prompt",
+            conclusion="attributed",
+            confidence=0.77,
+            probe_description=LONG_DESCRIPTION,
+            probe_analysis="历史对象级报告：提示词缺少快照字段约束。",
+            policy_version="v2",
+            attribution_engine="rule-v1",
+            created_run_id=RUN_ID,
+            created_at=NOW,
+            updated_at=NOW,
+            report_payload={"targetScope": "object", "outcome": "attributed"},
+            execution_manifest={"scope": "object"},
+            execution_manifest_hash=canonical_json_hash({"scope": "object"}),
+            member_id=None,
+        ),
+        RUN_ID,
+        NOW,
+    )
 
     async with database.transaction() as session:
         await session.execute(
@@ -350,10 +340,10 @@ async def _seed(database) -> None:
                 attempt=1,
                 payload={"runId": RUN_ID, "source": "prepare"},
                 result={
-                    "total": 3,
-                    "completed": 3,
-                    "processed": 3,
-                    "created": 2,
+                    "total": 4,
+                    "completed": 4,
+                    "processed": 2,
+                    "created": 3,
                     "reused": 0,
                     "nonTarget": 0,
                     "skipped": 0,
@@ -361,7 +351,7 @@ async def _seed(database) -> None:
                     "averageLatencyMs": 1200.0,
                     "p95LatencyMs": 1200.0,
                     "tokenCount": 3,
-                    "warningCount": 1,
+                    "warningCount": 0,
                     "evidenceCoverageRate": 1.0,
                     "executor": "rule-v1",
                     "skillRevision": None,
@@ -372,6 +362,11 @@ async def _seed(database) -> None:
                     "evidenceSkipsTruncated": 0,
                     "objectLevelAttributed": 0,
                     "objectLevelSkipped": 0,
+                    "reports": 3,
+                    "memberReports": 2,
+                    "jointCases": 1,
+                    "multiObjectCases": 1,
+                    "unattributedCases": 0,
                     "failedCases": [failure_payload],
                     "failureReasons": {"timeout": 1},
                     "failedCasesTruncated": 0,

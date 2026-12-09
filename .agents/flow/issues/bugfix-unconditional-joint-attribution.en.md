@@ -20,6 +20,7 @@ scope:
   - apps/web/src/pages/evolution/**
   - packages/contracts/**
   - tests/e2e/**
+  - tests/support/**
   - plans/**
   - .agents/**
   - attribute-badcases/**
@@ -98,6 +99,7 @@ The no-hit branch is unreachable with healthy data: candidates only come from as
 ## Dependencies and boundary
 
 - Dependencies: bugfix-118 (#829 joint input/report contract, split persistence, and cache keys) and bugfix-121 (zero-finding empty conclusions).
+- E2E runtime infrastructure: the Windows fixes in `tests/support/runtime.mjs` (shell gating for pnpm.cmd spawns, taskkill tree termination, rm retry guard) are a required companion of this issue's standalone E2E verification and ship with it.
 - Custom Skills: the self-case input shape changes from member to joint; legacy v2 single reports are normalized by the runner, with no forced migration, v3 upload, or schema picker.
 - Cache: self cases move from member keys to joint keys; historical self reports are not reused by new runs — expected, with no compatibility backfill.
 - No historical runs are re-run or backfilled; historical member/object reports keep rendering in steps 3/4 and the object bucket.

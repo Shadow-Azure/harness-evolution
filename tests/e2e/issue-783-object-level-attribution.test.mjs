@@ -133,7 +133,7 @@ before(async () => {
     HE_PHASE: "demo",
     PYTHONPATH: apiDir,
   };
-  const setup = spawn(pnpm, ["fixtures:seed"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+  const setup = spawn(pnpm, ["fixtures:seed"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
   let setupOutput = "";
   capture(setup, (chunk) => { setupOutput += chunk; });
   const setupExit = await new Promise((resolve) => setup.once("exit", resolve));
@@ -162,6 +162,8 @@ before(async () => {
     env: { ...process.env, HE_API_PROXY_URL: `http://127.0.0.1:${apiPort}` },
     detached: process.platform !== "win32",
     stdio: ["ignore", "pipe", "pipe"],
+    // Windows: Node refuses to spawn .cmd shims without a shell (EINVAL).
+    shell: process.platform === "win32",
   });
   capture(web, (chunk) => { webLogs += chunk; });
   await waitFor(baseUrl, web, () => webLogs);
@@ -169,7 +171,7 @@ before(async () => {
 
 after(cleanup);
 
-test("issue #783: object-level report, cluster source and member chips stay consistent", async () => {
+test("issue #783: historical object reports stay readable while repair re-runs jointly", async () => {
   const page = await createBrowserPage();
   const violations = browserViolations(page.session);
   try {
@@ -188,10 +190,12 @@ test("issue #783: object-level report, cluster source and member chips stay cons
     await waitForDocument(
       page.session,
       `document.querySelector("[data-testid='evolution-run-detail']")?.innerText.includes("对象级 · 已归因")`,
-      "step 4 object-level report",
+      "step 4 historical object-level report",
     );
     await captureShot(page, "after-step4-object-attribution");
     const attribution = await evaluate(page, `document.querySelector("[data-testid='evolution-run-detail']").innerText`);
+    // The pre-#867 run keeps its persisted object-scope reports readable: no
+    // re-run happens, so the retired object-level rows render unchanged.
     assert.match(attribution, /对象级 · 已归因/);
     assert.match(attribution, /提示词问题/);
     assert.match(attribution, /2 条报告/);
@@ -224,13 +228,17 @@ test("issue #783: object-level report, cluster source and member chips stay cons
     });
     await waitForDocument(
       page.session,
-      `document.querySelector("[data-testid='evolution-run-detail']")?.innerText.includes("对象级 · 已归因")`,
-      "repaired run step 4",
+      `document.querySelector("[data-testid='evolution-run-detail']")?.innerText.includes("未归因到成员")`,
+      "repaired run step 4 joint rows",
     );
     await captureShot(page, "after-repair-step4");
     const repaired = await evaluate(page, `document.querySelector("[data-testid='evolution-run-detail']").innerText`);
-    assert.match(repaired, /对象级 · 已归因/);
-    assert.match(repaired, /提示词问题/);
+    // Repair detaches the legacy first-member pointer and re-runs the case
+    // jointly: the rule engine emits no member finding, so the case reads as
+    // one unattributed joint row instead of a first-member attribution.
+    assert.match(repaired, /未归因到成员/);
+    assert.doesNotMatch(repaired, /legacy first-member fallback/);
+    assert.doesNotMatch(repaired, /对象级 · /);
     assert.equal(violations.length, 0, violations.join("\n"));
   } finally {
     await page.close?.();
