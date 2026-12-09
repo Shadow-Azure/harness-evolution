@@ -10,7 +10,7 @@ depends:
   - bugfix-118
   - bugfix-121
 priority: P2
-status: in-progress
+status: done
 scope:
   - apps/api/app/service/evolution/**
   - apps/api/app/third_party_api/**
