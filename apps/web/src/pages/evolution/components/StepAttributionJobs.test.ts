@@ -989,4 +989,50 @@ describe("attribution job observability", () => {
     queryClient.clear();
     wrapper.unmount();
   });
+
+  it("hides the joint caliber metrics for a historical job without the keys", async () => {
+    const historicalJob = {
+      ...failedJob(),
+      jobId: "job-historical",
+      status: "completed",
+      error: null,
+      observation: {
+        ...failedJob().observation,
+        total: 2,
+        completed: 2,
+        created: 2,
+        // #829 之前落盘的 result：没有 reports/memberReports/jointCases 等键。
+      },
+    };
+    // 历史 result 经 API 还原后的形态：键在、值全 0。
+    const normalizedJob = {
+      ...historicalJob,
+      jobId: "job-historical-normalized",
+      observation: {
+        ...historicalJob.observation,
+        reports: 0,
+        memberReports: 0,
+        jointCases: 0,
+        multiObjectCases: 0,
+        unattributedCases: 0,
+      },
+    };
+    for (const job of [historicalJob, normalizedJob]) {
+      server.use(http.get(endpoint, () => HttpResponse.json({ items: [job] })));
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const wrapper = mount(StepAttribution, {
+        props: { wid: workspaceId, canWrite: true, step, run },
+        global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+      });
+      await flushPromises();
+      expect(wrapper.find("[data-testid='attribution-joint-input']").exists()).toBe(false);
+      expect(wrapper.find("[data-testid='attribution-unattributed-input']").exists()).toBe(
+        false,
+      );
+      queryClient.clear();
+      wrapper.unmount();
+    }
+  });
 });

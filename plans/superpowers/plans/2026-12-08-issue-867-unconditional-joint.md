@@ -84,7 +84,7 @@
 
 **Files:** Modify `apps/api/app/service/evolution/potential.py`、`apps/api/app/service/evolution/binding_worker.py`、`apps/api/tests/attribution/test_binding_retries.py`。
 
-- [x] `latest_candidate_reports`：当 `condition.objects` 成员数 ≥ 2 时改按进化对象身份查询——`reports.latest_reports(..., evolution_object_id=condition.evolution_object_id, member_id=None)`，目标名为对象 id 口径、object_version 为成员清单 hash（为此给 `MatchTarget` 增加 `sub_dir` 字段并把 `_object_scope_version` 的实现移入 potential.py `object_scope_version`，attribution.py 引用同一实现避免 hash 漂移）；缺报告即整 case 重进 pending；单成员条件保持逐成员查询（`target_for_case` 路径不变）。
+- [x] `latest_candidate_reports`：当 `condition.objects` 成员数 ≥ 2 时改按进化对象身份查询——`reports.latest_reports(..., evolution_object_id=condition.evolution_object_id, member_id=None)`，目标名为对象 id 口径、object_version 为成员清单 hash（为此给 `MatchTarget` 增加 `sub_dir` 字段并把 `_object_scope_version` 的实现移入 potential.py `object_scope_version`，attribution.py 引用同一实现避免 hash 漂移）；缺报告即整 case 重进 pending；单成员条件保持逐成员查询（`target_for_case` 路径不变）。（偏差备注（2026-12-09 pr-review-fix 补记）：实况未「移入同一实现」——成员清单哈希现为 potential.py `object_scope_version` 与 attribution.py `_object_scope_version` 两份逐字相同实现，potential 无法反向 import attribution，不为去重扩 import 面，等价性由 `test_unconditional_joint.py` 跨端锁定。）
 - [x] `binding_worker.analyze` 复用上述判定：pending 即缺对象身份报告的 case；runner 侧对 batch 保持「无 run 级 dedup、整 case 补跑一次」（batch 空分支保留并补注释说明分工：worker 判完成、runner 写幂等）。
 - [x] 复用规则写进 docstring：batch 报告带 `binding_generation`，重试沿用原批次；joint case 的 1+N 行由一次执行写、joint 行最后写故对象身份行即完成标记；部分行缺失（崩溃残留）时整 case 重跑并按 generation+cache key upsert 收敛（Agent Note 双语归 T7）。
 - [x] 测试：双成员 batch joint 完成 → `latest_candidate_reports` 返回该 case（worker 不再排 pending）；删掉联合行 → 该 case 重进 pending，重跑后成员行 probe_id 不变（upsert 幂等）、联合行恢复；单成员 batch 走 member 判定不回归。
@@ -120,10 +120,10 @@
 
 **Files:** Modify `tests/e2e/issue-829-joint-attribution.test.mjs`、`tests/e2e/support/issue_829_joint_seed.py`、`plans/fullstack-design/18-multi-member-evolution-target.md`；Add `.agents/notes/implemented/feature/2026-12-08-unconditional-joint-attribution.md` + `.en.md` + `.i18n.yaml`；Modify 本计划勾选、`.agents/flow/issues/bugfix-unconditional-joint-attribution*` 状态。
 
-- [ ] E2E：seed 增加一条 self case（fake provider 断言该 case 恰好一次执行、输入含全部成员与上报成员提示）；页面断言第 4 步 self 显示「联合归因 · N 个对象」/逐对象结论/未归因行，与 discovery 同构（现有断言 L202-207 风格）。（偏差备注：本次 T7 委托范围不含 E2E，`tests/e2e/issue-829-joint-attribution.test.mjs` 未改，浏览器证据留待后续任务或以 CI E2E 为准。）
+- [x] E2E：seed 增加一条 self case（fake provider 断言该 case 恰好一次执行、输入含全部成员与上报成员提示）；页面断言第 4 步 self 显示「联合归因 · N 个对象」/逐对象结论/未归因行，与 discovery 同构（现有断言 L202-207 风格）。（偏差备注（2026-12-09 pr-review-fix 补记）：「829 E2E 增 self case」实际由 fa00375f 与 fe97f5d2 兑现——fa00375f 把 828 种子两条 case 均改为 self，断言联合行/逐对象展开/联合失败行成员集合，fe97f5d2 再把 772/783/833 的 E2E 对齐无条件联合语义；self 联合行的浏览器证据落在 828 E2E 而非计划所写的 829 文件，`tests/e2e/issue-829-joint-attribution.test.mjs` 未动，以 CI E2E 为准。）
 - [x] 修订 [18 §5.2](../../../plans/fullstack-design/18-multi-member-evolution-target.md#52-绑定归因)：L238 与 L240 的「self 只归/仍只归上报成员」改为多成员无条件联合 + 提示语义，同步删除「无命中的 case 保留对象级兜底」；修订 §6.4 第 3 步「潜在关联标为对象级」的表述（新 run 不再标，历史 run 保留）。（偏差备注：18 无英文成对文件，plans/ 在配对语料之外，按 docs/AGENTS.md 只改中文侧、无需 record:i18n。）
 - [x] Agent Note 记录：无条件 joint 决策、提示字段与缓存键一次性变化、object 通道退场与读路径保留、BindingBatch 整组补跑语义、单成员字节兼容保障（`snapshot()` omit 机制）；中英成对后 `pnpm record:i18n -- .agents/notes/implemented/feature/2026-12-08-unconditional-joint-attribution`。（偏差备注：yaml 经 `node scripts/verify-translation-pairing.mjs --write` 重录，与 `pnpm record:i18n` 等价；Note 另记录 MatchTarget.sub_dir 与 object_scope_version 的 hash 同源联动、测试口径（Windows 主机 5 文件 24 用例与 mypy 12 误报为预存环境噪声、以 CI 为准）。）
-- [ ] flow issue 三件套状态 `ready → in-progress`；`pnpm verify:flow` 过。（偏差备注：按本次委托边界不动 flow issue 正文，状态翻转留给 PR 闭环；`verify:flow` 门禁本身已跑过。）
+- [x] flow issue 三件套状态 `ready → in-progress`；`pnpm verify:flow` 过。（偏差备注（2026-12-09 pr-review-fix 补记）：状态已翻转——issue yaml `status: in-progress` 实查，不再留待 PR 闭环；`verify:flow` 门禁已过。）
 - [x] 本计划任务勾选随实现推进更新（`- [ ]` → `- [x]`）。
 - [ ] 验证命令：`node C:\Users\zhang\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\pnpm\bin\pnpm.mjs test:e2e -- --pattern "joint"` → `verify:flow` → `lint:docs`（偏差备注：本次已跑 `verify:flow`、`lint:docs`、全仓配对检查与 `test:api -- tests/attribution`；`test:e2e -- --pattern "joint"` 随 E2E 项一并留待后续。）
 

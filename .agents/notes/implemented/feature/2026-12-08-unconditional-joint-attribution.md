@@ -29,7 +29,7 @@ Status: implemented
 
 ## Consequences
 
-新多成员 run 的每个 case 只有一次联合执行：第 3/4 步 self 行显示联合形态（联合行展开逐对象问题或未归因行），统计卡 `joint_cases`/`unattributed_cases` 口径含 self；聚类只消费有成员归属的 findings 行，unattributed 不进簇，patch 允许范围仍按 findings 成员的 `subDir`。历史 member/object 报告在第 3/4 步与对象桶保持原样可读；尚未跑到第 4 步的历史 run 在第 3 步临时显示非对象级口径，字段契约已标注退役。
+新多成员 run 的每个 case 只有一次联合执行：第 3/4 步 self 行显示联合形态（联合行展开逐对象问题或未归因行），统计卡 `joint_cases`/`unattributed_cases` 口径含 self；聚类只消费有成员归属的 findings 行，unattributed 不进簇，patch 允许范围仍按 findings 成员的 `subDir`。历史 member/object 报告在第 3/4 步与对象桶保持原样可读；尚未跑到第 4 步的历史 run 在第 3 步临时显示非对象级口径，字段契约已标注退役。历史 attribution job（联合口径键引入前的 result）的 observation 没有 `jointCases`/`unattributedCases`，API 把缺键还原为 0、与真实零值同形，运行面板按「键缺失或报告单位与联合口径五键（reports/memberReports/jointCases/multiObjectCases/unattributedCases）全零」隐藏「联合归因/未归因」两个运行指标，统计卡仍按行计数回退。
 
 测试口径：本仓库 Windows 主机上 `tests/attribution` 5 个文件的 24 个用例与 `typecheck:api` 的 12 个 attr-defined 误报为预存环境噪声（T1-T6 各任务经 git stash 基线复核确认与本次改动无关），本地跑不绿时以 CI 为准。
 
