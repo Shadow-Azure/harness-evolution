@@ -3,11 +3,15 @@
 import hashlib
 import json
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
+from mcp.client import Client
+from mcp.client.stdio import StdioServerParameters
 from pydantic import ValidationError
 
+from app.third_party_api.ai_agent import attribution_case_tools
 from app.third_party_api.ai_agent.attribution_case_tools import CaseTools, ReportFields
 from app.third_party_api.attribution import writer_entrypoint
 
@@ -57,7 +61,8 @@ def test_only_frozen_evidence_and_selected_skill_are_readable(case: Path) -> Non
     (skill / "other.md").symlink_to(other)
     (case / "traces.json").symlink_to(other)
     # Create a page boundary inside a multibyte UTF-8 character.
-    prompt = "x" + "树" * 14_000
+    first_page = "xx" + "树" * 87_380
+    prompt = first_page + "树尾"
     (case / "attribute_source.md").write_text(prompt)
     server = CaseTools(case)
     assert set(server.read_evidence()["files"]) == {
@@ -77,22 +82,38 @@ def test_only_frozen_evidence_and_selected_skill_are_readable(case: Path) -> Non
     ):
         with pytest.raises(ValueError, match="unknown evidence"):
             server.read_evidence(denied)
-    parts = []
-    offset = 0
-    while True:
-        page = server.read_evidence("attribute_source.md", offset)
-        parts.append(page["text"])
-        if page["next_offset"] is None:
-            break
-        assert page["next_offset"] > offset
-        offset = page["next_offset"]
-    assert len(parts) > 1 and "".join(parts) == prompt
+    first = server.read_evidence("attribute_source.md")
+    assert first == {"text": first_page, "next_offset": 262_142}
+    assert server.read_evidence("attribute_source.md", first["next_offset"]) == {
+        "text": "树尾",
+        "next_offset": None,
+    }
     with pytest.raises(ValueError, match="offset"):
         server.read_evidence("skill/SKILL.md", 1000)
     (skill / "SKILL.md").unlink()
     (skill / "SKILL.md").symlink_to(other)
     with pytest.raises(ValueError, match="unknown evidence"):
         server.read_evidence("skill/SKILL.md")
+
+
+async def test_large_evidence_page_and_inline_limit_over_stdio(case: Path) -> None:
+    page = "x" * 262_144
+    (case / "traces.json").write_text(page + "end", encoding="utf-8")
+    spec = StdioServerParameters(
+        command=sys.executable,
+        args=["-I", attribution_case_tools.__file__, str(case)],
+    )
+    async with Client(spec) as client:
+        reader = next(
+            tool for tool in (await client.list_tools()).tools if tool.name == "read_evidence"
+        )
+        assert reader.meta == {"anthropic/maxResultSizeChars": 500_000}
+        first = await client.call_tool("read_evidence", {"path": "traces.json"})
+        assert not first.is_error
+        assert first.structured_content == {"text": page, "next_offset": 262_144}
+        second = await client.call_tool("read_evidence", {"path": "traces.json", "offset": 262_144})
+        assert not second.is_error
+        assert second.structured_content == {"text": "end", "next_offset": None}
 
 
 def test_only_platform_writer_chooses_paths_and_case_identity(case: Path) -> None:

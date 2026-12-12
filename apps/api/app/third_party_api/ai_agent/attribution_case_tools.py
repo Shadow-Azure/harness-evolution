@@ -20,7 +20,7 @@ _EVIDENCE = (
     "trace_coverage.json",
     "attribute_source.md",
 )
-_PAGE_BYTES = 16_384
+_PAGE_BYTES = 262_144
 
 
 class ReportFields(BaseModel):
@@ -129,7 +129,9 @@ class CaseTools:
 def create_server(directory: Path) -> MCPServer[Any]:
     tools = CaseTools(directory)
     server: MCPServer[Any] = MCPServer("attribution", log_level="WARNING")
-    server.tool()(tools.read_evidence)
+    # Claude must receive evidence inline because this mode has no general file reader.
+    # Allow headroom for the serialized page up to Claude Code's per-tool ceiling.
+    server.tool(meta={"anthropic/maxResultSizeChars": 500_000})(tools.read_evidence)
     server.tool()(tools.write_probe_report)
     return server
 
