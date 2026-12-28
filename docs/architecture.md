@@ -35,7 +35,7 @@ Session 页 360px 列表+概览，默认最新 10、回车查询；错误详情�
 - 生产 MySQL 5.7+、本地/测试 SQLite；`HE_DB_DIALECT` 是唯一选择点。`Database` 统管连接、只读 session、写事务与 health；Alembic 维护双方言迁移，业务只依赖 `db/crud/` 与 `Database`。
 - 空间：`workspaces`、`workspace_members`、`workspace_ingest_credentials`、`workspace_bad_case_labels`、`workspace_bad_cases`；bad case 可见性走关联表。轨迹全局共享，空间 Session 由 bad case 投影。
 - 上报：凭据只写 URL 空间，额度在写入事务内判定；同 ID 幂等 upsert，不重复计数。
-- 保存对象绑定即启动归因；向导复用每例最新报告或选 Skill 重算。[归因工作目录](../attribute/README.md)
+- 保存对象绑定即启动归因；向导复用每例最新报告或选 Skill 重算。[归因工作目录](attribution-workspace.md)
 - 归因：`bad_case_analysis` 以 `(bad_case_id, probe_id)` 关联多行；`probe_reports` 存结论、缓存键与复用计数；缓存键含空间、case、对象身份、版本、策略与引擎。
 - 外部问题表按 06 §4 巡检；漂移写结构化日志，读失败映射稳定错误码，读路径只发 SELECT。
 - 证据：父子关系 `authoritative/derived/synthetic/unresolved`；`execution_outcome` 独立；文件匹配用归一化 body hash/tag；未知不猜名称；skill/agent 按分隔符切块做前缀指针对齐，`matchByName` 是显式名称兜底（默认关闭）。

@@ -1,8 +1,8 @@
 # 归因工作目录
 
-[English](README.en.md) | 中文
+[English](attribution-workspace.en.md) | 中文
 
-本目录记录本地 Agent 每次归因实际使用的输入和产出的报告。开发环境的默认根目录是仓库的 `attribute/`，生产环境默认使用 `HE_DATA_DIR/attribute/`；管理员可用 `HE_ATTRIBUTION_PACKAGE_DIR` 指定绝对路径。下列路径相对 `<workspace_id>/`。运行数据由 API 写入，不入 Git。
+`attribute/` 目录记录本地 Agent 每次归因实际使用的输入和产出的报告。开发环境的默认根目录是仓库的 `attribute/`，生产环境默认使用 `HE_DATA_DIR/attribute/`；管理员可用 `HE_ATTRIBUTION_PACKAGE_DIR` 指定绝对路径。下列路径相对 `<workspace_id>/`。运行数据由 API 写入，不入 Git。
 
 ## 目录结构
 

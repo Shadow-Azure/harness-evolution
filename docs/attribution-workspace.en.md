@@ -1,8 +1,8 @@
 # Attribution workspace
 
-English | [中文](README.md)
+English | [中文](attribution-workspace.md)
 
-This directory records the inputs a local Agent used for attribution and the reports it produced. In development the default root is the repository’s `attribute/`. In production the default is `HE_DATA_DIR/attribute/`. Set `HE_ATTRIBUTION_PACKAGE_DIR` to an absolute path to override it. The paths below are relative to one `<workspace_id>/`. The API writes workspace data. Git tracks the documentation.
+The `attribute/` directory records the inputs a local Agent used for attribution and the reports it produced. In development the default root is the repository’s `attribute/`. In production the default is `HE_DATA_DIR/attribute/`. Set `HE_ATTRIBUTION_PACKAGE_DIR` to an absolute path to override it. The paths below are relative to one `<workspace_id>/`. The API writes workspace data, which stays out of Git.
 
 ## Directory layout
 
