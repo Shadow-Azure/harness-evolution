@@ -1,5 +1,5 @@
 # 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
 # git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
-#   pnpm run record:i18n -- attribute/README.md
-README.md: d05858632b08c967faa403e71ec2f38f0414aee9
-README.en.md: 08e669b1ac9ebb538910cd3033bb75252a270af9
+#   pnpm run record:i18n -- docs/attribution-workspace.md
+attribution-workspace.md: b0e6858dc63f190d5dd5c978d9d4d978111d106a
+attribution-workspace.en.md: 966d6a67e05aebf4b5dd285a22f4202f950800ec

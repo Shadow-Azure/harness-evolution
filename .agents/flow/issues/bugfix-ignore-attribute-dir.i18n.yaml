@@ -1,0 +1,5 @@
+# 双语配对一致性记录（docs/i18n/README.md）：两侧在最后一次确认一致状态下的
+# git blob hash。两种语言同等权威；编辑任一侧后带上另一侧，然后重录：
+#   pnpm run record:i18n -- .agents/flow/issues/bugfix-ignore-attribute-dir.md
+bugfix-ignore-attribute-dir.md: 4bec607ec44bb30dbb0263e70c545b8e1b6101db
+bugfix-ignore-attribute-dir.en.md: 167c508b11d5d1b4a363d24f19211fb5cfcb269a
